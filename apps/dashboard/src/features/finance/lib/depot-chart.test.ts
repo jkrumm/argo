@@ -245,6 +245,7 @@ describe('the savings plan on the chart', () => {
       trade_ids: [],
     }
     expect(pauseMarks([month], week, '1d').map((m) => m.time)).toEqual([day('2026-08-03')])
+    expect(pauseMarks([month], week.slice(0, 1), '1d')).toEqual([])
   })
 
   it('writes the cards as the plan and as a gap', () => {

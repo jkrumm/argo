@@ -296,7 +296,7 @@ export function DepotDetails({
       {stats !== null && <Statistics stats={stats} />}
       <PlanSection
         plans={plans}
-        trades={trades}
+        trades={tradesQuery.data === undefined ? undefined : trades}
         tradesPending={tradesQuery.isPending}
         query={plansQuery}
         today={today}

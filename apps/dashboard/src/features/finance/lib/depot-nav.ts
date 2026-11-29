@@ -378,8 +378,8 @@ export function groupTotals(items: readonly SidebarItem[]): GroupTotals {
 }
 
 /**
- * The symbol the page shows: the one the URL names when the tab has it, else the tab's first row. The depot lists by
- * value, so its first row is the largest holding; a list reads by group, so its first row is the one at the top.
+ * The symbol the page shows: the one the URL names when the tab has it, else the tab's first row. The depot's first row is
+ * the savings plan's core, without a plan the largest holding; a list reads by group, so its first row is the one at the top.
  */
 export function pickSymbol(
   requested: string,

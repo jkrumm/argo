@@ -144,8 +144,8 @@ const CHANGE_COLUMNS = [
 ]
 
 /**
- * The active tab as a table of key figures, one row for every entry of the tab: a list in list order, In depot every held
- * row (largest value first), Crypto the coins. A list's own board route gives the figures of its entries; a held row that
+ * The active tab as a table of key figures, one row for every entry of the tab: a list in list order, In depot the savings
+ * plan's core first and the rest by value (what is running out in a second, closed table), Crypto the coins. A list's own board route gives the figures of its entries; a held row that
  * sits on no list has no board route, so its figures are read off its daily bars. Columns sort; a row opens the chart.
  */
 export function DepotBoard({

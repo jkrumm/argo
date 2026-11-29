@@ -122,13 +122,15 @@ export function PlanSection({
 }: {
   /** Every plan life of the instrument. */
   plans: readonly DepotPlan[]
-  trades: readonly DepotTrade[]
+  /** Undefined while the trades have not been read, also when the read failed: then there is nothing to total. */
+  trades: readonly DepotTrade[] | undefined
   tradesPending: boolean
   query: ReturnType<typeof usePlans>
   today: string
 }) {
   if (plans.length === 0) return null
-  const split = investedSplit(trades)
+  const split = trades === undefined ? null : investedSplit(trades)
+  const missing = split === null && !tradesPending
   const current = currentPlan(plans)
   const next = current === null ? null : nextExecution(current, today)
   const changes = planChanges(plans)
@@ -147,15 +149,17 @@ export function PlanSection({
             {
               key: 'plan',
               caption: 'Invested by plan',
-              value: eurDe(split.plan.cents),
-              footer: boughtText(split.plan),
+              value: split === null ? null : eurDe(split.plan.cents),
+              ...(split !== null && { footer: boughtText(split.plan) }),
+              ...(missing && { footer: 'the trades did not load' }),
               loading: tradesPending,
             },
             {
               key: 'single',
               caption: 'By single orders',
-              value: eurDe(split.single.cents),
-              footer: boughtText(split.single),
+              value: split === null ? null : eurDe(split.single.cents),
+              ...(split !== null && { footer: boughtText(split.single) }),
+              ...(missing && { footer: 'the trades did not load' }),
               loading: tradesPending,
             },
           ]}

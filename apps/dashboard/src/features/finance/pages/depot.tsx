@@ -1,4 +1,4 @@
-import { Box, Stack } from '@mantine/core'
+import { Box, Stack, Text } from '@mantine/core'
 import { EmptyState } from 'basalt-ui'
 import { useState } from 'react'
 import { useLists } from '../api/lists'
@@ -294,6 +294,13 @@ export function DepotPage() {
   }
 
   const main = (() => {
+    if (awaitingPlans) {
+      return (
+        <Text size="sm" c="dimmed">
+          Loading…
+        </Text>
+      )
+    }
     if (view === 'board' && tab !== undefined) {
       return (
         <DepotBoard
@@ -419,6 +426,7 @@ export function DepotPage() {
               today={today}
               error={watchlist.error}
               listsError={lists.error}
+              plansError={plans.data === undefined ? plans.error : null}
               onPick={pick}
               onBoard={(next) => {
                 setRequested(next)

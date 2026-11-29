@@ -73,6 +73,8 @@ export type DepotSidebarProps = {
   pending: boolean
   error: Error | null
   listsError: Error | null
+  /** The savings plans could not be read: nothing on the page may read as "no plan". */
+  plansError: Error | null
   /** `YYYY-MM-DD`: the day a plan's next execution is read from. */
   today: string
   onPick(symbol: string): void
@@ -88,7 +90,7 @@ export type DepotSidebarProps = {
  */
 export function DepotSidebarPanel(props: DepotSidebarProps) {
   const { tab, lists, items, active, pending, error, listsError, onPick, onBoard, onAdded } = props
-  const { quotes, today } = props
+  const { quotes, today, plansError } = props
   const writes = useListWrites()
   const list = lists.find((l) => l.id === tab.listId)
   const searchable = tab.id !== CRYPTO_TAB
@@ -110,8 +112,9 @@ export function DepotSidebarPanel(props: DepotSidebarProps) {
   const [draft, setDraft] = useState('')
   const [drag, setDrag] = useState<Drag | null>(null)
   const [over, setOver] = useState<string | null>(null)
-  // Null until asked: the running-out group is closed, unless it holds the instrument on screen.
-  const [outAsked, setOutAsked] = useState<boolean | null>(null)
+  // Null until asked: the running-out group is closed, unless it holds the instrument on screen. What was asked holds
+  // for the instrument it was asked on; picking one inside a closed group opens it again.
+  const [outAsked, setOutAsked] = useState<{ open: boolean; on: string | null } | null>(null)
 
   useEffect(() => {
     if (!searchable) return
@@ -374,6 +377,13 @@ export function DepotSidebarPanel(props: DepotSidebarProps) {
             description={listsError.message}
           />
         )}
+        {plansError !== null && (
+          <EmptyState
+            tier="section"
+            title="The savings plans did not load"
+            description={plansError.message}
+          />
+        )}
         {error !== null ? (
           <EmptyState
             tier="section"
@@ -401,9 +411,12 @@ export function DepotSidebarPanel(props: DepotSidebarProps) {
               >
                 <Stack gap="xs" aria-label={`${tab.label}: last price and change on the day`}>
                   {groups.map((group) => {
+                    const holdsActive = group.items.some((item) => item.symbol === active)
                     const expanded =
                       !group.collapsible ||
-                      (outAsked ?? group.items.some((item) => item.symbol === active))
+                      (outAsked === null || (holdsActive && outAsked.on !== active)
+                        ? holdsActive || (outAsked?.open ?? false)
+                        : outAsked.open)
                     return (
                       <Box key={group.key} role="group" aria-label={group.header}>
                         {group.collapsible ? (
@@ -412,7 +425,7 @@ export function DepotSidebarPanel(props: DepotSidebarProps) {
                             count={group.items.length}
                             totals={groupTotals(group.items)}
                             controls={RUNNING_OUT_ID}
-                            onToggle={() => setOutAsked(!expanded)}
+                            onToggle={() => setOutAsked({ open: !expanded, on: active })}
                           />
                         ) : (
                           <Group justify="space-between" className={classes.groupHeader}>

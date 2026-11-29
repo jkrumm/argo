@@ -374,15 +374,14 @@ export function fillMarks(
 
 /**
  * The bar a plan would have bought on: on a day chart the first one from its due day on (a due day on a weekend runs the
- * Monday after, never the Friday before), else the bar `barOfDay` names.
+ * Monday after, never the Friday before), else the week or month bar that holds the day.
  */
 function barOfDue(bars: readonly ChartBar[], day: string, interval: DepotInterval): number | null {
-  if (interval === '1d') {
-    const start = dayToSeconds(day)
-    const next = bars.find((bar) => bar.time >= start)
-    if (next !== undefined && next.time < start + BAR_SPAN_S['1d']) return next.time
-  }
-  return barOfDay(bars, day, interval)
+  if (interval !== '1d') return barOfDay(bars, day, interval)
+  // No bar from the due day on yet: no marker, rather than one on a day before the plan would have run.
+  const start = dayToSeconds(day)
+  const next = bars.find((bar) => bar.time >= start)
+  return next !== undefined && next.time < start + BAR_SPAN_S['1d'] ? next.time : null
 }
 
 /** The paused months of a savings plan as gap markers, each on the bar of the day the plan would have run. */
