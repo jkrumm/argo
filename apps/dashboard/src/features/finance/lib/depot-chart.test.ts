@@ -4,6 +4,7 @@ import {
   barOfDay,
   activeTimeframe,
   fillMarks,
+  markerTime,
   buildDrawingsDocument,
   allTimeHigh,
   candleWindow,
@@ -218,6 +219,12 @@ describe('not booked yet', () => {
         .get(day('2026-11-20'))
         ?.map((m) => m.hollow),
     ).toEqual([true, true, false])
+  })
+  it('reads a marker’s bar off its id, and nothing off another object', () => {
+    expect(markerTime('1795132800:buy:hollow')).toBe(1_795_132_800)
+    expect(markerTime('1795132800:sell')).toBe(1_795_132_800)
+    expect(markerTime('launch')).toBeNull()
+    expect(markerTime(undefined)).toBeNull()
   })
   it('says likely filled on the order card and provisional on the trade card', () => {
     const [filled] = tradeCards(fills([order()]), false)

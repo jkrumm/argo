@@ -363,6 +363,15 @@ export function marksByBar(marks: readonly TradeMark[]): Map<number, TradeMark[]
   return byBar
 }
 
+/**
+ * The bar of the marker the pointer is on, read off its id (`<time>:<side>`, `…:hollow`): a marker reaches past its
+ * bar, and on a narrow chart the bar under the pointer is then a neighbour. Null for anything else.
+ */
+export function markerTime(id: unknown): number | null {
+  const found = typeof id === 'string' ? /^(\d+):(?:buy|sell)(?::hollow)?$/.exec(id) : null
+  return found === null ? null : Number(found[1])
+}
+
 /** One marker on the chart: the trades of one side on one bar, so a week of savings-plan buys is one arrow with a count. */
 export type MarkGroup = {
   time: number

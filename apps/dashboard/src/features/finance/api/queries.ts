@@ -321,22 +321,32 @@ export const useDepotStats = (isin: string | null) =>
 
 export const ORDERS_KEY = [...DEPOT_KEY, 'orders'] as const
 
-export const useOpenOrders = (isin: string | null) =>
+/**
+ * What an open order says moves with the market: the service looks for a fill whenever the orders are read, so they are
+ * asked on the quote's schedule (`pollDelay`) and when the tab comes back.
+ */
+const ordersLive = (every: number | false) => ({
+  staleTime: LIVE_POLL_MS / 2,
+  refetchInterval: every,
+  refetchOnWindowFocus: 'always' as const,
+})
+
+export const useOpenOrders = (isin: string | null, every: number | false) =>
   useQuery({
     queryKey: [...ORDERS_KEY, isin],
     queryFn: () =>
       financeGet<DepotOrder[]>('/depot/orders', { status: 'open', isin: isin ?? undefined }),
     enabled: isin !== null,
-    staleTime: Number.POSITIVE_INFINITY,
+    ...ordersLive(every),
   })
 
 /** Every open order, for an index entry; under `ORDERS_KEY`, so a write refetches it too. */
-export const useAllOpenOrders = (enabled: boolean) =>
+export const useAllOpenOrders = (enabled: boolean, every: number | false) =>
   useQuery({
     queryKey: [...ORDERS_KEY, 'all'],
     queryFn: () => financeGet<DepotOrder[]>('/depot/orders', { status: 'open' }),
     enabled,
-    staleTime: Number.POSITIVE_INFINITY,
+    ...ordersLive(every),
   })
 
 /** The stored drawing document of one instrument; the chart owns it after the first read, so it never refetches by itself. */

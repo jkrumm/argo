@@ -40,13 +40,14 @@ page reads it live (finances `docs/service.md` §Chart routes: `market/quote`, `
 - **Polling.** The quote route is asked for the charted instrument, the active tab's rows and the instruments an order can be for, batched, every
   60 s while any session of the batch is not closed and the tab is visible. All closed: once more at the next open, after 15 minutes at the latest
   (Direkthandel's pre-market starts before the regular open the quote names); a series is never asked again. A tab coming back asks at once.
+  The open orders are read on the same schedule, so a fill met while the page is open shows (the service looks for it when they are read).
 - **The history is read once** (`today=1`, kept an hour). The running candle is a five-bar tail (`today=1&limit=5`) in the chart's interval,
   on the same schedule: the service folds the day into a week or month, and the merged history's running day is Direkthandel's. The chart takes the
   changed bar with `series.update`, so zoom and view stay; the candle is drawn like any other.
 - **Header.** The live price leads, before the all-time high so the high is never read as the price: last price, change against the previous
   close, a status (`live`, `15 Min. verzögert`, `vorbörslich (venue)`, `nachbörslich (venue)`, `Börse geschlossen · Schluss 17:30`, `Kein
-  Live-Kurs`) with the as-of time on hover or tap; a coin's hover says its day starts at 00:00 UTC. A euro line's price is Direkthandel's while the
-  Xetra candle is 15 minutes behind: the header says `Kerze 15 Min. verzögert` beside it. A US stock's dollar chart reads its US listing.
+  Live-Kurs`) with the as-of time on hover or tap; a coin's hover says its day starts at 00:00 UTC. A euro line's price and its running day are Direkthandel's; where the
+  running candle is a delayed one (ING failing), the header says `Kerze 15 Min. verzögert` beside it. A US stock's dollar chart reads its US listing.
 - **No bid or ask on the chart** (owner feedback 2026-11-26: the Geld and Brief lines were not wanted).
 - **Order lines** end in how far the order's price is from ING Direkthandel's price now (`Kauf Limit 4,21 € · −0,4 %`), only while that price
   is ING's and current. An order the market's prices have met says so instead (`Kauf Limit 4,21 € · vermutlich ausgeführt`).
@@ -199,7 +200,7 @@ no vault, no personal data, so the images may be shared. `bun scripts/design-sho
 
 - **Direct `lightweight-charts`, outside basalt-ui's chart primitives.** basalt-ui's charts have no candlesticks, no markers bound to a bar and no
   drawing tools. Owner decision 2026-11-22, recorded in `DESIGN.md` §App deviations. `basalt/chart-engine-boundary` polices only `@visx` and
-  `@tanstack/charts`, so no lint exception exists or is needed. Both libraries are imported by `components/depot-chart.tsx` and nothing else.
+  `@tanstack/charts`, so no lint exception exists or is needed. Only `components/depot-chart.tsx` and its marker primitive `components/depot-hollow-markers.ts` import them.
 - **The whole history is loaded, the timeframes are a view** (owner feedback 2026-11-24): a range filter that decided what was loaded hid the data the owner wanted to scroll to. The cost is one answer of at most a few hundred kilobytes per instrument; paging older bars on scroll was left out because no stored history comes near the 20,000-bar cap.
 - **Log scale and turnover are remembered per instrument, on this device**, in a `createPersistedState` map keyed by ISIN (`lib/view-prefs.ts`) and not as store fields: a store declares its fields once, and the instruments are open-ended. Two buttons bind it, no filter or tab does (`basalt:depot-view` in localStorage, no vault data), with defaults by kind: a coin opens logarithmic; a coin, an index or an instrument with no turnover opens without the turnover pane.
 - **The spliced history is lighter candles, not a line** (owner feedback 2026-11-25, replacing the line decision of 2026-11-24): the market store holds real daily open, high, low and close of the tracked FTSE index from 2013-03-01, so the bars are real. It is one candlestick series with the ETF's own bars (owner feedback 2026-11-26: a separate series is rebased to 0 % at its first bar in the percent scale, so the ETF's candles jumped back at the launch), the index part carrying per-bar colours at 65 % opacity; the price lines, markers and drawings sit on that one series. A series with closes only (`derived_from_close`) stays a line.

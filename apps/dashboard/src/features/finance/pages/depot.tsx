@@ -158,9 +158,10 @@ export function DepotPage() {
   })
   const { bars, currency, dailyBars } = series
   const trades = useDepotTrades(tradable && view !== 'board' ? isin : null)
-  const orders = useOpenOrders(view === 'board' ? null : orderIsin)
+  // Details has no charted quote to follow: its schedule is then every minute.
+  const orders = useOpenOrders(view === 'board' ? null : orderIsin, chartQuotes.every)
   const allTrades = useAllTrades(tracking && view !== 'board')
-  const allOrders = useAllOpenOrders(tracking && view !== 'board')
+  const allOrders = useAllOpenOrders(tracking && view !== 'board', chartQuotes.every)
   const trackedTrades = (allTrades.data ?? []).filter((t) => trackedIsins.includes(t.isin))
   // A locked vault answers the orders with 423: no data, so no line and no error on the chart.
   const trackedOrders = (allOrders.data ?? []).filter((o) => trackedIsins.includes(o.isin))

@@ -45,6 +45,7 @@ import {
   historyCandles,
   launchTime,
   markGroups,
+  markerTime,
   marksByBar,
   changeFrom,
   priceText,
@@ -529,16 +530,19 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
     time?: Time
     point?: { x: number; y: number }
     hoveredObjectId?: unknown
-  }): ChartPointer | null =>
-    typeof param.time === 'number' && param.point !== undefined
+  }): ChartPointer | null => {
+    // A marker's own bar wins over the bar under the pointer.
+    const time = markerTime(param.hoveredObjectId) ?? param.time
+    return typeof time === 'number' && param.point !== undefined
       ? {
-          time: param.time,
+          time,
           x: param.point.x,
           y: param.point.y,
           width: host.clientWidth,
           marker: typeof param.hoveredObjectId === 'string' ? param.hoveredObjectId : null,
         }
       : null
+  }
 
   chart.subscribeCrosshairMove((param) => callbacks.onCrosshair(pointerOf(param)))
   chart.subscribeClick((param) => callbacks.onClick(pointerOf(param)))
