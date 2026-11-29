@@ -49,6 +49,7 @@ export function ChartPanel({
   fillLevel,
   pauses,
   nextExecution,
+  tradesError,
   drawings,
   comparable,
   indices,
@@ -77,6 +78,8 @@ export function ChartPanel({
   /** The months the savings plan was paused, and the day it executes next; empty and null without a plan. */
   pauses: readonly DepotPlanMonth[]
   nextExecution: string | null
+  /** The trades were never read: the chart says so, since a chart without markers reads as nothing bought. */
+  tradesError: Error | null
   drawings: ReturnType<typeof useDrawings>
   comparable: boolean
   indices: readonly IndexSeries[]
@@ -274,6 +277,12 @@ export function ChartPanel({
           />
         )}
       </Box>
+      {tradesError !== null && (
+        <Text size="xs" c="red" role="alert" data-shot="depot-trades-error">
+          The trades did not load, so no buy or sale is marked and no cost in dollars is drawn:{' '}
+          {tradesError.message}
+        </Text>
+      )}
       {asLine && (
         <Text size="xs" c="dimmed" data-shot="depot-line-hint">
           Daily closes only, so the day view is a line. Week and month show candles built from the

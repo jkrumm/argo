@@ -172,6 +172,7 @@ export function DepotPage() {
   const orders = useOpenOrders(view === 'board' ? null : orderIsin, chartQuotes.every)
   const allTrades = useAllTrades(tracking && view !== 'board')
   const allOrders = useAllOpenOrders(tracking && view !== 'board', chartQuotes.every)
+  const tradeRead = tracking ? allTrades : trades
   const trackedTrades = (allTrades.data ?? []).filter((t) => trackedIsins.includes(t.isin))
   // A locked vault answers the orders with 423: no data, so no line and no error on the chart.
   const trackedOrders = (allOrders.data ?? []).filter((o) => trackedIsins.includes(o.isin))
@@ -373,6 +374,7 @@ export function DepotPage() {
           fillLevel={fillLevel}
           pauses={pausedMonths(ownPlans, today)}
           nextExecution={plan === null ? null : nextExecution(plan, today)}
+          tradesError={tradeRead.data === undefined ? tradeRead.error : null}
           drawings={drawings}
           comparable={comparable}
           indices={indices}
