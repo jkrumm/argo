@@ -14,8 +14,9 @@
  * a launch marker; the weekly compare of a young fund reads one continuous splice with about 5 % free on the right; the
  * order and cost labels sit at the left edge and the toolbar's "Beschriftung" hides them; "Compare with…" turns the scale to percent (6M and 1Y read differently, the chip's x removes it);
  * the toolbar's tooltips, the line editor and the pointer coming back after one drawing, the all-time high in the header, the
- * US stock's hand-kept sell order on its dollar chart; the live layer (quote line and status per market, bid and ask,
- * the venue switch, an in-place candle update, the live Board, the order form's prefill); an instrument is searched, added to a list,
+ * US stock's hand-kept sell order on its dollar chart; the live layer (quote line and status per market, the source of a
+ * day of the merged history, an in-place candle update, the live Board, the order form's prefill); the hollow markers of
+ * a likely filled order and a provisional trade, and marking the order as executed; an instrument is searched, added to a list,
  * renamed and removed; a trade card is pinned; and PNGs per combination are written (default
  * `.design-shots/depot`).
  */
@@ -485,7 +486,8 @@ type Trade = {
   side: 'buy' | 'sell'
   daysAgo: number
   quantity: number
-  source: 'document' | 'derived' | 'estimated'
+  source: 'document' | 'derived' | 'estimated' | 'manual'
+  provisional?: true
 }
 
 /**
@@ -533,6 +535,15 @@ function buildTrades(): Trade[] {
     made.push({ isin: BTC_ETP, side: 'buy', daysAgo, quantity, source: 'document' })
   }
   made.push({ isin: BTC_ETP, side: 'sell', daysAgo: 20, quantity: 0.01, source: 'document' })
+  // Seen in the holdings, not booked yet: a provisional trade.
+  made.push({
+    isin: SEMIS,
+    side: 'buy',
+    daysAgo: 24,
+    quantity: 10,
+    source: 'manual',
+    provisional: true,
+  })
   // The young all-cap fund, bought twice: its trades and its open order show on the index it tracks.
   made.push(
     { isin: ALL_CAP, side: 'buy', daysAgo: 55, quantity: 12, source: 'document' },
@@ -586,6 +597,7 @@ function buildDepot() {
       fee_cents: 100,
       tax_cents: null,
       costs_source: 'document',
+      provisional: t.provisional === true,
       reading: null,
       note: null,
       updated_at: day,
@@ -648,7 +660,24 @@ type Order = {
   opened_at: string
   closed_at: string | null
   overdue: boolean
+  fill_state: 'open' | 'likely_filled' | null
+  fill_day: string | null
+  fill_at: string | null
+  fill_price: number | null
+  trade_id: number | null
+  trade: null
+  bank_ref: string | null
 }
+/** An order the market's prices have not met. */
+const UNFILLED = {
+  fill_state: 'open',
+  fill_day: null,
+  fill_at: null,
+  fill_price: null,
+  trade_id: null,
+  trade: null,
+  bank_ref: null,
+} as const
 const orders: Order[] = []
 let nextOrder = 1
 
@@ -671,6 +700,7 @@ function seedOrders(): void {
     opened_at: new Date().toISOString(),
     closed_at: null,
     overdue: false,
+    ...UNFILLED,
   })
   // A buy limit on the fund that tracks the FTSE index, a little below its last close.
   const allCap = DAILY.get(ALL_CAP)?.at(-1)?.close ?? 100
@@ -690,6 +720,51 @@ function seedOrders(): void {
     opened_at: new Date().toISOString(),
     closed_at: null,
     overdue: false,
+    ...UNFILLED,
+  })
+  // Two on the semiconductor fund: a buy limit its price reached eight days ago, and a sale still waiting.
+  const semis = DAILY.get(SEMIS) ?? []
+  const met = semis.at(-8)
+  const semisLast = semis.at(-1)?.close ?? 100
+  const limit = round(met?.low ?? semisLast)
+  orders.push({
+    id: nextOrder++,
+    account_id: null,
+    isin: SEMIS,
+    name: NAMES.get(SEMIS) ?? null,
+    side: 'buy',
+    type: 'limit',
+    limit_price: limit,
+    stop_price: null,
+    quantity: 15,
+    valid_until: null,
+    status: 'open',
+    note: null,
+    opened_at: new Date(Date.now() - 20 * DAY_S * 1000).toISOString(),
+    closed_at: null,
+    overdue: false,
+    ...UNFILLED,
+    fill_state: 'likely_filled',
+    fill_day: dayOf(met?.time ?? 0),
+    fill_price: limit,
+  })
+  orders.push({
+    id: nextOrder++,
+    account_id: null,
+    isin: SEMIS,
+    name: NAMES.get(SEMIS) ?? null,
+    side: 'sell',
+    type: 'limit',
+    limit_price: round(semisLast * 1.12),
+    stop_price: null,
+    quantity: 20,
+    valid_until: null,
+    status: 'open',
+    note: null,
+    opened_at: new Date().toISOString(),
+    closed_at: null,
+    overdue: false,
+    ...UNFILLED,
   })
 }
 seedOrders()
@@ -1002,19 +1077,16 @@ const json = (body: unknown, status = 200): Response =>
 
 /** How far today's price stands from the last stored close; `/__tick` moves it, so a shot can watch a candle change. */
 let move = 1.03
-const DIRECT = 'ING-DH'
-/** Direkthandel has only a short stored history. */
-const DIRECT_DAYS = 14
+/** ING Direkthandel's days start this many stored bars before the newest: the merged history is Xetra before. */
+const ING_DAYS = 200
 
 const isSeries = (symbol: string): boolean => INDEX_ROWS.some((row) => row.id === symbol)
 
 /** Today's bar of a line: a US listing has none (its market is shut), a series never. */
-function todayBar(key: string, mic: string | null) {
+function todayBar(key: string) {
   const last = barsOf(key).at(-1)
   if (last === undefined || isSeries(key) || key.includes(':')) return null
-  // Direkthandel trades live; the exchange's day is a quarter of an hour behind and a little off its price.
-  const delayed = mic !== DIRECT && key !== 'BTC-USD'
-  const close = round(last.close * (delayed ? move - 0.002 : move), 4)
+  const close = round(last.close * move, 4)
   return {
     time: midnight(Date.now()),
     open: round(last.close * 1.004, 4),
@@ -1024,8 +1096,8 @@ function todayBar(key: string, mic: string | null) {
     units: null,
     turnover: Math.round((last.turnover ?? 0) * 0.4),
     provisional: true,
-    as_of: new Date(Date.now() - (delayed ? 900_000 : 0)).toISOString(),
-    delay_seconds: delayed ? 900 : 0,
+    as_of: new Date().toISOString(),
+    delay_seconds: 0,
   }
 }
 
@@ -1108,27 +1180,37 @@ function streamAnswer(symbols: readonly string[], factor: number): Response {
   return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
-/** The candles route's answer, with `today=1`, `limit` and ING Direkthandel's short history. */
+/** The candles route's answer, with `today=1`, `limit` and, for a euro line, the merged history of the two venues. */
 function candleAnswer(q: URLSearchParams) {
   const isin = q.get('isin') ?? ''
   const interval = q.get('interval') ?? '1d'
   const mic = q.get('mic')
-  const direct = mic === DIRECT
-  const listing = mic === null || direct ? null : mic
+  const listing = mic
   const key = listing === null ? isin : `${isin}:${listing}`
   const index = INSTRUMENTS.find((i) => i.isin === isin)?.index ?? null
   const splice = q.get('splice') === 'index' && index !== null && mic === null
   let bars: object[] = candles(key, interval, q.get('from'), q.get('to'), splice)
-  if (direct) {
-    bars = (bars as Bar[]).slice(-DIRECT_DAYS).map((bar) => ({
-      ...bar,
-      close: round(bar.close * 1.006, 4),
-      high: round(bar.high * 1.008, 4),
-      source: 'ing',
-    }))
-  }
-  const today = q.get('today') === '1' ? todayBar(key, mic) : null
+  const today = q.get('today') === '1' ? todayBar(key) : null
   if (today !== null && interval === '1d') bars = [...bars, today]
+  // A euro line is one history: Xetra before ING's first day, Direkthandel from it, a week or month across both mixed.
+  const euroLine = mic === null && !isSeries(isin) && isin !== 'BTC-USD'
+  const seamTime = euroLine ? (barsOf(isin).at(-ING_DAYS)?.time ?? null) : null
+  if (seamTime !== null) {
+    const span = interval === '1d' ? 1 : interval === '1w' ? 7 : 31
+    bars = (bars as Bar[]).map((bar) =>
+      (bar as { source?: string }).source === 'index'
+        ? bar
+        : {
+            ...bar,
+            venue:
+              bar.time >= seamTime
+                ? 'ING-DH'
+                : bar.time + span * DAY_S > seamTime
+                  ? 'mixed'
+                  : 'XETR',
+          },
+    )
+  }
   const limit = q.get('limit')
   if (limit !== null) bars = bars.slice(-Number(limit))
   return {
@@ -1143,6 +1225,7 @@ function candleAnswer(q: URLSearchParams) {
     candles: bars,
     more: false,
     index: splice ? index : null,
+    seam: seamTime === null ? null : dayOf(seamTime),
     notes: [],
   }
 }
@@ -1374,6 +1457,7 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
         opened_at: new Date().toISOString(),
         closed_at: null,
         overdue: false,
+        ...UNFILLED,
       }
       orders.push(order)
       return json(order)
@@ -1383,6 +1467,7 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
       const order = orders.find((o) => o.id === Number(close[1]))
       if (order === undefined) return json({ error: 'unknown order' }, 404)
       order.status = body['as'] as Order['status']
+      order.fill_state = null
       order.closed_at = new Date().toISOString()
       return json(order)
     }
@@ -1509,11 +1594,12 @@ async function draw({ page, out, scheme, device, failures }: Shot): Promise<numb
   const tools = page.getByRole('toolbar', { name: 'Drawing tools' })
   const pointerBack = async (what: string) => {
     await page.waitForTimeout(250)
-    const pressed = await tools
-      .getByRole('button', { name: 'Pointer' })
-      .getAttribute('aria-pressed')
-    if (pressed !== 'true') failures.push(`${where}: the pointer does not come back after ${what}`)
+    const pressed = await tools.locator('button[aria-pressed="true"]').count()
+    if (pressed !== 0) failures.push(`${where}: the tool stays armed after ${what}`)
   }
+  // Idle, the toolbar is the three tools: no colours and no delete.
+  const idle = await tools.getByRole('button').count()
+  if (idle !== 3) failures.push(`${where}: the idle drawing toolbar has ${idle} buttons`)
   // The tools name themselves in a tooltip.
   if (device === 'desktop') {
     for (const [name, text] of [
@@ -2343,12 +2429,12 @@ async function checkLayout(
     .first()
     .click()
   await page.waitForTimeout(500)
-  // The address bar drops what is the default; what stays is read off the page: Details, with the picked fund's 130 units.
+  // The address bar drops what is the default; what stays is read off the page: Details, with the picked fund's 140 units.
   const stats = page.locator('[data-shot="depot-stats"]')
   await stats.waitFor()
   if (
     (await page.locator('[data-shot="depot-chart"]').count()) > 0 ||
-    !(await stats.innerText()).includes('130')
+    !(await stats.innerText()).includes('140')
   ) {
     failures.push(`${where}: a pick in Details did not stay in Details on the picked fund`)
   }
@@ -2408,8 +2494,72 @@ async function checkLayout(
 }
 
 /**
- * The live layer: the quote line and its status per market, Direkthandel's bid and ask, the venue switch, a candle that
- * changes in place, a pushed price over the polled one, the live Board and the order form that starts at the ask.
+ * What is not booked yet on the semiconductor fund: a likely filled order and a provisional trade as hollow markers, the
+ * order's line saying so, and its card marking it as executed with one click.
+ */
+async function checkFills(
+  page: Page,
+  origin: string,
+  out: string,
+  scheme: string,
+  device: string,
+  failures: string[],
+): Promise<void> {
+  const where = `${scheme}/${device}`
+  const shot = (name: string) => join(out, `depot--${scheme}--${device}--${name}.png`)
+  await page.goto(`${origin}/finance/depot?isin=${SEMIS}`, { waitUntil: 'networkidle' })
+  await page.locator('canvas').first().waitFor()
+  await page.waitForTimeout(900)
+  await timeframe(page, '3M')
+  await page.waitForTimeout(600)
+  const lines = await hostAttr(page, 'lines')
+  if (!/Kauf Limit [\d.,]+ € · vermutlich ausgeführt/.test(lines)) {
+    failures.push(`${where}: no likely filled order line: "${lines}"`)
+  }
+  if (/Geld|Brief/.test(lines)) failures.push(`${where}: bid or ask on the chart: "${lines}"`)
+  if ((await hostAttr(page, 'hollow')) !== '2') {
+    failures.push(`${where}: ${await hostAttr(page, 'hollow')} hollow markers, expected 2`)
+  }
+  await page.screenshot({ path: shot('fills') })
+  // The newer of the two is the likely filled order: click its marker, wherever on its bar it sits.
+  const host = page.locator(CHART)
+  await host.scrollIntoViewIfNeeded()
+  const box = await host.boundingBox()
+  const x = Number((await hostAttr(page, 'hollowX')).split(',').at(-1))
+  if (box === null || !Number.isFinite(x)) {
+    failures.push(`${where}: the likely filled marker is not on screen`)
+    return
+  }
+  await page.mouse.click(box.x + x, box.y + box.height * 0.4)
+  const card = page.locator(CARD)
+  const mark = card.getByRole('button', { name: 'Als ausgeführt markieren' })
+  await mark.waitFor({ timeout: 3000 }).catch(() => undefined)
+  if ((await mark.count()) === 0) {
+    failures.push(`${where}: the order card has no button to mark it as executed`)
+    return
+  }
+  if ((await card.getByText('vermutlich ausgeführt').count()) === 0) {
+    failures.push(`${where}: the order card does not say it is likely filled`)
+  }
+  await page.locator('[data-shot="depot-chart"]').screenshot({ path: shot('fill-card') })
+  await mark.click()
+  await page
+    .waitForFunction(
+      (selector) => document.querySelector(selector)?.getAttribute('data-hollow') === '1',
+      CHART,
+      { timeout: 5000 },
+    )
+    .catch(() => failures.push(`${where}: marking the order as executed leaves its marker`))
+  if ((await hostAttr(page, 'lines')).includes('vermutlich')) {
+    failures.push(`${where}: marking the order as executed leaves its line`)
+  }
+  await fetch(`${origin}/api/__reset`)
+}
+
+/**
+ * The live layer: the quote line and its status per market, no venue switch and no bid or ask, the source of a day of the
+ * merged history, a candle that changes in place, a pushed price over the polled one, the live Board and the order form
+ * that starts at the ask.
  */
 async function checkLive(
   page: Page,
@@ -2432,12 +2582,20 @@ async function checkLive(
   await open(`isin=${WORLD}`)
   if ((await status()).toLowerCase() !== 'live')
     failures.push(`${where}: the ETF reads "${await status()}"`)
-  const lag = await page.locator('[data-shot="depot-candle-lag"]').innerText()
-  if (lag !== 'Kerze 15 Min. verzögert')
-    failures.push(`${where}: the running candle reads "${lag}"`)
-  const lines = await hostAttr(page, 'lines')
-  if (!/Geld [\d.,]+ €/.test(lines) || !/Brief [\d.,]+ €/.test(lines)) {
-    failures.push(`${where}: no bid and ask lines: "${lines}"`)
+  if ((await page.locator('[data-shot="depot-candle-lag"]').count()) !== 0) {
+    failures.push(`${where}: Direkthandel's running candle is called delayed`)
+  }
+  for (const name of ['Xetra', 'ING Direkthandel']) {
+    if ((await page.getByRole('button', { name, exact: true }).count()) !== 0) {
+      failures.push(`${where}: a venue switch is offered ("${name}")`)
+    }
+  }
+  const title = await page.locator('[data-shot="depot-chart"]').innerText()
+  if (!title.includes('· ING Direkthandel'))
+    failures.push(`${where}: the title does not name ING Direkthandel`)
+  const source = page.locator('[data-shot="depot-source"]')
+  if ((await source.innerText()).trim() !== '· ING Direkthandel') {
+    failures.push(`${where}: the newest day's source reads "${await source.innerText()}"`)
   }
   await page.screenshot({ path: shot('live') })
   // A new price: the tab coming back asks at once, and the candle changes where it is.
@@ -2452,35 +2610,40 @@ async function checkLive(
   if (before !== after)
     failures.push(`${where}: the view moved on an update: ${before} then ${after}`)
 
-  await page.getByRole('button', { name: 'ING Direkthandel', exact: true }).click()
-  await page.locator('[data-shot="depot-direct-hint"]').waitFor()
-  await page.waitForTimeout(900)
-  const title = await page.locator('[data-shot="depot-chart"]').innerText()
-  if (!title.includes('· ING Direkthandel'))
-    failures.push(`${where}: the venue is not in the title`)
-  const hint = await page.locator('[data-shot="depot-direct-hint"]').innerText()
-  if (!/only 1\d stored days/.test(hint))
-    failures.push(`${where}: the short history reads "${hint}"`)
-  if ((await page.locator('[data-shot="depot-candle-lag"]').count()) !== 0) {
-    failures.push(`${where}: Direkthandel's candle is called delayed`)
+  // Over a day before ING's first the readout names Xetra and that day.
+  await timeframe(page, 'Max')
+  await page.waitForTimeout(600)
+  const host = page.locator(CHART)
+  await host.scrollIntoViewIfNeeded()
+  const box = await host.boundingBox()
+  if (box === null) throw new Error('the chart has no box')
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.4)
+  await page.waitForTimeout(500)
+  const before1 = (await source.innerText()).trim()
+  if (!/^· Xetra · before ING Direkthandel \(\d{2}\.\d{2}\.\d{4}\)$/.test(before1)) {
+    failures.push(`${where}: an old day's source reads "${before1}"`)
   }
-  await page.screenshot({ path: shot('live-direct') })
-  await page.getByRole('button', { name: 'Xetra', exact: true }).click()
+  await page.screenshot({ path: shot('live-source') })
+  await page.mouse.move(2, 2)
 
-  // A pushed price lies over the polled one: the Brief line is the pushed ask. An open stream never lets the network
-  // settle, so this page is waited for by what it shows.
-  const brief = async () =>
-    german(/Brief ([\d.,]+) €/.exec(await hostAttr(page, 'lines'))?.[1] ?? '')
-  await open(`isin=${WORLD}`)
-  const polled = await brief()
+  // A pushed price lies over the polled one: the sale's distance is counted from it. An open stream never lets the
+  // network settle, so this page is waited for by what it shows.
+  const distance = async () =>
+    1 +
+    german(
+      /Verkauf Limit [\d.,]+ € · \+([\d.,]+) %/.exec(await hostAttr(page, 'lines'))?.[1] ?? '',
+    ) /
+      100
+  await open(`isin=${SEMIS}`)
+  const polled = await distance()
   await fetch(`${origin}/api/__push?factor=1.02`)
-  await page.goto(`${origin}/finance/depot?isin=${WORLD}`, { waitUntil: 'load' })
+  await page.goto(`${origin}/finance/depot?isin=${SEMIS}`, { waitUntil: 'load' })
   await page.locator('canvas').first().waitFor()
   await page.waitForTimeout(2500)
-  const overlaid = await brief()
-  if (!(Math.abs(overlaid / polled - 1.022) < 0.003)) {
+  const overlaid = await distance()
+  if (!(Math.abs(polled / overlaid - 1.02) < 0.004)) {
     failures.push(
-      `${where}: the pushed ask is not on the chart: ${polled} polled, ${overlaid} shown`,
+      `${where}: the pushed price is not in the order distance: ${polled} polled, ${overlaid} shown`,
     )
   }
   if ((await status()).toLowerCase() !== 'live')
@@ -2628,7 +2791,7 @@ async function main(): Promise<number> {
           failures.push(`${where}: the line holds ${prices.join(', ')}, typed ${typed}`)
         }
         await checkFacts(page, where, failures, {
-          orderLine: /^Kauf Limit 112 € · Brief [\d.,]+ € · [+−]?[\d.,]+ %$/,
+          orderLine: /^Kauf Limit 112 € · [+−]?[\d.,]+ %$/,
         })
         const overflow = await page.evaluate(() =>
           Math.max(
@@ -2724,7 +2887,7 @@ async function main(): Promise<number> {
           if (name === 'us-stock') {
             // The hand-kept sell order sits on the dollar chart at the latest rate, named in both currencies.
             await checkFacts(page, where, failures, {
-              orderLine: /^Verkauf Limit [\d.,]+ € \([\d.,]+ \$\) · Geld /,
+              orderLine: /^Verkauf Limit [\d.,]+ € \([\d.,]+ \$\) · [+−]?[\d.,]+ %$/,
             })
           } else {
             await checkFacts(page, where, failures, {})
@@ -2752,6 +2915,7 @@ async function main(): Promise<number> {
         await fetch(`${origin}/api/__reset`)
         await checkTracking(page, origin, out, scheme, device, failures)
         await fetch(`${origin}/api/__reset`)
+        await checkFills(page, origin, out, scheme, device, failures)
         await checkLive(page, origin, out, scheme, device, failures)
         const [day, ...others] = spacings
         if (day === undefined || others.some((other) => Math.abs(other / day - 1) > 0.12)) {

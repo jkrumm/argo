@@ -27,7 +27,7 @@ import { DepotBar } from '../components/depot-bar'
 import { NoDataState } from '../components/no-data-state'
 import { OrderModal } from '../components/order-modal'
 import classes from '../components/depot.module.css'
-import type { DepotTrade } from '../api/types'
+import type { DepotOrder, DepotTrade } from '../api/types'
 import {
   allTimeHigh,
   costLine,
@@ -35,6 +35,7 @@ import {
   heldRows,
   instrumentsOf,
   mergedPosition,
+  orderPrice,
 } from '../lib/depot-chart'
 import type { PriceLine } from '../lib/depot-chart'
 import {
@@ -50,14 +51,13 @@ import {
   tabItems,
   viewAfterPick,
 } from '../lib/depot-nav'
-import { EUR_LINE_MIC, orderLine, quoteLines } from '../lib/depot-live'
+import { EUR_LINE_MIC, orderLine } from '../lib/depot-live'
 import { pushedOver, streamSymbols, withPush } from '../lib/depot-stream'
 import { useHiddenTabs } from '../lib/depot-prefs'
 import { INDEX_IDS, INDEX_SERIES } from '../lib/index-series'
 import { isoDay } from '../lib/time'
 import { atIndexLevel, indexFactor, trackersOf } from '../lib/depot-tracking'
-import { tradesDirect, useDepotSeries } from '../lib/use-depot-series'
-import { useViewPrefs } from '../lib/view-prefs'
+import { useDepotSeries } from '../lib/use-depot-series'
 import { useField } from '../../../lib/use-field'
 import { useNow } from '../../../lib/use-now'
 import { finStore } from '../../../lib/window-stores'
@@ -140,9 +140,7 @@ export function DepotPage() {
 
   const charting = view === 'chart' && !awaiting
   // The charted listing's own quote: a US stock's chart is its US listing, anything else the euro line.
-  const [prefs] = useViewPrefs(isin ?? '')
-  const direct = prefs.venue === 'direct' && tradesDirect(entry)
-  const chartMic = entry?.us_mic != null && !direct ? undefined : EUR_LINE_MIC
+  const chartMic = entry?.us_mic != null ? undefined : EUR_LINE_MIC
   const chartQuotes = useQuotes(charting && isin !== null ? [isin] : [], chartMic)
   const polledChartQuote = isin === null ? undefined : chartQuotes.quotes.get(isin)
   // The rows of the sidebar and the Board, as euro lines like their stored closes.
@@ -183,13 +181,7 @@ export function DepotPage() {
       ? null
       : indexFactor(dailyBars ?? [], trackerBars.bars.get(tracker.isin) ?? [])
   }
-  const markLevel = tracking
-    ? (trade: DepotTrade): number | undefined => {
-        const factor = factorOf(trade.isin)
-        return trade.price === null || factor === null ? undefined : trade.price * factor
-      }
-    : undefined
-  // ING Direkthandel's bid and ask of what an order can be for: the lines, the order labels and the order form.
+  // ING Direkthandel's quote of what an order can be for: the order labels and the order form.
   const polledOrderQuotes = useQuotes(
     view === 'board'
       ? []
@@ -233,27 +225,36 @@ export function DepotPage() {
       // Only a coin held directly has a cost in the coin's own price; an ETP's does not belong on this chart.
       return [owned.length === 1 && instruments.includes(isin ?? '') ? costLine(position) : null]
     }
-    // A coin has no bid and ask of its own here: its ETP's price is not the coin's.
-    const spread = tradable && entry?.kind !== 'coin' && isin !== null ? isin : null
-    const quoted = spread === null ? undefined : orderQuotes.get(spread)
-    if (euro) {
-      return [
-        ...open.map((order) => orderLine(order, null, orderQuotes.get(order.isin))),
-        costLine(position),
-        ...quoteLines(quoted),
-      ]
-    }
+    const orderLines = (rate: number | null) =>
+      open.map((order) => orderLine(order, rate, orderQuotes.get(order.isin)))
+    if (euro) return [...orderLines(null), costLine(position)]
     return [
-      ...(stockInDollars && usdPerEur !== null
-        ? [
-            ...open.map((order) => orderLine(order, usdPerEur, orderQuotes.get(order.isin))),
-            ...quoteLines(quoted, usdPerEur),
-          ]
-        : []),
+      ...(stockInDollars && usdPerEur !== null ? orderLines(usdPerEur) : []),
       owned.length === 1 ? costLineUsd(position, trades.data ?? []) : null,
     ]
   }
   const lines: PriceLine[] = tracking ? trackedLines : ownLines().filter((l) => l !== null)
+  // A coin's orders and trades are its ETP's, whose price is not the coin's: no level, no fill marker.
+  const coinChart = series.converting ? entry?.kind === 'coin' : !euro && !stockInDollars
+  const chartOrders = tracking ? trackedOrders : coinChart ? [] : open
+  /** A euro price of an instrument on this chart's scale. */
+  const onScale = (instrument: string, price: number | null): number | undefined => {
+    if (price === null) return undefined
+    if (tracking) {
+      const factor = factorOf(instrument)
+      return factor === null ? undefined : price * factor
+    }
+    if (euro) return price
+    return stockInDollars && usdPerEur !== null ? price * usdPerEur : undefined
+  }
+  const fillLevel = (order: DepotOrder) =>
+    onScale(order.isin, order.fill_price ?? orderPrice(order))
+  // A booked trade of an instrument sits above or below its bar; one on an index chart, or not booked, at its price.
+  const markLevel = (trade: DepotTrade): number | undefined => {
+    if (tracking) return onScale(trade.isin, trade.price)
+    if (!trade.provisional || coinChart) return undefined
+    return euro ? (trade.price ?? undefined) : (trade.price_usd ?? undefined)
+  }
   const comparable =
     entry !== undefined && tradable && entry.kind !== 'coin' && entry.us_mic === null
 
@@ -345,6 +346,8 @@ export function DepotPage() {
           markLevel={markLevel}
           tracked={trackers.map((t) => t.name ?? t.isin)}
           lines={lines}
+          orders={chartOrders}
+          fillLevel={fillLevel}
           drawings={drawings}
           comparable={comparable}
           indices={indices}
@@ -355,7 +358,6 @@ export function DepotPage() {
           today={today}
           line={asLine}
           quote={chartQuote}
-          venues={tradable && tradesDirect(entry) ? { usMic: entry.us_mic } : null}
         />
         {isin === BITCOIN && (
           <Box className={classes.below}>

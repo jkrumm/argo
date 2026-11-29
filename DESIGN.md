@@ -358,7 +358,7 @@ empty section is the correct default; do not invent deviations to fill it.
 
 - **The depot chart (`/finance/depot`) is built on `lightweight-charts` directly, outside basalt-ui's chart primitives.** basalt-ui's charts
   have no candlesticks, no markers bound to a bar and no drawing tools, and building them into basalt-ui is far more work than one screen
-  earns (owner decision 2026-11-22). The exception is one component, `features/finance/components/depot-chart.tsx`, the only importer of
+  earns (owner decision 2026-11-22). The exception is one component, `features/finance/components/depot-chart.tsx` with its marker primitive `depot-hollow-markers.ts`: nothing else imports
   `lightweight-charts` and `lightweight-charts-drawing`; every other chart in the app stays on `basalt-ui/charts`. Colours are read from
   `VX.*` tokens at runtime (a canvas library cannot read `var()`) and re-read when the scheme changes, so the page has no literal colour and
   no `series.ts` row; up and down are `VX.status.good` and `VX.status.bad`, the average cost neutral ink, the drawings the accent. No lint

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'bun:test'
-import type { ChartBar, DepotPosition, DepotTrade } from '../api/types'
+import type { ChartBar, DepotOrder, DepotPosition, DepotTrade } from '../api/types'
 import {
   barOfDay,
   activeTimeframe,
+  fillMarks,
   buildDrawingsDocument,
   allTimeHigh,
   candleWindow,
@@ -53,7 +54,14 @@ const bar = (time: number, close = 10): ChartBar => ({
 const day = (d: string) => dayToSeconds(d)
 
 const trade = (id: number, booked_on: string, over: Partial<DepotTrade> = {}): DepotTrade =>
-  ({ id, booked_on, side: 'buy', quantity_source: 'document', ...over }) as DepotTrade
+  ({
+    id,
+    booked_on,
+    side: 'buy',
+    quantity_source: 'document',
+    provisional: false,
+    ...over,
+  }) as DepotTrade
 
 const buy = (id: number, booked_on: string, quantity: number, price_usd: number | null) =>
   trade(id, booked_on, { quantity, price_usd })
@@ -121,7 +129,7 @@ describe('tradeMarks', () => {
       bars,
       '1d',
     )
-    expect(marks.map((x) => [x.trade.id, x.side, x.estimated])).toEqual([
+    expect(marks.map((x) => [x.trade?.id, x.side, x.estimated])).toEqual([
       [1, 'buy', true],
       [2, 'sell', false],
       [3, 'buy', false],
@@ -144,9 +152,9 @@ describe('markGroups', () => {
   )
   it('draws one marker per bar and side, with the number of trades in it', () => {
     expect(markGroups(marks)).toEqual([
-      { time: day('2026-11-02'), side: 'buy', count: 2, estimated: false },
-      { time: day('2026-11-02'), side: 'sell', count: 1, estimated: false },
-      { time: day('2026-11-09'), side: 'buy', count: 1, estimated: true },
+      { time: day('2026-11-02'), side: 'buy', count: 2, estimated: false, hollow: false },
+      { time: day('2026-11-02'), side: 'sell', count: 1, estimated: false, hollow: false },
+      { time: day('2026-11-09'), side: 'buy', count: 1, estimated: true, hollow: false },
     ])
   })
   it('is a circle only when every quantity in it is a guess', () => {
@@ -156,6 +164,75 @@ describe('markGroups', () => {
       '1w',
     )
     expect(markGroups(mixed)[0]?.estimated).toBe(false)
+  })
+})
+
+describe('not booked yet', () => {
+  const bars = [day('2026-11-19'), day('2026-11-20')].map((t) => bar(t))
+  const order = (over: Partial<DepotOrder> = {}): DepotOrder =>
+    ({
+      id: 2,
+      isin: 'XX0000000001',
+      name: 'Fund',
+      side: 'buy',
+      type: 'limit',
+      status: 'open',
+      limit_price: 4.21,
+      stop_price: null,
+      quantity: 100,
+      fill_state: 'likely_filled',
+      fill_day: '2026-11-20',
+      fill_price: 4.2,
+      ...over,
+    }) as DepotOrder
+  const fills = (orders: DepotOrder[]) => fillMarks(orders, bars, '1d', (o) => o.fill_price ?? 0)
+
+  it('marks a likely filled order on its fill day at its fill price, hollow', () => {
+    expect(fills([order()])).toMatchObject([
+      { time: day('2026-11-20'), side: 'buy', hollow: true, level: 4.2 },
+    ])
+  })
+  it('marks nothing for an order still open, closed or without a bar', () => {
+    expect(
+      fills([
+        order({ fill_state: 'open' }),
+        order({ status: 'executed', fill_state: null }),
+        order({ fill_day: '2026-01-01' }),
+      ]),
+    ).toEqual([])
+  })
+  it('keeps a provisional trade and a likely filled order apart from the booked trades of the bar', () => {
+    const trades = tradeMarks(
+      [trade(1, '2026-11-20'), trade(2, '2026-11-20', { provisional: true })],
+      bars,
+      '1d',
+    )
+    const marks = [...trades, ...fills([order()])]
+    expect(markGroups(marks).map((g) => [g.hollow, g.count])).toEqual([
+      [false, 1],
+      [true, 2],
+    ])
+    // What is not booked comes first on the card: it still wants a click.
+    expect(
+      marksByBar(marks)
+        .get(day('2026-11-20'))
+        ?.map((m) => m.hollow),
+    ).toEqual([true, true, false])
+  })
+  it('says likely filled on the order card and provisional on the trade card', () => {
+    const [filled] = tradeCards(fills([order()]), false)
+    expect(filled?.title).toBe('Buy order · 20.11.2026')
+    expect(filled?.order?.id).toBe(2)
+    expect(filled?.rows).toContainEqual({ label: 'Status', value: 'vermutlich ausgeführt' })
+    const [provisional] = tradeCards(
+      tradeMarks([trade(3, '2026-11-20', { provisional: true })], bars, '1d'),
+      false,
+    )
+    expect(provisional?.rows).toContainEqual({
+      label: 'Status',
+      value: 'provisional: not booked yet',
+    })
+    expect(provisional?.order).toBeUndefined()
   })
 })
 

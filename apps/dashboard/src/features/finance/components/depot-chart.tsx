@@ -1,4 +1,4 @@
-import { Box, Paper, Stack, Text } from '@mantine/core'
+import { Box, Button, Paper, Stack, Text } from '@mantine/core'
 import {
   CandlestickSeries,
   ColorType,
@@ -31,7 +31,7 @@ import {
 import type { Drawing, DrawingKind, DrawingStyle } from 'lightweight-charts-drawing'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { Ref } from 'react'
-import type { ChartBar, DepotTrade } from '../api/types'
+import type { ChartBar, DepotOrder, DepotTrade } from '../api/types'
 import { readPalette } from '../lib/chart-colors'
 import type { ChartPalette } from '../lib/chart-colors'
 import {
@@ -40,6 +40,7 @@ import {
   CARD_LIMIT,
   changeOf,
   defaultViewStart,
+  fillMarks,
   firstBarFrom,
   historyCandles,
   launchTime,
@@ -67,16 +68,17 @@ import type {
   Timeframe,
   TradeMark,
 } from '../lib/depot-chart'
-import { barChange } from '../lib/depot-live'
+import { barChange, sourceOfDay } from '../lib/depot-live'
 import type { BarChange } from '../lib/depot-live'
 import { compactDe, dayDe, percentDe, priceDe, priceDigits } from '../lib/depot-number'
+import { createHollowMarkers } from './depot-hollow-markers'
 import classes from './depot-chart.module.css'
 
 /**
  * The depot chart: candles, an optional turnover histogram, the spliced index history as muted candles, the
- * owner's trades as markers, open orders, the average cost and the live bid and ask as price lines, and the drawing tools. This
- * file is the ONLY importer of `lightweight-charts` and `lightweight-charts-drawing` (DESIGN.md, "App
- * deviations"): the page talks to props and callbacks. The chart is created once per mount (the page keys
+ * owner's trades as markers (hollow while not booked), open orders and the average cost as price lines, and the drawing
+ * tools. This file and `depot-hollow-markers.ts` are the ONLY importers of `lightweight-charts`, this one alone of
+ * `lightweight-charts-drawing` (DESIGN.md, "App deviations"): the page talks to props and callbacks. The chart is created once per mount (the page keys
  * it by instrument) and removed on unmount; colours are read from the theme's tokens and re-read when the
  * scheme changes.
  */
@@ -139,6 +141,13 @@ export type DepotChartProps = {
   markLevel?: ((trade: DepotTrade) => number | undefined) | undefined
   /** The trade cards name the instrument: the chart shows the trades of several. */
   namedTrades?: boolean
+  /** The open orders of what this chart shows; the likely filled ones get a hollow marker. */
+  orders: readonly DepotOrder[]
+  /** Where an order's fill sits on the price scale; undefined puts the marker above or below its bar. */
+  fillLevel: (order: DepotOrder) => number | undefined
+  onMarkExecuted(order: DepotOrder): void
+  /** The first ING Direkthandel day of a merged history, for the source said on hover. */
+  seam: string | null
   lines: readonly PriceLine[]
   /** The stored drawing document once loaded; `undefined` while it loads (nothing is drawn or saved before). */
   storedDrawings: unknown
@@ -213,7 +222,7 @@ function roleStyle(
 }
 
 /** The titles of the open orders and the average cost: drawn at the left edge of the plot, above their line. */
-type LineLabel = { price: number; text: string; color: string; below?: boolean }
+type LineLabel = { price: number; text: string; color: string }
 
 /** What a pane renderer's target offers; the package that types it is the library's own dependency. */
 type MediaTarget = {
@@ -245,15 +254,15 @@ function createLineLabels(series: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'>
           for (const label of labels) {
             const y = series.priceToCoordinate(label.price)
             if (y === null) continue
-            // A narrow pane (a phone) breaks a label before its side and distance instead of cutting them off.
+            // A narrow pane (a phone) breaks a label before its distance instead of cutting them off.
             const [head = '', ...rest] = label.text.split(' · ')
             const rows =
               rest.length === 0 || ctx.measureText(label.text).width <= mediaSize.width - 8
                 ? [label.text]
                 : [head, rest.join(' · ')]
             const height = look.size + 2
-            // Above the line; below it when the line is at the top edge, and for the bid under the ask.
-            const below = label.below === true || y < rows.length * height + 4
+            // Above the line; below it when the line is at the top edge.
+            const below = y < rows.length * height + 4
             ctx.textBaseline = below ? 'top' : 'bottom'
             rows.forEach((row, index) => {
               const at = below ? y + 3 + index * height : y - 3 - (rows.length - 1 - index) * height
@@ -403,9 +412,11 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
   let volume: ISeriesApi<'Histogram'> | null = null
   const markers: ISeriesMarkersPluginApi<Time> = createSeriesMarkers(candles, [])
   const lineLabels = createLineLabels(candles)
+  const hollow = createHollowMarkers(candles)
   // A closes-only series has no candles: its markers, price lines and their titles sit on the line instead.
   const closeMarkers: ISeriesMarkersPluginApi<Time> = createSeriesMarkers(splice, [])
   const closeLabels = createLineLabels(splice)
+  const closeHollow = createHollowMarkers(splice)
   let priceLines: { on: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'>; line: IPriceLine }[] = []
   /** Every bar the time scale knows: the spliced index bars and the instrument's own, ascending. */
   let allBars: readonly ChartBar[] = []
@@ -631,10 +642,7 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
         ? palette.buy
         : line.kind === 'order-sell'
           ? palette.sell
-          : line.kind === 'cost'
-            ? palette.ink
-            : palette.text
-    const quoted = (line: PriceLine) => line.kind === 'bid' || line.kind === 'ask'
+          : palette.ink
     priceLines = lines.map((line) => ({
       on: anchor,
       line: anchor.createPriceLine({
@@ -643,19 +651,15 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
         title: '',
         color: colorOf(line),
         lineWidth: 1,
-        // Solid: what was paid. Dashed: an order waiting. Dotted: the live bid and ask, their price in the label only.
-        lineStyle:
-          line.kind === 'cost'
-            ? LineStyle.Solid
-            : quoted(line)
-              ? LineStyle.Dotted
-              : LineStyle.Dashed,
-        axisLabelVisible: !quoted(line),
+        // Solid: what was paid. Dashed: an order waiting.
+        lineStyle: line.kind === 'cost' ? LineStyle.Solid : LineStyle.Dashed,
+        axisLabelVisible: true,
       }),
     }))
     host.dataset['lineLabels'] = labelsOn ? String(lines.length) : '0'
+    const lookFont = `${VX.text.micro}px ${palette.fontFamily}`
     const look = {
-      font: `${VX.text.micro}px ${palette.fontFamily}`,
+      font: lookFont,
       halo: palette.panel,
       size: VX.text.micro,
     }
@@ -665,7 +669,6 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
             price: line.price,
             text: line.title,
             color: colorOf(line),
-            below: line.kind === 'bid',
           }))
         : [],
       look,
@@ -677,7 +680,36 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
     // The design shot finds the drawn lines by their titles.
     host.dataset['lines'] = lines.map((line) => line.title).join('|')
     // One marker per bar and side: the count says how many trades it holds. The id lets the pointer name it.
-    const trades: SeriesMarker<Time>[] = markGroups(marks).map((group) => {
+    const groups = markGroups(marks)
+    const booked = groups.filter((group) => !group.hollow)
+    // What is not booked yet has no solid shape of the library's: a primitive draws it hollow.
+    const byTime = new Map(allBars.map((bar) => [bar.time, bar]))
+    ;(lineOnly ? closeHollow : hollow).set(
+      groups.flatMap((group) => {
+        const bar = byTime.get(group.time)
+        if (!group.hollow || bar === undefined) return []
+        const buy = group.side === 'buy'
+        return [
+          {
+            id: `${group.time}:${group.side}:hollow`,
+            time: group.time,
+            buy,
+            price: group.level ?? (lineOnly ? bar.close : buy ? bar.low : bar.high),
+            // Beside its bar it keeps clear of the booked marker of the same bar and side.
+            offset:
+              group.level !== undefined
+                ? 0
+                : booked.some((other) => other.time === group.time && other.side === group.side)
+                  ? 3
+                  : 1,
+            count: group.count,
+          },
+        ]
+      }),
+      { buy: palette.buy, sell: palette.sell, fill: palette.panel, font: lookFont },
+    )
+    ;(lineOnly ? hollow : closeHollow).set([], null)
+    const trades: SeriesMarker<Time>[] = booked.map((group) => {
       const buy = group.side === 'buy'
       return {
         id: `${group.time}:${group.side}`,
@@ -720,12 +752,16 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
 
   /** The design shot finds a trade's bar on screen: where the newest few trades sit, in px from the left. */
   function reportMarks() {
-    host.dataset['markX'] = markGroups(marks)
-      .slice(-6)
-      .map((group) => chart.timeScale().timeToCoordinate(group.time as UTCTimestamp))
-      .filter((x) => x !== null)
-      .map((x) => Math.round(x))
-      .join(',')
+    const groups = markGroups(marks)
+    const xs = (list: typeof groups) =>
+      list
+        .map((group) => chart.timeScale().timeToCoordinate(group.time as UTCTimestamp))
+        .filter((x) => x !== null)
+        .map((x) => Math.round(x))
+        .join(',')
+    host.dataset['markX'] = xs(groups.slice(-6))
+    host.dataset['hollowX'] = xs(groups.filter((group) => group.hollow))
+    host.dataset['hollow'] = String(groups.filter((group) => group.hollow).length)
   }
 
   function paintData() {
@@ -992,6 +1028,8 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
       alive = false
       lineLabels.detach()
       closeLabels.detach()
+      hollow.detach()
+      closeHollow.detach()
       setDefaultStyleOverride(() => undefined)
       observer.disconnect()
       window.removeEventListener('keydown', onKey)
@@ -1024,7 +1062,10 @@ export function DepotChart(props: DepotChartProps) {
 
   // The view returns to the newest bars when they are another series: another interval, or a history that starts elsewhere.
   const viewKey = `${interval}:${bars[0]?.time ?? ''}`
-  const marks = tradeMarks(trades, bars, interval, props.markLevel)
+  const marks = [
+    ...tradeMarks(trades, bars, interval, props.markLevel),
+    ...fillMarks(props.orders, bars, interval, props.fillLevel),
+  ].toSorted((a, b) => a.time - b.time)
   const byBar = marksByBar(marks)
 
   // The engine calls the latest callbacks of the page, not the ones of the render it was created in.
@@ -1108,11 +1149,12 @@ export function DepotChart(props: DepotChartProps) {
   const index = bars.findIndex((bar) => bar.time === (hover?.time ?? bars.at(-1)?.time))
   const shown = bars[index]
   const spliced = !asLine && bars.some((bar) => bar.source === 'index')
+  const source = sourceOfDay(shown, props.seam)
   const launchAt = asLine ? null : launchTime(bars)
 
   // The card of a bar's trades: under the pointer while it is on a marker, and where a tap or click pinned it.
-  const cardAt =
-    pinned !== null && byBar.has(pinned.time) ? pinned : hover?.marker != null ? hover : null
+  const pinnedAt = pinned !== null && byBar.has(pinned.time) ? pinned : null
+  const cardAt = pinnedAt ?? (hover?.marker != null ? hover : null)
   const cardMarks = cardAt === null ? [] : (byBar.get(cardAt.time) ?? [])
   const cards = tradeCards(cardMarks.slice(0, CARD_LIMIT), currency === 'USD', props.namedTrades)
   const hidden = cardMarks.length - cards.length
@@ -1148,6 +1190,12 @@ export function DepotChart(props: DepotChartProps) {
           <Text size="xs" c="dimmed" className={classes.mono}>
             {barLabel(shown.time)}
             {shown.time === launchAt && ` · ${LAUNCH_LABEL}`}
+            {source !== null && (
+              <Text span inherit data-shot="depot-source">
+                {' · '}
+                {source}
+              </Text>
+            )}
           </Text>
           <Text size="xs" className={classes.mono}>
             {asLine ? (
@@ -1173,7 +1221,14 @@ export function DepotChart(props: DepotChartProps) {
         </Stack>
       )}
       {cardAt !== null && cards.length > 0 && (
-        <Paper ref={tipRef} className={classes.tip} data-shot="depot-trade-card" role="status">
+        <Paper
+          ref={tipRef}
+          className={classes.tip}
+          // A pinned card with a button takes the pointer; a hovered one never does.
+          data-actions={(pinnedAt !== null && cards.some((card) => card.order)) || undefined}
+          data-shot="depot-trade-card"
+          role="status"
+        >
           <Stack gap="xs">
             {cards.map((card) => (
               <Stack key={card.id} gap={2}>
@@ -1194,6 +1249,23 @@ export function DepotChart(props: DepotChartProps) {
                     </Text>
                   </Box>
                 ))}
+                {card.order !== undefined &&
+                  (pinnedAt === null ? (
+                    <Text size="xs" c="dimmed">
+                      Click the marker to mark it as executed.
+                    </Text>
+                  ) : (
+                    <Button
+                      variant="default"
+                      onClick={() => {
+                        if (card.order === undefined) return
+                        setPinned(null)
+                        props.onMarkExecuted(card.order)
+                      }}
+                    >
+                      Als ausgeführt markieren
+                    </Button>
+                  ))}
               </Stack>
             ))}
             {hidden > 0 && (

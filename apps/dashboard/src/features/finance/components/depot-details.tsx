@@ -12,7 +12,7 @@ import type {
 } from '../api/queries'
 import { FinanceApiError } from '../api/client'
 import type { DepotOrder, DepotPosition, DepotStats, DepotTrade } from '../api/types'
-import { priceText, signedPercent } from '../lib/depot-chart'
+import { isLikelyFilled, LIKELY_FILLED, priceText, signedPercent } from '../lib/depot-chart'
 import {
   deltaEurDe,
   eurDe,
@@ -82,6 +82,16 @@ function positionCells(position: DepotPosition | undefined, pending: boolean): S
     },
   ]
 }
+
+/** "vermutlich ausgeführt 25.11.2026" for an order the market's prices have met, else nothing. */
+const fillText = (order: DepotOrder): string =>
+  isLikelyFilled(order)
+    ? `${LIKELY_FILLED}${order.fill_day === null ? '' : ` ${isoDayDe(order.fill_day)}`}`
+    : ''
+
+/** The booking day, saying so while the trade is not booked yet. */
+const bookedText = (trade: DepotTrade): string =>
+  `${isoDayDe(trade.booked_on)}${trade.provisional ? ' · provisional' : ''}`
 
 const money = (cents: number | null): string | null => (cents === null ? null : eurDe(cents))
 
@@ -299,7 +309,7 @@ function TradesTable({
   names: ReadonlyMap<string, string> | undefined
 }) {
   const columns = [
-    tradeCol.accessor('booked_on', { header: 'Booked', cell: (c) => isoDayDe(c.getValue()) }),
+    tradeCol.accessor('booked_on', { header: 'Booked', cell: (c) => bookedText(c.row.original) }),
     ...(names === undefined
       ? []
       : [
@@ -383,7 +393,7 @@ function TradesTable({
         <Stack gap={2}>
           <Group justify="space-between" wrap="nowrap" gap="sm">
             <Text size="sm" fw={500}>
-              {isoDayDe(t.booked_on)} · {t.side === 'buy' ? 'Buy' : 'Sell'}
+              {bookedText(t)} · {t.side === 'buy' ? 'Buy' : 'Sell'}
             </Text>
             <Text size="sm">{eurDe(t.amount_cents, true)}</Text>
           </Group>
@@ -423,7 +433,8 @@ function OrdersSection({
       header: 'Order',
       cell: (c) => {
         const o = c.row.original
-        return `${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type}`
+        const filled = fillText(o)
+        return `${o.side === 'buy' ? 'Buy' : 'Sell'} ${o.type}${filled === '' ? '' : ` · ${filled}`}`
       },
     }),
     ...(names === undefined
@@ -481,6 +492,7 @@ function OrdersSection({
             <Text size="xs" c="dimmed">
               {names === undefined ? '' : `${names.get(o.isin) ?? o.isin} · `}
               {quantityText(o.quantity)} units
+              {fillText(o) === '' ? '' : ` · ${fillText(o)}`}
               {o.valid_until === null
                 ? ''
                 : ` · until ${isoDayDe(o.valid_until)}${o.overdue ? ', past: close it' : ''}`}

@@ -11,7 +11,7 @@ import {
   mergeTail,
   orderLine,
   pollDelay,
-  quoteLines,
+  sourceOfDay,
   quoteStatus,
   spreadText,
   staleQuote,
@@ -155,12 +155,10 @@ describe('the status of a quote', () => {
 })
 
 describe('orders against the quote', () => {
-  it('measures a buy limit against the ask, a sell limit against the bid, a stop against the last', () => {
-    expect(orderLine(order(), null, quote())?.title).toBe(
-      'Kauf Limit 4,21 € · Brief 4,23 € · −0,5 %',
-    )
+  it('measures every order against the price ING has now, not against the bid or ask', () => {
+    expect(orderLine(order(), null, quote())?.title).toBe('Kauf Limit 4,21 € · −0,2 %')
     expect(orderLine(order({ side: 'sell', limit_price: 4.3 }), null, quote())?.title).toBe(
-      'Verkauf Limit 4,3 € · Geld 4,21 € · +2,1 %',
+      'Verkauf Limit 4,3 € · +1,9 %',
     )
     expect(
       orderLine(
@@ -168,7 +166,15 @@ describe('orders against the quote', () => {
         null,
         quote(),
       )?.title,
-    ).toBe('Verkauf Stop 4 € · Kurs 4,22 € · −5,2 %')
+    ).toBe('Verkauf Stop 4 € · −5,2 %')
+  })
+  it('measures nothing against a price that is not ING Direkthandel', () => {
+    expect(orderLine(order(), null, quote({ venue: 'Xetra' }))?.title).toBe('Kauf Limit 4,21 €')
+    expect(orderLine(order(), null, quote({ currency: 'USD' }))?.title).toBe('Kauf Limit 4,21 €')
+  })
+  it('says an order the prices have met is likely filled, in place of the distance', () => {
+    const met = order({ fill_state: 'likely_filled', fill_day: '2026-11-25', fill_price: 4.2 })
+    expect(orderLine(met, null, quote())?.title).toBe('Kauf Limit 4,21 € · vermutlich ausgeführt')
   })
   it('keeps the plain label without a quote, converts a dollar chart and skips what has no price', () => {
     expect(orderLine(order())).toMatchObject({ price: 4.21, title: 'Kauf Limit 4,21 €' })
@@ -177,12 +183,6 @@ describe('orders against the quote', () => {
     expect(dollar?.title).toBe('Verkauf Limit 182 € (196,56 $)')
     expect(orderLine(order({ type: 'market', limit_price: null }))).toBeNull()
     expect(orderLine(order({ status: 'cancelled' }))).toBeNull()
-  })
-  it('draws bid and ask while Direkthandel trades only', () => {
-    expect(quoteLines(quote()).map((line) => line.title)).toEqual(['Geld 4,21 €', 'Brief 4,23 €'])
-    expect(quoteLines(quote(), 2).map((line) => line.price)).toEqual([8.42, 8.46])
-    expect(quoteLines(quote({ session: 'closed' }))).toEqual([])
-    expect(quoteLines(quote({ currency: 'USD' }))).toEqual([])
   })
   it('starts a limit at the ask to buy and the bid to sell, and names the spread', () => {
     expect(suggestedLimit('buy', quote())).toBe(4.23)
@@ -194,11 +194,10 @@ describe('orders against the quote', () => {
 })
 
 describe('staleQuote', () => {
-  it('keeps the price but is not live, draws nothing, measures nothing and fills nothing in', () => {
+  it('keeps the price but is not live, measures nothing and fills nothing in', () => {
     const old = staleQuote(quote())
     expect(old.last).toBe(4.22)
     expect(quoteStatus(old)).toEqual({ label: 'Kein Live-Kurs', live: false })
-    expect(quoteLines(old)).toEqual([])
     expect(suggestedLimit('buy', old)).toBeNull()
     expect(orderLine(order(), null, old)?.title).toBe('Kauf Limit 4,21 €')
     expect(orderLine(order({ type: 'stop', stop_price: 4 }), null, old)?.title).toBe(
@@ -255,5 +254,25 @@ describe('liveFigures', () => {
       ath_pct: 0,
     })
     expect(liveFigures(stored, [], running as never)).toBeNull()
+  })
+})
+
+describe('sourceOfDay', () => {
+  const at = (day: string) => Date.parse(`${day}T00:00:00Z`) / 1000
+  it('names the venue of a merged bar, and ING’s first day for the Xetra days before it', () => {
+    expect(sourceOfDay({ time: at('2026-11-25'), venue: 'ING-DH' }, '2026-01-02')).toBe(
+      'ING Direkthandel',
+    )
+    expect(sourceOfDay({ time: at('2025-12-30'), venue: 'XETR' }, '2026-01-02')).toBe(
+      'Xetra · before ING Direkthandel (02.01.2026)',
+    )
+    expect(sourceOfDay({ time: at('2026-03-02'), venue: 'XETR' }, '2026-01-02')).toBe('Xetra')
+    expect(sourceOfDay({ time: at('2025-12-29'), venue: 'mixed' }, '2026-01-02')).toBe(
+      'Xetra and ING Direkthandel',
+    )
+  })
+  it('says nothing for a history of one venue the service does not mark', () => {
+    expect(sourceOfDay({ time: at('2026-11-25') }, null)).toBeNull()
+    expect(sourceOfDay(undefined, null)).toBeNull()
   })
 })

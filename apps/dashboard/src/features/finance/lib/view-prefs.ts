@@ -5,13 +5,11 @@ export type ViewPrefs = {
   log?: boolean
   volume?: boolean
   currency?: 'USD' | 'EUR'
-  /** `direct`: ING Direkthandel's own daily bars instead of the exchange's. */
-  venue?: 'exchange' | 'direct'
 }
 
 type Stored = Record<string, ViewPrefs>
 
-/** Per instrument, on this device: the price scale, the turnover pane, the venue and the currency of a dollar chart. No vault data, only which chart he likes. */
+/** Per instrument, on this device: the price scale, the turnover pane and the currency of a dollar chart. No vault data, only which chart he likes. */
 const useStored = createPersistedState<Stored>({
   key: 'depot-view',
   version: 1,

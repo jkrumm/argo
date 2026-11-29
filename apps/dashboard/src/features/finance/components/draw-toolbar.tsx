@@ -2,7 +2,6 @@ import { ActionIcon, Box, Tooltip } from '@mantine/core'
 import {
   IconBorderHorizontal,
   IconBorderVertical,
-  IconPointer,
   IconRulerMeasure,
   IconTrash,
 } from '@tabler/icons-react'
@@ -24,8 +23,9 @@ const TOOLS: readonly { tool: DrawTool; label: string; icon: ReactNode }[] = [
 ]
 
 /**
- * The one drawing toolbar of the chart: the pointer, the three tools, the colour for the next line (and the
- * selected one) and delete. A tool is used once and the pointer comes back.
+ * The one drawing toolbar of the chart: the three tools, and only when they apply the colour of the next line and
+ * delete. A tool is used once and the pointer comes back; a second click on it, or Escape, puts it away. A selected
+ * line has its own editor, so delete shows here for what has none (a price range, several drawings).
  */
 export function DrawToolbar({
   tool,
@@ -51,18 +51,6 @@ export function DrawToolbar({
       aria-label="Drawing tools"
       data-shot="depot-draw-tools"
     >
-      <Tooltip label="Pointer: select and move" openDelay={250} withArrow>
-        <ActionIcon
-          variant={tool === null ? 'filled' : 'default'}
-          color="gray"
-          aria-label="Pointer"
-          aria-pressed={tool === null}
-          disabled={!armed}
-          onClick={() => onTool(null)}
-        >
-          <IconPointer />
-        </ActionIcon>
-      </Tooltip>
       {TOOLS.map((entry) => (
         <Tooltip key={entry.tool} label={entry.label} openDelay={250} withArrow>
           <ActionIcon
@@ -71,25 +59,32 @@ export function DrawToolbar({
             aria-label={entry.label.split(':')[0] ?? entry.label}
             aria-pressed={tool === entry.tool}
             disabled={!armed}
-            onClick={() => onTool(entry.tool)}
+            onClick={() => onTool(tool === entry.tool ? null : entry.tool)}
           >
             {entry.icon}
           </ActionIcon>
         </Tooltip>
       ))}
-      <Box className={classes.separator} aria-hidden />
-      <ColourSwatches value={role} onPick={onRole} />
-      <Box className={classes.separator} aria-hidden />
-      <Tooltip label="Delete the selected drawing" openDelay={250} withArrow>
-        <ActionIcon
-          variant="default"
-          aria-label="Delete the selected drawing"
-          disabled={!canDelete}
-          onClick={onDelete}
-        >
-          <IconTrash />
-        </ActionIcon>
-      </Tooltip>
+      {(tool === 'horizontal-line' || tool === 'vertical-line') && (
+        <>
+          <Box className={classes.separator} aria-hidden />
+          <ColourSwatches value={role} onPick={onRole} />
+        </>
+      )}
+      {canDelete && (
+        <>
+          <Box className={classes.separator} aria-hidden />
+          <Tooltip label="Delete the selected drawing" openDelay={250} withArrow>
+            <ActionIcon
+              variant="default"
+              aria-label="Delete the selected drawing"
+              onClick={onDelete}
+            >
+              <IconTrash />
+            </ActionIcon>
+          </Tooltip>
+        </>
+      )}
     </Box>
   )
 }

@@ -1,5 +1,6 @@
 import type {
   ChartBar,
+  DepotOrder,
   DepotPosition,
   DepotTrade,
   SeriesResponse,
@@ -287,15 +288,31 @@ export function barOfDay(
   return bar !== undefined && bar.time > start - BAR_SPAN_S[interval] ? bar.time : null
 }
 
-export type TradeMark = {
+/** What the page calls an order the market's prices have met; no bank confirmation. */
+export const LIKELY_FILLED = 'vermutlich ausgeführt'
+
+export const isLikelyFilled = (order: Pick<DepotOrder, 'status' | 'fill_state'>): boolean =>
+  order.status === 'open' && order.fill_state === 'likely_filled'
+
+/** The price an order is kept at: the stop of a stop order, else the limit; null for a market order. */
+export const orderPrice = (
+  order: Pick<DepotOrder, 'type' | 'limit_price' | 'stop_price'>,
+): number | null => (order.type === 'stop' ? order.stop_price : order.limit_price)
+
+type MarkBase = {
   time: number
   side: DepotTrade['side']
   /** The quantity is a guess (`estimated`), not read from a document or derived. */
   estimated: boolean
-  trade: DepotTrade
-  /** The price the marker sits at, where it does not sit above or below its bar (an ETF's trade on its index). */
+  /** Not booked: a provisional trade, or an open order the market's prices have met. Drawn hollow. */
+  hollow: boolean
+  /** The price the marker sits at, where it does not sit above or below its bar. */
   level?: number | undefined
 }
+
+/** One marker's worth of the chart: a trade, or an open order that is likely filled. */
+export type TradeMark = MarkBase &
+  ({ trade: DepotTrade; order?: undefined } | { order: DepotOrder; trade?: undefined })
 
 /** Every trade that has a bar on this chart, oldest first; `levelOf` places a marker at a price of the chart. */
 export function tradeMarks(
@@ -312,17 +329,37 @@ export function tradeMarks(
       time,
       side: trade.side,
       estimated: trade.quantity_source === 'estimated',
+      hollow: trade.provisional,
       trade,
       ...(levelOf !== undefined && { level: levelOf(trade) }),
     })
   }
-  return marks.toSorted((a, b) => a.time - b.time || a.trade.id - b.trade.id)
+  return marks.toSorted((a, b) => a.time - b.time || (a.trade?.id ?? 0) - (b.trade?.id ?? 0))
 }
 
-/** The trades drawn on each bar, by the bar's time. */
+/** The open orders the market's prices have met, as hollow markers on the day they were first met. */
+export function fillMarks(
+  orders: readonly DepotOrder[],
+  bars: readonly ChartBar[],
+  interval: DepotInterval,
+  levelOf: (order: DepotOrder) => number | undefined,
+): TradeMark[] {
+  return orders.flatMap((order): TradeMark[] => {
+    if (!isLikelyFilled(order) || order.fill_day === null) return []
+    const time = barOfDay(bars, order.fill_day, interval)
+    if (time === null) return []
+    return [
+      { time, side: order.side, estimated: false, hollow: true, order, level: levelOf(order) },
+    ]
+  })
+}
+
+/** The marks on each bar, by the bar's time; what is not booked comes first, it still wants a click. */
 export function marksByBar(marks: readonly TradeMark[]): Map<number, TradeMark[]> {
   const byBar = new Map<number, TradeMark[]>()
-  for (const mark of marks) byBar.set(mark.time, [...(byBar.get(mark.time) ?? []), mark])
+  for (const mark of marks.toSorted((a, b) => Number(b.hollow) - Number(a.hollow))) {
+    byBar.set(mark.time, [...(byBar.get(mark.time) ?? []), mark])
+  }
   return byBar
 }
 
@@ -333,15 +370,17 @@ export type MarkGroup = {
   count: number
   /** Every quantity in it is a guess: drawn as a circle. */
   estimated: boolean
-  /** The mean of the trades' levels; absent for a marker above or below its bar. */
+  /** Not booked: drawn hollow, apart from the booked trades of the same bar. */
+  hollow: boolean
+  /** The mean of the marks' levels; absent for a marker above or below its bar. */
   level?: number
 }
 
-/** The markers to draw, oldest first: one per bar and side. */
+/** The markers to draw, oldest first: one per bar, side and booked or not. */
 export function markGroups(marks: readonly TradeMark[]): MarkGroup[] {
   const groups = new Map<string, TradeMark[]>()
   for (const mark of marks) {
-    const key = `${mark.time}:${mark.side}`
+    const key = `${mark.time}:${mark.side}:${mark.hollow}`
     groups.set(key, [...(groups.get(key) ?? []), mark])
   }
   return [...groups.values()]
@@ -355,6 +394,7 @@ export function markGroups(marks: readonly TradeMark[]): MarkGroup[] {
           side: first.side,
           count: group.length,
           estimated: group.every((mark) => mark.estimated),
+          hollow: first.hollow,
           ...(levels.length > 0 && { level: levels.reduce((a, b) => a + b, 0) / levels.length }),
         },
       ]
@@ -367,12 +407,31 @@ const quantityOf = quantityDe
 /** One line of a trade card: a caption, its value and, where the figure is good or bad news, its tone. */
 export type TradeCardRow = { label: string; value: string; tone?: 'good' | 'bad' }
 
-/** What the trade tooltip shows for one trade: the side and day as the title, then the figures. */
+/** What the trade tooltip shows for one mark: the side and day as the title, then the figures. */
 export type TradeCard = {
-  id: number
+  id: string
   side: DepotTrade['side']
   title: string
   rows: TradeCardRow[]
+  /** The likely filled order behind the card: it can be marked as executed from here. */
+  order?: DepotOrder
+}
+
+/** The card of an order the market's prices have met. */
+function fillCard(order: DepotOrder, named: boolean): TradeCard {
+  const price = order.fill_price ?? orderPrice(order)
+  return {
+    id: `order-${order.id}`,
+    side: order.side,
+    title: `${order.side === 'buy' ? 'Buy' : 'Sell'} order · ${dayDe(dayToSeconds(order.fill_day ?? ''))}`,
+    rows: [
+      ...(named ? [{ label: 'Instrument', value: order.name ?? order.isin }] : []),
+      { label: 'Units', value: quantityOf(order.quantity) },
+      { label: 'Price', value: price === null ? '—' : `${priceText(price)} €` },
+      { label: 'Status', value: LIKELY_FILLED },
+    ],
+    order,
+  }
 }
 
 /** The most trades a card lists; a savings plan has one a week, a bar of months can hold dozens. */
@@ -384,6 +443,7 @@ export const CARD_LIMIT = 4
  */
 export function tradeCards(marks: readonly TradeMark[], usd: boolean, named = false): TradeCard[] {
   return marks.map((mark) => {
+    if (mark.order !== undefined) return fillCard(mark.order, named)
     const { trade } = mark
     const rows: TradeCardRow[] = [
       ...(named ? [{ label: 'Instrument', value: trade.name ?? trade.isin }] : []),
@@ -410,9 +470,10 @@ export function tradeCards(marks: readonly TradeMark[], usd: boolean, named = fa
           ]
         : []),
       ...(mark.estimated ? [{ label: 'Note', value: 'quantity is an estimate' }] : []),
+      ...(trade.provisional ? [{ label: 'Status', value: 'provisional: not booked yet' }] : []),
     ]
     return {
-      id: trade.id,
+      id: `trade-${trade.id}`,
       side: trade.side,
       title: `${trade.side === 'buy' ? 'Bought' : 'Sold'} · ${dayDe(dayToSeconds(trade.booked_on))}`,
       rows,
@@ -420,12 +481,12 @@ export function tradeCards(marks: readonly TradeMark[], usd: boolean, named = fa
   })
 }
 
-/** A horizontal line on the chart: an open order at its limit or stop, the average cost, or the live bid or ask. */
+/** A horizontal line on the chart: an open order at its limit or stop, or the average cost. */
 export type PriceLine = {
   id: string
   price: number
   title: string
-  kind: 'order-buy' | 'order-sell' | 'cost' | 'bid' | 'ask'
+  kind: 'order-buy' | 'order-sell' | 'cost'
 }
 
 /** The average cost of an open position per unit, in the instrument's currency (EUR). */

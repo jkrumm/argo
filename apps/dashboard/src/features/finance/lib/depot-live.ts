@@ -1,5 +1,6 @@
 import type { BoardFigures, ChartBar, DepotOrder, MarketQuote, TradeSide } from '../api/types'
 import { figuresFromBars } from './depot-board'
+import { isLikelyFilled, LIKELY_FILLED, orderPrice } from './depot-chart'
 import type { PriceLine } from './depot-chart'
 import { dayDe, moneyDe, percentDe } from './depot-number'
 
@@ -12,8 +13,6 @@ export type PageQuote = MarketQuote & { stale?: true }
  */
 
 export const DIRECT_VENUE = 'ING Direkthandel'
-/** The `mic` of ING Direkthandel's own daily bars. */
-export const DIRECT_MIC = 'ING-DH'
 /** The `mic` of a quote's euro line. */
 export const EUR_LINE_MIC = 'XETR'
 
@@ -45,7 +44,7 @@ export function pollDelay(
 
 /**
  * A quote whose refresh failed: the price stays to be read with its time, but it is no live price, has no bid or ask to
- * measure or fill in, and says so.
+ * fill in and no order distance, and says so.
  */
 export const staleQuote = (quote: MarketQuote): PageQuote => ({
   ...quote,
@@ -179,22 +178,11 @@ export const clockTime = (iso: string): string => instantDe.format(Date.parse(is
 const SIDE_WORD = { buy: 'Kauf', sell: 'Verkauf' } as const
 const TYPE_WORD = { limit: 'Limit', stop: 'Stop', market: 'Market' } as const
 
-/**
- * The price an open order has to meet: a buy limit the ask (Brief), a sell limit the bid (Geld), a stop the last price.
- * Null where the quote has none.
- */
-export function sideToMeet(
-  order: Pick<DepotOrder, 'side' | 'type'>,
-  quote: PageQuote | undefined,
-): { word: 'Brief' | 'Geld' | 'Kurs'; price: number } | null {
-  if (quote === undefined || quote.stale === true || quote.currency !== 'EUR') return null
-  const side =
-    order.type === 'stop'
-      ? ({ word: 'Kurs', price: quote.last } as const)
-      : order.side === 'buy'
-        ? ({ word: 'Brief', price: quote.ask } as const)
-        : ({ word: 'Geld', price: quote.bid } as const)
-  return side.price === null || side.price <= 0 ? null : { word: side.word, price: side.price }
+/** How far a price is from ING Direkthandel's price now; empty where the quote is not ING's or is old. */
+function distanceFromLive(price: number, quote: PageQuote | undefined): string {
+  if (quote === undefined || quote.stale === true || quote.currency !== 'EUR') return ''
+  if (quote.venue !== DIRECT_VENUE || quote.last === null || quote.last <= 0) return ''
+  return ` · ${percentDe(price / quote.last - 1, true)}`
 }
 
 /** A euro amount, followed by its dollar figure on a dollar chart. */
@@ -205,47 +193,42 @@ const amountText = (euros: number, usdPerEur: number | null): string =>
 
 /**
  * An open order as a line; a market order has no price and so no line. Prices are euros: with `usdPerEur` the line sits
- * at the converted dollar price of a dollar chart and its label names both amounts. With a quote the label names the
- * side the order has to meet and how far the order's price is from it.
+ * at the converted dollar price of a dollar chart and its label names both amounts. The label ends in how far the order's
+ * price is from ING's price, or, once the market's prices have met the order, in saying so.
  */
 export function orderLine(
   order: DepotOrder,
   usdPerEur: number | null = null,
   quote?: MarketQuote,
 ): PriceLine | null {
-  const price = order.type === 'stop' ? order.stop_price : order.limit_price
+  const price = orderPrice(order)
   if (order.status !== 'open' || price === null) return null
-  const side = sideToMeet(order, quote)
-  const distance =
-    side === null
-      ? ''
-      : ` · ${side.word} ${moneyDe(side.price, 'EUR')} · ${percentDe(price / side.price - 1, true)}`
+  const tail = isLikelyFilled(order) ? ` · ${LIKELY_FILLED}` : distanceFromLive(price, quote)
   return {
     id: `order-${order.id}`,
     price: usdPerEur === null ? price : price * usdPerEur,
-    title: `${SIDE_WORD[order.side]} ${TYPE_WORD[order.type]} ${amountText(price, usdPerEur)}${distance}`,
+    title: `${SIDE_WORD[order.side]} ${TYPE_WORD[order.type]} ${amountText(price, usdPerEur)}${tail}`,
     kind: order.side === 'buy' ? 'order-buy' : 'order-sell',
   }
 }
 
-/** Bid and ask as two thin lines while Direkthandel trades; with `usdPerEur` at their dollar price on a dollar chart. */
-export function quoteLines(
-  quote: MarketQuote | undefined,
-  usdPerEur: number | null = null,
-): PriceLine[] {
-  if (quote === undefined || quote.currency !== 'EUR' || quote.session === 'closed') return []
-  const line = (kind: 'bid' | 'ask', word: string, price: number | null): PriceLine[] =>
-    price === null
-      ? []
-      : [
-          {
-            id: kind,
-            price: usdPerEur === null ? price : price * usdPerEur,
-            title: `${word} ${amountText(price, usdPerEur)}`,
-            kind,
-          },
-        ]
-  return [...line('bid', 'Geld', quote.bid), ...line('ask', 'Brief', quote.ask)]
+// ---- Where a day's prices come from ---------------------------------------------------------------
+
+/**
+ * The source of one bar of the merged euro history, said on hover: ING Direkthandel, or Xetra (before ING's first day,
+ * `seam`, or on a day ING lacks), or both on a week or month across them. Null for a bar of any other history.
+ */
+export function sourceOfDay(
+  bar: Pick<ChartBar, 'time' | 'venue'> | undefined,
+  seam: string | null,
+): string | null {
+  if (bar?.venue === 'ING-DH') return DIRECT_VENUE
+  if (bar?.venue === 'mixed') return `Xetra and ${DIRECT_VENUE}`
+  if (bar?.venue !== 'XETR') return null
+  const first = seam === null ? null : Date.parse(`${seam}T00:00:00Z`) / 1000
+  return first !== null && bar.time < first
+    ? `Xetra · before ${DIRECT_VENUE} (${dayDe(first)})`
+    : 'Xetra'
 }
 
 /** The limit an order form starts with: the ask to buy at, the bid to sell at. */
