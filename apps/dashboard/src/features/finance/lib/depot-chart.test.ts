@@ -4,7 +4,9 @@ import {
   barOfDay,
   activeTimeframe,
   fillMarks,
+  markerId,
   markerTime,
+  pauseMarks,
   buildDrawingsDocument,
   allTimeHigh,
   candleWindow,
@@ -153,9 +155,30 @@ describe('markGroups', () => {
   )
   it('draws one marker per bar and side, with the number of trades in it', () => {
     expect(markGroups(marks)).toEqual([
-      { time: day('2026-11-02'), side: 'buy', count: 2, estimated: false, hollow: false },
-      { time: day('2026-11-02'), side: 'sell', count: 1, estimated: false, hollow: false },
-      { time: day('2026-11-09'), side: 'buy', count: 1, estimated: true, hollow: false },
+      {
+        time: day('2026-11-02'),
+        side: 'buy',
+        count: 2,
+        estimated: false,
+        hollow: false,
+        shape: 'trade',
+      },
+      {
+        time: day('2026-11-02'),
+        side: 'sell',
+        count: 1,
+        estimated: false,
+        hollow: false,
+        shape: 'trade',
+      },
+      {
+        time: day('2026-11-09'),
+        side: 'buy',
+        count: 1,
+        estimated: true,
+        hollow: false,
+        shape: 'trade',
+      },
     ])
   })
   it('is a circle only when every quantity in it is a guess', () => {
@@ -165,6 +188,72 @@ describe('markGroups', () => {
       '1w',
     )
     expect(markGroups(mixed)[0]?.estimated).toBe(false)
+  })
+})
+
+describe('the savings plan on the chart', () => {
+  const bars = [day('2026-10-01'), day('2026-11-02')].map((t) => bar(t))
+  const marks = [
+    ...tradeMarks(
+      [trade(1, '2026-11-02', { plan: true, amount_cents: 30_000 }), trade(2, '2026-11-02')],
+      bars,
+      '1d',
+    ),
+    ...pauseMarks(
+      [
+        {
+          month: '2026-10',
+          due_on: '2026-10-01',
+          status: 'paused',
+          expected_cents: 0,
+          executed_cents: 0,
+          trade_ids: [],
+        },
+      ],
+      bars,
+      '1d',
+    ),
+  ]
+
+  it('keeps a plan buy, a single order and a paused month as markers of their own', () => {
+    expect(markGroups(marks).map((g) => [g.shape, g.count])).toEqual([
+      ['pause', 1],
+      ['plan', 1],
+      ['trade', 1],
+    ])
+  })
+
+  it('names a marker the pointer can find again', () => {
+    const ids = markGroups(marks).map(markerId)
+    expect(ids).toEqual([
+      `${day('2026-10-01')}:pause`,
+      `${day('2026-11-02')}:buy:plan`,
+      `${day('2026-11-02')}:buy`,
+    ])
+    expect(ids.map(markerTime)).toEqual([day('2026-10-01'), day('2026-11-02'), day('2026-11-02')])
+    expect(markerTime(`${day('2026-11-02')}:buy:plan:hollow`)).toBe(day('2026-11-02'))
+  })
+
+  it('puts a pause due on a weekend on the Monday after, not the Friday before', () => {
+    const week = [day('2026-07-31'), day('2026-08-03')].map((t) => bar(t))
+    const month = {
+      month: '2026-08',
+      due_on: '2026-08-01',
+      status: 'paused' as const,
+      expected_cents: 0,
+      executed_cents: 0,
+      trade_ids: [],
+    }
+    expect(pauseMarks([month], week, '1d').map((m) => m.time)).toEqual([day('2026-08-03')])
+  })
+
+  it('writes the cards as the plan and as a gap', () => {
+    const cards = tradeCards(marks, false)
+    expect(cards.map((c) => [c.ink, c.title.split(' · ')[0]])).toEqual([
+      ['plan', 'Sparplan'],
+      ['buy', 'Bought'],
+      ['muted', 'Sparplan pausiert'],
+    ])
   })
 })
 

@@ -11,6 +11,7 @@ declare const classes: {
   readonly name: string
   readonly results: string
   readonly hit: string
+  readonly collapse: string
   readonly groupHeader: string
   readonly scroll: string
   readonly grid: string

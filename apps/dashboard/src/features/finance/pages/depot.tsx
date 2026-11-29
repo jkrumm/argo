@@ -10,6 +10,7 @@ import {
   useDepotTrades,
   useDrawings,
   useOpenOrders,
+  usePlans,
   usePositions,
   useQuotes,
   useSeriesCatalog,
@@ -21,6 +22,7 @@ import { ChartPanel } from '../components/depot-chart-panel'
 import { DepotBackfillPanel } from '../components/depot-backfill-panel'
 import { DepotBoard } from '../components/depot-board'
 import { DepotDetails } from '../components/depot-details'
+import { PlanCard } from '../components/depot-plan-section'
 import { DepotSidebarPanel } from '../components/depot-sidebar-panel'
 import { DepotTabsPanel } from '../components/depot-tabs-panel'
 import { DepotBar } from '../components/depot-bar'
@@ -53,6 +55,7 @@ import {
 } from '../lib/depot-nav'
 import { EUR_LINE_MIC, orderLine } from '../lib/depot-live'
 import { pushedOver, streamSymbols, withPush } from '../lib/depot-stream'
+import { currentPlan, nextExecution, pausedMonths, plansOf } from '../lib/depot-plan'
 import { useHiddenTabs } from '../lib/depot-prefs'
 import { INDEX_IDS, INDEX_SERIES } from '../lib/index-series'
 import { isoDay } from '../lib/time'
@@ -69,6 +72,7 @@ export function DepotPage() {
   const lists = useLists()
   const catalog = useSeriesCatalog()
   const positions = usePositions()
+  const plans = usePlans()
   const [requested, setRequested] = useField(finStore.field.isin)
   const [requestedTab, setTab] = useField(finStore.field.tab)
   const [view, setView] = useField(finStore.field.view)
@@ -81,6 +85,7 @@ export function DepotPage() {
   const entries = watchlist.data ?? []
   const userLists = lists.data ?? []
   const allPositions = positions.data?.positions ?? []
+  const allPlans = plans.data?.plans ?? []
   const held = heldRows(entries, allPositions)
 
   // The tab, its rows as the sidebar lists them, and the one the main area shows.
@@ -95,11 +100,14 @@ export function DepotPage() {
           userLists,
           entries,
           allPositions,
+          allPlans,
         )
       : null
   const tabId = holding ?? preferred
   const tab = tabs.find((t) => t.id === tabId)
-  const items = tabItems(tab, userLists, entries, allPositions)
+  // In depot opens on the planned core: until the plans answered, no row is picked in its place.
+  const awaitingPlans = tabId === DEPOT_TAB && plans.isPending
+  const items = awaitingPlans ? [] : tabItems(tab, userLists, entries, allPositions, allPlans)
   const symbol = pickSymbol(requested, items, tabId === DEPOT_TAB)
   const entry = items.find((item) => item.symbol === symbol)?.quote
   const isin = entry === undefined ? null : symbol
@@ -114,6 +122,8 @@ export function DepotPage() {
   const instruments = entry === undefined || !tradable ? [] : instrumentsOf(entry)
   const owned = allPositions.filter((p) => instruments.includes(p.isin))
   const position = mergedPosition(owned)
+  const ownPlans = plansOf(allPlans, instruments)
+  const plan = currentPlan(ownPlans)
   // Orders are kept per ISIN: those of the held instrument, else the first charted as this row.
   const orderIsinOf = (charted: readonly string[]): string | undefined =>
     allPositions.find((p) => p.quantity > 0 && charted.includes(p.isin))?.isin ?? charted[0]
@@ -291,6 +301,7 @@ export function DepotPage() {
           lists={userLists}
           items={items}
           quotes={rowQuotes}
+          today={today}
           onOpen={openChart}
         />
       )
@@ -332,12 +343,16 @@ export function DepotPage() {
           orders={tracking ? trackedOrders : open}
           ordersQuery={tracking ? allOrders : orders}
           onAddOrder={() => setAdding(true)}
+          plans={ownPlans}
+          plansQuery={plans}
+          today={today}
         />
       )
     }
     if (awaiting) return <DepotBackfillPanel symbol={isin} name={name} lists={userLists} />
     return (
       <>
+        <PlanCard plans={ownPlans} today={today} />
         <ChartPanel
           name={name}
           isin={isin}
@@ -349,6 +364,8 @@ export function DepotPage() {
           lines={lines}
           orders={chartOrders}
           fillLevel={fillLevel}
+          pauses={pausedMonths(ownPlans, today)}
+          nextExecution={plan === null ? null : nextExecution(plan, today)}
           drawings={drawings}
           comparable={comparable}
           indices={indices}
@@ -398,7 +415,8 @@ export function DepotPage() {
               items={items}
               quotes={rowQuotes}
               active={isin}
-              pending={watchlist.isPending}
+              pending={watchlist.isPending || awaitingPlans}
+              today={today}
               error={watchlist.error}
               listsError={lists.error}
               onPick={pick}

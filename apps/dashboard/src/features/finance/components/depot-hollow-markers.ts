@@ -8,9 +8,10 @@ import type {
 } from 'lightweight-charts'
 
 /**
- * Hollow trade markers: what is not booked yet (a provisional trade, an order the market's prices have met). The
- * library's markers are solid only, so a series primitive draws the arrow's outline over the card colour. With
- * `depot-chart.tsx` the only importer of `lightweight-charts`.
+ * The markers the library has no shape for, drawn by a series primitive: the hollow arrow of what is not booked yet (a
+ * provisional trade, an order the market's prices have met), the diamond of a savings plan execution (filled, hollow while
+ * provisional) and the dashed empty diamond of a month the plan was paused. With `depot-chart.tsx` and
+ * `depot-next-execution.ts` the only importers of `lightweight-charts`.
  */
 
 export type HollowMarker = {
@@ -23,9 +24,27 @@ export type HollowMarker = {
   /** Marker heights away from the price: 0 puts the tip on it, 1 or more clears a bar. */
   offset: number
   count: number
+  /** `arrow`: a single order. `diamond`: a plan execution. `gap`: a paused month. */
+  shape: 'arrow' | 'diamond' | 'gap'
+  /** Filled in its own ink (a booked plan execution); else the card colour with an outline. */
+  filled: boolean
 }
 
-export type HollowLook = { buy: string; sell: string; fill: string; font: string }
+export type HollowLook = {
+  buy: string
+  sell: string
+  plan: string
+  muted: string
+  fill: string
+  font: string
+}
+
+/** The ink of a marker: the plan's accent, muted for a gap, else green for a buy and red for a sale. */
+const inkOf = (marker: HollowMarker, look: HollowLook): string => {
+  if (marker.shape === 'gap') return look.muted
+  if (marker.shape === 'diamond') return look.plan
+  return marker.buy ? look.buy : look.sell
+}
 
 /** The arrow's width and height in px. */
 const SIZE = 14
@@ -63,26 +82,33 @@ export function createHollowMarkers(series: ISeriesApi<SeriesType>) {
             const neck = tip + back / 2
             const half = SIZE / 2
             const stem = SIZE / 4
+            const ink = inkOf(marker, look)
             ctx.beginPath()
             ctx.moveTo(x, tip)
             ctx.lineTo(x + half, neck)
-            ctx.lineTo(x + stem, neck)
-            ctx.lineTo(x + stem, tip + back)
-            ctx.lineTo(x - stem, tip + back)
-            ctx.lineTo(x - stem, neck)
+            if (marker.shape === 'arrow') {
+              ctx.lineTo(x + stem, neck)
+              ctx.lineTo(x + stem, tip + back)
+              ctx.lineTo(x - stem, tip + back)
+              ctx.lineTo(x - stem, neck)
+            } else {
+              ctx.lineTo(x, tip + back)
+            }
             ctx.lineTo(x - half, neck)
             ctx.closePath()
-            ctx.fillStyle = look.fill
+            ctx.fillStyle = marker.filled ? ink : look.fill
             ctx.fill()
             ctx.lineWidth = 1.5
             ctx.lineJoin = 'round'
-            ctx.strokeStyle = marker.buy ? look.buy : look.sell
+            ctx.setLineDash(marker.shape === 'gap' ? [3, 2] : [])
+            ctx.strokeStyle = ink
             ctx.stroke()
+            ctx.setLineDash([])
             if (marker.count > 1) {
               ctx.font = look.font
               ctx.textAlign = 'center'
               ctx.textBaseline = marker.buy ? 'top' : 'bottom'
-              ctx.fillStyle = marker.buy ? look.buy : look.sell
+              ctx.fillStyle = ink
               ctx.fillText(String(marker.count), x, tip + back + (marker.buy ? 2 : -2))
               ctx.textAlign = 'start'
             }

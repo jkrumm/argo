@@ -488,29 +488,60 @@ type Trade = {
   quantity: number
   source: 'document' | 'derived' | 'estimated' | 'manual'
   provisional?: true
+  plan?: true
 }
 
+// ---- The synthetic savings plan of the world ETF ----------------------------------------------
+
+/** The 1st of the month `back` months before this one (negative: ahead), `YYYY-MM-DD`. */
+const firstOfMonth = (back: number): string => {
+  const now = new Date()
+  return dayOf(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1) / 1000)
+}
+/** The day the plan bought in that month: the 1st, or the Monday after a weekend. */
+const planBuyDay = (back: number): string => {
+  let time = Date.parse(`${firstOfMonth(back)}T00:00:00Z`) / 1000
+  while ([0, 6].includes(new Date(time * 1000).getUTCDay())) time += DAY_S
+  return dayOf(time)
+}
+const daysAgoOf = (day: string): number =>
+  Math.round((midnight(Date.now()) - Date.parse(`${day}T00:00:00Z`) / 1000) / DAY_S)
+const PLAN_MONTHS = 16
+/** The month the plan was paused, and the first month at the raised amount. */
+const PAUSED_BACK = 3
+const RAISED_BACK = 7
+const planCents = (back: number): number => (back <= RAISED_BACK ? 30_000 : 15_000)
+/** The months the plan has bought in so far, newest first. */
+const planBacks = (): number[] =>
+  Array.from({ length: PLAN_MONTHS + 1 }, (_, back) => back).filter(
+    (back) => back !== PAUSED_BACK && daysAgoOf(planBuyDay(back)) >= 1,
+  )
+
 /**
- * The depot of the stand-in: a world ETF bought by a monthly savings plan for 16 months (one buy
- * estimated, one top-up and one sell in the week of a plan buy) with four partial sells, a
- * semiconductor ETF, one US stock buy, and a Bitcoin ETP in euros that is charted as BTC-USD.
+ * The depot of the stand-in: a world ETF bought by a monthly savings plan for 16 months (raised from 150 to 300 euro,
+ * paused once, one buy estimated, one top-up and one sell in the week of a plan buy, a fresh single order) with four
+ * partial sells, a semiconductor ETF and a young all-cap fund that run out, one US stock buy, and a Bitcoin ETP in
+ * euros that is charted as BTC-USD.
  */
 function buildTrades(): Trade[] {
   const made: Omit<Trade, 'id'>[] = []
   const dayAgo = (n: number): string => dayOf(midnight(Date.now()) - n * DAY_S)
-  for (let k = 0; k < 16; k++) {
-    const daysAgo = 12 + 30 * k
+  for (const back of planBacks()) {
+    const daysAgo = daysAgoOf(planBuyDay(back))
     made.push({
       isin: WORLD,
       side: 'buy',
       daysAgo,
-      quantity: round(150 / closeOn(WORLD, dayAgo(daysAgo)), 4),
-      source: k === 9 ? 'estimated' : 'derived',
+      quantity: round(planCents(back) / 100 / closeOn(WORLD, dayAgo(daysAgo)), 4),
+      source: back === 9 ? 'estimated' : 'derived',
+      plan: true,
     })
   }
+  const sixth = daysAgoOf(planBuyDay(5))
   made.push(
-    { isin: WORLD, side: 'buy', daysAgo: 12 + 30 * 5 + 2, quantity: 1, source: 'document' },
-    { isin: WORLD, side: 'sell', daysAgo: 12 + 30 * 5 - 2, quantity: 1, source: 'document' },
+    { isin: WORLD, side: 'buy', daysAgo: sixth + 2, quantity: 1, source: 'document' },
+    { isin: WORLD, side: 'sell', daysAgo: Math.max(1, sixth - 2), quantity: 1, source: 'document' },
+    { isin: WORLD, side: 'buy', daysAgo: 12, quantity: 4, source: 'document' },
   )
   for (const [daysAgo, quantity] of [
     [100, 1.5],
@@ -603,11 +634,81 @@ function buildDepot() {
       updated_at: day,
       realised_fifo_cents: realised,
       price_usd: usd === null ? null : round(usd, 2),
+      plan: t.plan === true,
+      plan_id: t.plan === true ? 1 : null,
     }
   })
   return { rows, lots }
 }
 const DEPOT = buildDepot()
+
+/** The funds that get no new money since the plan started. */
+const RUNNING_OUT = new Set([SEMIS, ALL_CAP])
+
+/** `/__plan?state=paused` shows the paused plan; the reset puts it back. */
+let planState: 'active' | 'paused' = 'active'
+
+/** `GET /api/depot/plans`: the world ETF's one plan with its history and each expected month. */
+function planRows() {
+  const nextOn = daysAgoOf(planBuyDay(0)) <= 0 ? planBuyDay(0) : firstOfMonth(-1)
+  const terms = (amount: number, state: 'active' | 'paused') => ({
+    amount_cents: amount,
+    rhythm: 'monthly',
+    day: 1,
+    state,
+  })
+  const change = (
+    id: number,
+    back: number,
+    amount: number,
+    state: 'active' | 'paused',
+    what: string,
+  ) => ({
+    ...terms(amount, state),
+    id,
+    plan_id: 1,
+    valid_from: firstOfMonth(back),
+    change: what,
+    next_on: null,
+    source: 'ing',
+    recorded_at: `${firstOfMonth(back)}T08:00:00Z`,
+  })
+  const months = Array.from({ length: PLAN_MONTHS + 1 }, (_, i) => PLAN_MONTHS - i).flatMap(
+    (back) => {
+      const trade = DEPOT.rows.find((t) => t.plan && t.booked_on === planBuyDay(back))
+      const paused = back === PAUSED_BACK
+      if (!paused && trade === undefined) return []
+      return [
+        {
+          month: firstOfMonth(back).slice(0, 7),
+          due_on: firstOfMonth(back),
+          status: paused ? 'paused' : 'executed',
+          expected_cents: paused ? 0 : planCents(back),
+          executed_cents: trade?.amount_cents ?? 0,
+          trade_ids: trade === undefined ? [] : [trade.id],
+        },
+      ]
+    },
+  )
+  return [
+    {
+      ...terms(30_000, planState),
+      id: 1,
+      isin: WORLD,
+      name: NAMES.get(WORLD) ?? null,
+      next_on: nextOn,
+      read_at: new Date().toISOString(),
+      source: 'ing',
+      changes: [
+        change(1, PLAN_MONTHS, 15_000, 'active', 'created'),
+        change(2, RAISED_BACK, 30_000, 'active', 'amount'),
+        change(3, PAUSED_BACK, 30_000, 'paused', 'paused'),
+        change(4, PAUSED_BACK - 1, 30_000, 'active', 'resumed'),
+      ],
+      months,
+    },
+  ]
+}
 
 /** `isin` may be a row that other instruments are charted as: then it is theirs. */
 function tradeRows(isin: string | null) {
@@ -639,6 +740,7 @@ function position(isin: string) {
     unrealised_average_cents: value - costFifo,
     unrealised_fifo_pct: costFifo === 0 ? null : (value - costFifo) / costFifo,
     share: null,
+    running_out: RUNNING_OUT.has(isin),
     quantity_source: 'mixed',
     lots,
   }
@@ -1236,6 +1338,7 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
   if (path === '/__reset') {
     move = 1.03
     pushed = null
+    planState = 'active'
     orders.length = 0
     nextOrder = 1
     seedOrders()
@@ -1244,6 +1347,10 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
     nextList = 3
     pending.add(AMD)
     backfills.clear()
+    return json({ ok: true })
+  }
+  if (path === '/__plan') {
+    planState = q.get('state') === 'paused' ? 'paused' : 'active'
     return json({ ok: true })
   }
   if (path === '/__push') {
@@ -1342,6 +1449,7 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
         quotes: (q.get('symbols') ?? '').split(',').map((symbol) => quoteRow(symbol, eurLine)),
       })
     }
+    if (rest === '/depot/plans') return json({ plans: planRows() })
     if (rest === '/depot/positions') {
       const rows = [WORLD, SEMIS, ALL_CAP, US_STOCK, BTC_ETP].map(position)
       const total = rows.reduce((n, p) => n + p.value_cents, 0)
@@ -1716,6 +1824,8 @@ async function checkTradeCard(
 ): Promise<void> {
   const where = `${scheme}/${device}`
   const host = page.locator(CHART)
+  // On a phone the plan card and the sidebar push the chart below the fold: a pointer needs it on screen.
+  await host.scrollIntoViewIfNeeded()
   const box = await host.boundingBox()
   const xs = ((await host.getAttribute('data-mark-x')) ?? '')
     .split(',')
@@ -1735,12 +1845,16 @@ async function checkTradeCard(
     if (!hovered) failures.push(`${where}: hovering a trade marker shows no card`)
     await page.mouse.move(2, 2)
   }
-  await page.mouse.click(box.x + x, box.y + box.height * 0.45)
-  await page
-    .locator(CARD)
-    .waitFor({ timeout: 3000 })
-    .catch(() => undefined)
   const card = page.locator(CARD)
+  // On a phone a year of days is a bar per pixel: the tap that lands on the neighbour is tried a pixel to each side.
+  const taps = xs
+    .filter((value) => value > 40 && value < box.width - 40)
+    .flatMap((at) => [at, at - 1, at + 1])
+  for (const at of taps) {
+    await page.mouse.click(box.x + at, box.y + box.height * 0.45)
+    await page.waitForTimeout(250)
+    if ((await card.count()) > 0) break
+  }
   if ((await card.count()) === 0) {
     failures.push(`${where}: a click on a trade's bar pins no card`)
     return
@@ -1919,6 +2033,150 @@ async function checkNavigation(
  * with its statistics and its order (and no "FIFO" outside one tooltip), the FTSE index as candles from its first stored
  * day, a close-only series as a line with its hint, and Crypto with Bitcoin and the CBBI.
  */
+/** Opens the sidebar's running-out group where it is closed. */
+async function openRunningOut(page: Page): Promise<void> {
+  const toggle = page.getByRole('tabpanel').locator('[data-shot="depot-running-out"]')
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+}
+
+/**
+ * The savings plan: In depot opens on the planned fund; the plan card, the next execution's line, the plan diamonds and the
+ * paused month's gap on its chart; Details with the plan's history; In depot with the running-out group collapsed, on the
+ * sidebar and the Board.
+ */
+async function checkPlan(
+  page: Page,
+  origin: string,
+  out: string,
+  scheme: string,
+  device: string,
+  failures: string[],
+): Promise<void> {
+  const where = `${scheme}/${device}`
+  const shot = (name: string) => join(out, `depot--${scheme}--${device}--plan-${name}.png`)
+  const open = async (query: string) => {
+    await page.goto(`${origin}/finance/depot${query}`, { waitUntil: 'networkidle' })
+    await page.waitForTimeout(700)
+  }
+  await open('')
+  await page.locator('canvas').first().waitFor()
+  await page.waitForTimeout(600)
+  const card = page.locator('[data-shot="depot-plan-card"]')
+  const cardText = (await card.count()) === 0 ? '' : await card.innerText()
+  if (
+    !/Sparplan 300 € monatlich · nächste Ausführung 01\.\d\d\./.test(cardText) ||
+    !/aktiv/i.test(cardText)
+  ) {
+    failures.push(
+      `${where}: the page does not open on the planned fund with its card: "${cardText}"`,
+    )
+  }
+  const next = await hostAttr(page, 'nextExecution')
+  if (next === '') failures.push(`${where}: no line marks the next execution`)
+  const diamonds = Number(await hostAttr(page, 'planMarks'))
+  if (!(diamonds > 8)) failures.push(`${where}: ${diamonds} plan markers on a year`)
+  if ((await hostAttr(page, 'pauseMarks')) !== '1') {
+    failures.push(`${where}: the paused month has no gap marker`)
+  }
+  await page.screenshot({ path: shot('chart') })
+  await timeframe(page, '6M')
+  await page.waitForTimeout(500)
+  await page.locator('[data-shot="depot-chart"]').screenshot({ path: shot('chart-6m') })
+  if (device === 'desktop') {
+    const host = page.locator(CHART)
+    for (const [kind, attribute, title] of [
+      ['plan', 'data-plan-x', /Sparplan · \d\d\./],
+      ['pause', 'data-pause-x', /Sparplan pausiert/],
+    ] as const) {
+      const box = await host.boundingBox()
+      const x = ((await host.getAttribute(attribute)) ?? '')
+        .split(',')
+        .map(Number)
+        .filter((value) => box !== null && value > 40 && value < box.width - 80)
+        .at(-1)
+      if (box === null || x === undefined) {
+        failures.push(`${where}: no ${kind} marker is on screen`)
+        continue
+      }
+      let text = ''
+      for (let dy = 40; dy < box.height - 40 && !title.test(text); dy += 4) {
+        await page.mouse.move(box.x + x, box.y + dy)
+        text = (await page.locator(CARD).count()) > 0 ? await page.locator(CARD).innerText() : ''
+      }
+      if (!title.test(text))
+        failures.push(`${where}: hovering the ${kind} marker shows no card of it: "${text}"`)
+      await page.locator('[data-shot="depot-chart"]').screenshot({ path: shot(`${kind}-card`) })
+      await page.mouse.move(2, 2)
+    }
+  }
+
+  // In depot: the core first, the running-out funds in a closed group that still says value and gain.
+  const panel = page.getByRole('tabpanel')
+  const toggle = panel.locator('[data-shot="depot-running-out"]')
+  const sidebar = await panel.innerText()
+  if (!/auslaufend/i.test(sidebar) || (await toggle.getAttribute('aria-expanded')) !== 'false') {
+    failures.push(`${where}: In depot has no closed running-out group`)
+  }
+  if ((await panel.getByRole('button', { name: /^Semiconductor ETF/ }).count()) > 0) {
+    failures.push(`${where}: a running-out fund shows while the group is closed`)
+  }
+  if (!/€[\s\S]*[+−]/.test(await toggle.innerText())) {
+    failures.push(`${where}: the closed group shows no value and gain`)
+  }
+  await panel.screenshot({ path: shot('sidebar') })
+  await toggle.click()
+  await page.waitForTimeout(300)
+  if ((await panel.getByRole('button', { name: /^Semiconductor ETF/ }).count()) === 0) {
+    failures.push(`${where}: the running-out group does not open`)
+  }
+  await panel.screenshot({ path: shot('sidebar-open') })
+
+  await open('?view=details')
+  const section = page.locator('[data-shot="depot-plan"]')
+  await section.waitFor()
+  await page.waitForTimeout(500)
+  const sectionText = (await section.innerText()).toLowerCase()
+  for (const part of ['invested by plan', 'by single orders', 'paused', 'executed', 'amount']) {
+    if (!sectionText.includes(part)) failures.push(`${where}: the plan section lacks "${part}"`)
+  }
+  await page.screenshot({ path: shot('details'), fullPage: true })
+  await section.screenshot({ path: shot('details-section') })
+
+  await open('?tab=depot&view=board')
+  const board = page.locator('[data-shot="depot-board"]')
+  await board.waitFor()
+  await page.waitForTimeout(900)
+  const first = await boardRows(page).first().innerText()
+  if (!first.includes('World equity ETF') || !first.includes('300 €')) {
+    failures.push(`${where}: the board does not lead with the core and its plan: "${first}"`)
+  }
+  const ending = page.locator('[data-shot="depot-board-running-out"]')
+  if ((await ending.count()) > 0) failures.push(`${where}: the board opens the running-out table`)
+  await page.screenshot({ path: shot('board'), fullPage: true })
+  await page.locator('main [data-shot="depot-running-out"]').last().click()
+  await ending.waitFor()
+  await page.waitForTimeout(400)
+  if (!(await ending.innerText()).includes('Semiconductor ETF')) {
+    failures.push(`${where}: the running-out table lacks the semiconductor fund`)
+  }
+  await page.screenshot({ path: shot('board-open'), fullPage: true })
+
+  // A paused plan: no next execution, and the card says so.
+  await fetch(`${origin}/api/__plan?state=paused`)
+  await open(`?isin=${WORLD}`)
+  await page.locator('canvas').first().waitFor()
+  await page.waitForTimeout(600)
+  const paused = await card.innerText()
+  if (!/pausiert/i.test(paused) || /nächste/.test(paused)) {
+    failures.push(`${where}: a paused plan reads "${paused}"`)
+  }
+  if ((await hostAttr(page, 'nextExecution')) !== '') {
+    failures.push(`${where}: a paused plan still has a next-execution line`)
+  }
+  await page.screenshot({ path: shot('paused') })
+  await fetch(`${origin}/api/__plan?state=active`)
+}
+
 async function checkViews(
   page: Page,
   origin: string,
@@ -1966,18 +2224,14 @@ async function checkViews(
   await board.waitFor()
   await page.waitForTimeout(900)
   const depotRows = await boardRowCount(page)
-  if (depotRows !== 5) failures.push(`${where}: the depot board has ${depotRows} rows, expected 5`)
+  if (depotRows !== 3) failures.push(`${where}: the depot board has ${depotRows} rows, expected 3`)
   const depotText = await board.innerText()
-  for (const part of [
-    'World equity ETF',
-    'Semiconductor ETF',
-    'Global all-cap ETF',
-    'US chip stock',
-    'Bitcoin',
-  ]) {
+  for (const part of ['World equity ETF', 'US chip stock', 'Bitcoin']) {
     if (!depotText.includes(part)) failures.push(`${where}: the depot board lacks "${part}"`)
   }
-  if ((await boardRows(page).filter({ hasText: 'Bitcoin' }).first().innerText()).includes('—')) {
+  // One dash is its empty Plan cell; a row without figures has one in every column.
+  const coinRow = await boardRows(page).filter({ hasText: 'Bitcoin' }).first().innerText()
+  if ((coinRow.match(/—/g) ?? []).length > 1) {
     failures.push(`${where}: the Bitcoin row has no figures`)
   }
   await page.screenshot({ path: shot('board-depot') })
@@ -2424,6 +2678,7 @@ async function checkLayout(
   // Details: another instrument stays in Details.
   await goto(`isin=${WORLD}&view=details`)
   await page.locator('[data-shot="depot-stats"]').waitFor()
+  await openRunningOut(page)
   await panel
     .getByRole('button', { name: /^Semiconductor ETF/ })
     .first()
@@ -2441,6 +2696,7 @@ async function checkLayout(
   // Chart: the same pick stays in Chart.
   await goto(`isin=${WORLD}&view=chart`)
   await page.locator('canvas').first().waitFor()
+  await openRunningOut(page)
   await panel
     .getByRole('button', { name: /^Semiconductor ETF/ })
     .first()
@@ -2756,6 +3012,10 @@ async function main(): Promise<number> {
         ) {
           failures.push(`${where}: an ETF opens on the log scale`)
         }
+        await checkPlan(page, origin, out, scheme, device, failures)
+        await page.goto(`${origin}/finance/depot?isin=${WORLD}`, { waitUntil: 'networkidle' })
+        await page.locator('canvas').first().waitFor()
+        await page.waitForTimeout(600)
         await checkTradeCard(page, out, scheme, device, failures)
         const typed = await draw({ page, out, scheme, device, failures })
         // Orders live in the Details view: the drawings save first, then the order is added there and the chart comes back.

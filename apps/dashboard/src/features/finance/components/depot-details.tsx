@@ -9,9 +9,10 @@ import type {
   useDepotStats,
   useDepotTrades,
   useOpenOrders,
+  usePlans,
 } from '../api/queries'
 import { FinanceApiError } from '../api/client'
-import type { DepotOrder, DepotPosition, DepotStats, DepotTrade } from '../api/types'
+import type { DepotOrder, DepotPlan, DepotPosition, DepotStats, DepotTrade } from '../api/types'
 import { isLikelyFilled, LIKELY_FILLED, priceText, signedPercent } from '../lib/depot-chart'
 import {
   deltaEurDe,
@@ -23,6 +24,7 @@ import {
   signedEurDe,
 } from '../lib/depot-number'
 import { toneProp } from '../lib/format'
+import { PlanCard, PlanSection } from './depot-plan-section'
 
 const tradeCol = createColumnHelper<DepotTrade>()
 const orderCol = createColumnHelper<DepotOrder>()
@@ -234,8 +236,15 @@ export function DepotDetails({
   orders,
   ordersQuery,
   onAddOrder,
+  plans,
+  plansQuery,
+  today,
 }: {
   name: string
+  /** Every savings plan life of the instrument; empty without one, and on an index. */
+  plans: readonly DepotPlan[]
+  plansQuery: ReturnType<typeof usePlans>
+  today: string
   /** Empty for an index or a series nothing tracks: nothing to hold. */
   holdings: readonly Holding[]
   /** The holdings are the ETFs that track the index named `name`. */
@@ -264,6 +273,7 @@ export function DepotDetails({
     holdings.length > 1 ? new Map(holdings.map((h) => [h.isin, h.name] as const)) : undefined
   return (
     <Stack gap="sm">
+      <PlanCard plans={plans} today={today} />
       {tracking && (
         <Text size="sm" c="dimmed" data-shot="depot-tracked">
           An index cannot be held.{' '}
@@ -284,6 +294,13 @@ export function DepotDetails({
         </div>
       ))}
       {stats !== null && <Statistics stats={stats} />}
+      <PlanSection
+        plans={plans}
+        trades={trades}
+        tradesPending={tradesQuery.isPending}
+        query={plansQuery}
+        today={today}
+      />
       <div data-shot="depot-trades">
         <TradesTable trades={trades} query={tradesQuery} names={names} />
       </div>

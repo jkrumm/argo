@@ -63,6 +63,24 @@
   background: var(--vx-surface-row-hover);
 }
 
+/* The header of the running-out group is its own button: name and count left, value and gain right. */
+.collapse {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--vx-space-stack-xs) var(--vx-space-stack-sm);
+  width: 100%;
+  min-width: 0;
+  padding: var(--vx-space-stack-xs) var(--vx-space-stack-sm);
+  border-radius: var(--vx-radius-ctrl);
+  text-align: start;
+}
+
+.collapse:hover {
+  background: var(--vx-surface-row-hover);
+}
+
 .groupHeader {
   padding-block: var(--vx-space-stack-xs) 2px;
   padding-inline: var(--vx-space-stack-sm);

@@ -12,6 +12,7 @@ import type {
   CategoryMonth,
   ChartDrawings,
   DepotOrder,
+  DepotPlans,
   DepotPositions,
   DepotStats,
   DepotTrade,
@@ -288,6 +289,14 @@ export const usePositions = () =>
   useQuery({
     queryKey: [...DEPOT_KEY, 'positions'],
     queryFn: () => financeGet<DepotPositions>('/depot/positions'),
+    staleTime: 60_000,
+  })
+
+/** The ING savings plans with their history, as finances last read or set them. Read only: a plan changes at ING. */
+export const usePlans = () =>
+  useQuery({
+    queryKey: [...DEPOT_KEY, 'plans'],
+    queryFn: () => financeGet<DepotPlans>('/depot/plans'),
     staleTime: 60_000,
   })
 

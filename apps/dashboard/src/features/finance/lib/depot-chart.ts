@@ -1,6 +1,7 @@
 import type {
   ChartBar,
   DepotOrder,
+  DepotPlanMonth,
   DepotPosition,
   DepotTrade,
   SeriesResponse,
@@ -308,11 +309,19 @@ type MarkBase = {
   hollow: boolean
   /** The price the marker sits at, where it does not sit above or below its bar. */
   level?: number | undefined
+  /** `trade`: a single order (an arrow). `plan`: a savings plan execution (a diamond). `pause`: a month it did not run. */
+  shape: MarkShape
 }
 
-/** One marker's worth of the chart: a trade, or an open order that is likely filled. */
+export type MarkShape = 'trade' | 'plan' | 'pause'
+
+/** One marker's worth of the chart: a trade, an open order that is likely filled, or a paused month of a savings plan. */
 export type TradeMark = MarkBase &
-  ({ trade: DepotTrade; order?: undefined } | { order: DepotOrder; trade?: undefined })
+  (
+    | { trade: DepotTrade; order?: undefined; pause?: undefined }
+    | { order: DepotOrder; trade?: undefined; pause?: undefined }
+    | { pause: DepotPlanMonth; trade?: undefined; order?: undefined }
+  )
 
 /** Every trade that has a bar on this chart, oldest first; `levelOf` places a marker at a price of the chart. */
 export function tradeMarks(
@@ -330,6 +339,7 @@ export function tradeMarks(
       side: trade.side,
       estimated: trade.quantity_source === 'estimated',
       hollow: trade.provisional,
+      shape: trade.plan ? 'plan' : 'trade',
       trade,
       ...(levelOf !== undefined && { level: levelOf(trade) }),
     })
@@ -349,8 +359,42 @@ export function fillMarks(
     const time = barOfDay(bars, order.fill_day, interval)
     if (time === null) return []
     return [
-      { time, side: order.side, estimated: false, hollow: true, order, level: levelOf(order) },
+      {
+        time,
+        side: order.side,
+        estimated: false,
+        hollow: true,
+        shape: 'trade',
+        order,
+        level: levelOf(order),
+      },
     ]
+  })
+}
+
+/**
+ * The bar a plan would have bought on: on a day chart the first one from its due day on (a due day on a weekend runs the
+ * Monday after, never the Friday before), else the bar `barOfDay` names.
+ */
+function barOfDue(bars: readonly ChartBar[], day: string, interval: DepotInterval): number | null {
+  if (interval === '1d') {
+    const start = dayToSeconds(day)
+    const next = bars.find((bar) => bar.time >= start)
+    if (next !== undefined && next.time < start + BAR_SPAN_S['1d']) return next.time
+  }
+  return barOfDay(bars, day, interval)
+}
+
+/** The paused months of a savings plan as gap markers, each on the bar of the day the plan would have run. */
+export function pauseMarks(
+  months: readonly DepotPlanMonth[],
+  bars: readonly ChartBar[],
+  interval: DepotInterval,
+): TradeMark[] {
+  return months.flatMap((month): TradeMark[] => {
+    const time = barOfDue(bars, month.due_on, interval)
+    if (time === null) return []
+    return [{ time, side: 'buy', estimated: false, hollow: true, shape: 'pause', pause: month }]
   })
 }
 
@@ -364,12 +408,20 @@ export function marksByBar(marks: readonly TradeMark[]): Map<number, TradeMark[]
 }
 
 /**
- * The bar of the marker the pointer is on, read off its id (`<time>:<side>`, `…:hollow`): a marker reaches past its
- * bar, and on a narrow chart the bar under the pointer is then a neighbour. Null for anything else.
+ * The bar of the marker the pointer is on, read off its id (`<time>:<side>`, `…:plan`, `…:hollow`, `<time>:pause`): a
+ * marker reaches past its bar, and on a narrow chart the bar under the pointer is then a neighbour. Null for anything else.
  */
 export function markerTime(id: unknown): number | null {
-  const found = typeof id === 'string' ? /^(\d+):(?:buy|sell)(?::hollow)?$/.exec(id) : null
+  const found =
+    typeof id === 'string' ? /^(\d+):(?:(?:buy|sell)(?::plan)?(?::hollow)?|pause)$/.exec(id) : null
   return found === null ? null : Number(found[1])
+}
+
+/** The id the chart gives a group's marker. */
+export const markerId = (group: Pick<MarkGroup, 'time' | 'side' | 'hollow' | 'shape'>): string => {
+  if (group.shape === 'pause') return `${group.time}:pause`
+  const plan = group.shape === 'plan' ? ':plan' : ''
+  return `${group.time}:${group.side}${plan}${group.hollow ? ':hollow' : ''}`
 }
 
 /** One marker on the chart: the trades of one side on one bar, so a week of savings-plan buys is one arrow with a count. */
@@ -381,15 +433,17 @@ export type MarkGroup = {
   estimated: boolean
   /** Not booked: drawn hollow, apart from the booked trades of the same bar. */
   hollow: boolean
+  /** Plan executions and paused months have their own shape and are never merged with single orders. */
+  shape: MarkShape
   /** The mean of the marks' levels; absent for a marker above or below its bar. */
   level?: number
 }
 
-/** The markers to draw, oldest first: one per bar, side and booked or not. */
+/** The markers to draw, oldest first: one per bar, side, shape and booked or not. */
 export function markGroups(marks: readonly TradeMark[]): MarkGroup[] {
   const groups = new Map<string, TradeMark[]>()
   for (const mark of marks) {
-    const key = `${mark.time}:${mark.side}:${mark.hollow}`
+    const key = `${mark.time}:${mark.side}:${mark.shape}:${mark.hollow}`
     groups.set(key, [...(groups.get(key) ?? []), mark])
   }
   return [...groups.values()]
@@ -404,6 +458,7 @@ export function markGroups(marks: readonly TradeMark[]): MarkGroup[] {
           count: group.length,
           estimated: group.every((mark) => mark.estimated),
           hollow: first.hollow,
+          shape: first.shape,
           ...(levels.length > 0 && { level: levels.reduce((a, b) => a + b, 0) / levels.length }),
         },
       ]
@@ -420,6 +475,8 @@ export type TradeCardRow = { label: string; value: string; tone?: 'good' | 'bad'
 export type TradeCard = {
   id: string
   side: DepotTrade['side']
+  /** The ink of the title: a buy green, a sale red, the savings plan the accent, a paused month muted. */
+  ink: 'buy' | 'sell' | 'plan' | 'muted'
   title: string
   rows: TradeCardRow[]
   /** The likely filled order behind the card: it can be marked as executed from here. */
@@ -432,6 +489,7 @@ function fillCard(order: DepotOrder, named: boolean): TradeCard {
   return {
     id: `order-${order.id}`,
     side: order.side,
+    ink: order.side,
     title: `${order.side === 'buy' ? 'Buy' : 'Sell'} order · ${dayDe(dayToSeconds(order.fill_day ?? ''))}`,
     rows: [
       ...(named ? [{ label: 'Instrument', value: order.name ?? order.isin }] : []),
@@ -440,6 +498,17 @@ function fillCard(order: DepotOrder, named: boolean): TradeCard {
       { label: 'Status', value: LIKELY_FILLED },
     ],
     order,
+  }
+}
+
+/** The card of a month the savings plan was paused: nothing was bought. */
+function pauseCard(month: DepotPlanMonth): TradeCard {
+  return {
+    id: `pause-${month.due_on}`,
+    side: 'buy',
+    ink: 'muted',
+    title: `Sparplan pausiert · ${dayDe(dayToSeconds(month.due_on))}`,
+    rows: [{ label: 'Execution', value: 'none' }],
   }
 }
 
@@ -453,7 +522,9 @@ export const CARD_LIMIT = 4
 export function tradeCards(marks: readonly TradeMark[], usd: boolean, named = false): TradeCard[] {
   return marks.map((mark) => {
     if (mark.order !== undefined) return fillCard(mark.order, named)
+    if (mark.pause !== undefined) return pauseCard(mark.pause)
     const { trade } = mark
+    const planned = mark.shape === 'plan'
     const rows: TradeCardRow[] = [
       ...(named ? [{ label: 'Instrument', value: trade.name ?? trade.isin }] : []),
       {
@@ -481,10 +552,12 @@ export function tradeCards(marks: readonly TradeMark[], usd: boolean, named = fa
       ...(mark.estimated ? [{ label: 'Note', value: 'quantity is an estimate' }] : []),
       ...(trade.provisional ? [{ label: 'Status', value: 'provisional: not booked yet' }] : []),
     ]
+    const what = planned ? 'Sparplan' : trade.side === 'buy' ? 'Bought' : 'Sold'
     return {
       id: `trade-${trade.id}`,
       side: trade.side,
-      title: `${trade.side === 'buy' ? 'Bought' : 'Sold'} · ${dayDe(dayToSeconds(trade.booked_on))}`,
+      ink: planned ? 'plan' : trade.side,
+      title: `${what} · ${dayDe(dayToSeconds(trade.booked_on))}`,
       rows,
     }
   })
@@ -588,6 +661,7 @@ export function mergedPosition(positions: readonly DepotPosition[]): DepotPositi
     unrealised_average_cents: all((p) => p.unrealised_average_cents),
     unrealised_fifo_pct: unrealised === null || cost === 0 ? null : unrealised / cost,
     share: null,
+    running_out: positions.every((p) => p.running_out),
     quantity_source: positions.every((p) => p.quantity_source === first.quantity_source)
       ? first.quantity_source
       : 'mixed',

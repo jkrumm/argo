@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import type {
   Backfill,
   ChartBar,
+  DepotPlan,
   DepotPosition,
   WatchList,
   WatchListEntry,
@@ -14,6 +15,11 @@ import {
   closeOnlyDaily,
   defaultTabId,
   depotLines,
+  groupTotals,
+  PLAN_HEADER,
+  RUNNING_OUT_HEADER,
+  tabGroups,
+  DEPOT_TAB,
   entryLabel,
   groupByKind,
   hiddenTabs,
@@ -57,6 +63,7 @@ const position = (over: Partial<DepotPosition> & { isin: string }): DepotPositio
   unrealised_average_cents: null,
   unrealised_fifo_pct: null,
   share: null,
+  running_out: false,
   quantity_source: 'document',
   lots: [],
   ...over,
@@ -288,6 +295,58 @@ describe('closeOnlyDaily', () => {
   })
 })
 
+describe('the groups of In depot', () => {
+  const entries = [
+    row({ isin: 'CORE', name: 'Core fund' }),
+    row({ isin: 'SAT', name: 'Satellite', kind: 'stock' }),
+    row({ isin: 'OLD', name: 'Old fund' }),
+    row({ isin: 'NEW', name: 'Not bought yet' }),
+  ]
+  const positions = [
+    position({ isin: 'CORE', value_cents: 1_000, unrealised_average_cents: 10 }),
+    position({ isin: 'SAT', value_cents: 5_000, unrealised_average_cents: 100 }),
+    position({ isin: 'OLD', value_cents: 9_000, unrealised_average_cents: -20, running_out: true }),
+  ]
+  const plan = (isin: string, state: DepotPlan['state']) =>
+    ({ id: 1, isin, state, amount_cents: 30_000, changes: [], months: [] }) as unknown as DepotPlan
+  const depot = navTabs([], [])[0]
+  const items = tabItems(depot, [], entries, positions, [plan('CORE', 'active')])
+
+  it('leads with the core whatever it is worth and ends with what is running out', () => {
+    expect(items.map((i) => i.symbol)).toEqual(['CORE', 'SAT', 'OLD'])
+    expect(pickSymbol('', items, true)).toBe('CORE')
+    expect(tabGroups(DEPOT_TAB, items).map((g) => [g.header, g.collapsible])).toEqual([
+      [PLAN_HEADER, false],
+      ['Stocks', false],
+      [RUNNING_OUT_HEADER, true],
+    ])
+  })
+
+  it('lists a planned instrument before its first unit, an active plan ahead of a paused one', () => {
+    const both = tabItems(depot, [], entries, positions, [
+      plan('CORE', 'paused'),
+      plan('NEW', 'active'),
+    ])
+    expect(both.slice(0, 2).map((i) => [i.symbol, i.held])).toEqual([
+      ['NEW', false],
+      ['CORE', true],
+    ])
+  })
+
+  it('never calls a planned row running out, and an ended plan does not make a core', () => {
+    const planned = tabItems(depot, [], entries, positions, [plan('OLD', 'active')])
+    expect(planned[0]).toMatchObject({ symbol: 'OLD', runningOut: false })
+    const ended = tabItems(depot, [], entries, positions, [plan('CORE', 'ended')])
+    expect(ended.every((i) => i.plan === null)).toBe(true)
+  })
+
+  it('totals a group, and has no total where one holding has no figure', () => {
+    expect(groupTotals(items)).toEqual({ value_cents: 15_000, gain_cents: 90 })
+    const gap = tabItems(depot, [], entries, [position({ isin: 'SAT' }), ...positions.slice(2)])
+    expect(groupTotals(gap)).toEqual({ value_cents: null, gain_cents: null })
+  })
+})
+
 describe('depotLines', () => {
   it('lists held rows by value, largest first, and drops sold-out ones', () => {
     const entries = [
@@ -308,6 +367,8 @@ describe('depotLines', () => {
       quantity: 5,
       value_cents: 90_000,
       share: 0.9,
+      gain_cents: null,
+      running_out: false,
     })
   })
 

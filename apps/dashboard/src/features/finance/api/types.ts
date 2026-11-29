@@ -793,6 +793,10 @@ export type DepotTrade = {
   executed_at: string | null
   venue: string | null
   document_cents: number | null
+  /** A savings plan executed it: its Wertpapierabrechnung says so, or (before the document) the Giro amount and day fit the plan. */
+  plan: boolean
+  /** The plan it executed (`DepotPlan.id`); null for a one-off trade, or an execution of a plan that is not on record. */
+  plan_id: number | null
   /** Sales only: proceeds minus the FIFO cost of the shares sold. */
   realised_fifo_cents: number | null
   /** `price` in USD at the ECB EUR/USD rate of `booked_on` (the latest earlier day for a weekend), for an instrument charted as a coin or with a US listing; null otherwise. Computed at read. */
@@ -857,6 +861,8 @@ export type DepotPosition = {
   unrealised_average_cents: number | null
   unrealised_fifo_pct: number | null
   share: number | null
+  /** A held ETF with no active or paused savings plan and no purchase since the current plans began: no new money goes in. */
+  running_out: boolean
   quantity_source: QuantitySource | 'mixed'
   lots: DepotLot[]
   /** A coin held directly (BTC, key = ticker) only: price and value in dollars, from the latest close of the dollar listing the chart draws. */
@@ -887,6 +893,58 @@ export type DepotPositions = {
   /** ISINs with a trade whose quantity is unknown: left out until the depot is derived. */
   unresolved: string[]
 }
+
+export type DepotPlanRhythm = 'monthly' | 'bimonthly' | 'quarterly' | 'semiannual' | 'yearly'
+export type DepotPlanState = 'active' | 'paused' | 'ended'
+export type DepotPlanSource = 'ing' | 'manual'
+
+/** The terms of a savings plan. `day` is the execution day of the month (a shorter month executes on its last day), null for a paused plan ING shows without one. */
+export type DepotPlanTerms = {
+  amount_cents: number
+  rhythm: DepotPlanRhythm
+  day: number | null
+  state: DepotPlanState
+}
+
+/** One change of a plan's terms. They stood from `valid_from` (the day a read saw them, or the day given by hand) until the next change. */
+export type DepotPlanChange = DepotPlanTerms & {
+  id: number
+  plan_id: number
+  valid_from: string
+  /** `created`, or what differs from the terms before: `amount`, `rhythm`, `day`, `paused`, `resumed`, `ended` (comma separated). */
+  change: string
+  next_on: string | null
+  source: DepotPlanSource
+  recorded_at: string
+}
+
+/** One expected execution. `pending`: due now or in the last ten days with no trade yet; `missed`: due longer ago with none. */
+export type DepotPlanMonth = {
+  month: string
+  due_on: string
+  status: 'executed' | 'pending' | 'missed' | 'paused'
+  expected_cents: number
+  executed_cents: number
+  /** The trades of `/api/depot/trades` that executed it. */
+  trade_ids: number[]
+}
+
+/** One plan life: a plan that ended and one set up later for the same ISIN are two. */
+export type DepotPlan = DepotPlanTerms & {
+  id: number
+  isin: string
+  name: string | null
+  next_on: string | null
+  /** When it was last read from ING or set by hand. */
+  read_at: string
+  source: DepotPlanSource
+  changes: DepotPlanChange[]
+  /** Months with an expected execution from the first record (or a documented earlier one) to the current month, oldest first. */
+  months: DepotPlanMonth[]
+}
+
+/** `GET /api/depot/plans?isin=`: ING's savings plans with their history, as last read or set. */
+export type DepotPlans = { plans: DepotPlan[] }
 
 export type OrderType = 'limit' | 'stop' | 'market'
 export type OrderStatus = 'open' | 'executed' | 'cancelled' | 'expired'

@@ -1,6 +1,7 @@
 import type {
   Backfill,
   ChartBar,
+  DepotPlan,
   DepotPosition,
   MarketKind,
   WatchList,
@@ -9,6 +10,7 @@ import type {
 } from '../api/types'
 import { heldRows, instrumentsOf, mergedPosition } from './depot-chart'
 import type { DepotInterval } from './depot-chart'
+import { currentPlan, plansOf } from './depot-plan'
 
 // ---- The instrument model: a kind, and the group it sits in -------------------------------------
 
@@ -200,9 +202,21 @@ export type SidebarItem = {
   entry: WatchListEntry | null
   /** In depot: what is held. */
   line: DepotLine | null
+  /** The active or paused savings plan of the row: what makes it the core. */
+  plan: DepotPlan | null
+  /** In depot only: every held position of the row is running out (finances' `running_out`). */
+  runningOut: boolean
 }
 
-function listItems(list: WatchList, held: ReadonlySet<string>): SidebarItem[] {
+/** The savings plan of a row: an active one, else a paused one, of the instruments it stands for. */
+const planOfRow = (quote: WatchlistEntry, plans: readonly DepotPlan[]): DepotPlan | null =>
+  currentPlan(plansOf(plans, instrumentsOf(quote)))
+
+function listItems(
+  list: WatchList,
+  held: ReadonlySet<string>,
+  plans: readonly DepotPlan[],
+): SidebarItem[] {
   return list.entries
     .toSorted((a, b) => a.position - b.position)
     .map((entry) => ({
@@ -213,36 +227,69 @@ function listItems(list: WatchList, held: ReadonlySet<string>): SidebarItem[] {
       held: held.has(entry.quote.isin),
       entry,
       line: null,
+      plan: planOfRow(entry.quote, plans),
+      runningOut: false,
     }))
+}
+
+/** In depot: the core first (active before paused), the rest, what is running out last. */
+const depotRank = (item: SidebarItem): number => {
+  if (item.plan !== null) return item.plan.state === 'active' ? 0 : 1
+  return item.runningOut ? 3 : 2
 }
 
 function depotItems(
   entries: readonly WatchlistEntry[],
   positions: readonly DepotPosition[],
+  plans: readonly DepotPlan[],
 ): SidebarItem[] {
   const lines = depotLines(entries, positions)
-  return lines.flatMap((line) => {
+  const held = lines.flatMap((line): SidebarItem[] => {
     const quote = entries.find((entry) => entry.isin === line.key)
-    return quote === undefined
+    if (quote === undefined) return []
+    const plan = planOfRow(quote, plans)
+    return [
+      {
+        symbol: line.key,
+        label: line.name,
+        kind: quote.kind,
+        quote,
+        held: true,
+        entry: null,
+        line,
+        plan,
+        runningOut: plan === null && line.running_out,
+      },
+    ]
+  })
+  // A planned instrument belongs to the depot before its first unit is booked.
+  const planned = entries.flatMap((quote): SidebarItem[] => {
+    const plan = planOfRow(quote, plans)
+    return plan === null || held.some((item) => item.symbol === quote.isin)
       ? []
       : [
           {
-            symbol: line.key,
-            label: line.name,
+            symbol: quote.isin,
+            label: quote.name ?? quote.isin,
             kind: quote.kind,
             quote,
-            held: true,
+            held: false,
             entry: null,
-            line,
+            line: null,
+            plan,
+            runningOut: false,
           },
         ]
   })
+  // The sort is stable: within a rank the largest value stays first.
+  return [...held, ...planned].toSorted((a, b) => depotRank(a) - depotRank(b))
 }
 
 /** The coins of the watchlist: Bitcoin in dollars, nothing more is ever listed. */
 const cryptoItems = (
   entries: readonly WatchlistEntry[],
   held: ReadonlySet<string>,
+  plans: readonly DepotPlan[],
 ): SidebarItem[] =>
   entries
     .filter((entry) => entry.kind === 'coin')
@@ -254,6 +301,8 @@ const cryptoItems = (
       held: held.has(quote.isin),
       entry: null,
       line: null,
+      plan: planOfRow(quote, plans),
+      runningOut: false,
     }))
 
 /** The rows of the active tab as the sidebar draws them, group by group. */
@@ -262,13 +311,70 @@ export function tabItems(
   lists: readonly WatchList[],
   entries: readonly WatchlistEntry[],
   positions: readonly DepotPosition[],
+  plans: readonly DepotPlan[] = [],
 ): SidebarItem[] {
   if (tab === undefined) return []
   const held = heldRows(entries, positions)
-  if (tab.id === DEPOT_TAB) return depotItems(entries, positions)
-  if (tab.id === CRYPTO_TAB) return cryptoItems(entries, held)
+  if (tab.id === DEPOT_TAB) return depotItems(entries, positions, plans)
+  if (tab.id === CRYPTO_TAB) return cryptoItems(entries, held, plans)
   const list = lists.find((l) => l.id === tab.listId)
-  return list === undefined ? [] : listItems(list, held)
+  return list === undefined ? [] : listItems(list, held, plans)
+}
+
+// ---- The groups of a tab ------------------------------------------------------------------
+
+/** What the page calls the group of the old holdings that get no new money, and the one the plan buys. */
+export const RUNNING_OUT_HEADER = 'Auslaufend'
+export const PLAN_HEADER = 'Sparplan'
+
+export type TabGroup = {
+  key: string
+  header: string
+  items: SidebarItem[]
+  /** The running-out group: closed until asked for. */
+  collapsible: boolean
+}
+
+const group = (key: string, header: string, items: SidebarItem[]): TabGroup => ({
+  key,
+  header,
+  items,
+  collapsible: false,
+})
+
+/**
+ * The sidebar's groups: by kind. In depot leads with what the savings plan buys and ends with what is running out,
+ * collapsed (docs/design/depot-page.md §The core and its savings plan).
+ */
+export function tabGroups(tabId: string, items: readonly SidebarItem[]): TabGroup[] {
+  const byKind = (rows: readonly SidebarItem[]): TabGroup[] =>
+    groupByKind(rows, (item) => item.kind).map((g) => group(g.group, g.header, g.items))
+  if (tabId !== DEPOT_TAB) return byKind(items)
+  const core = items.filter((item) => item.plan !== null)
+  const out = items.filter((item) => item.runningOut)
+  const rest = items.filter((item) => item.plan === null && !item.runningOut)
+  return [
+    ...(core.length > 0 ? [group('plan', PLAN_HEADER, core)] : []),
+    ...byKind(rest),
+    ...(out.length > 0
+      ? [{ ...group('running-out', RUNNING_OUT_HEADER, out), collapsible: true }]
+      : []),
+  ]
+}
+
+export type GroupTotals = { value_cents: number | null; gain_cents: number | null }
+
+/** The value and gain of a group's holdings; null where one of them has no figure, since a partial sum would read as the whole. */
+export function groupTotals(items: readonly SidebarItem[]): GroupTotals {
+  const sum = (pick: (line: DepotLine) => number | null): number | null =>
+    items.reduce<number | null>((total, item) => {
+      const value = item.line === null ? null : pick(item.line)
+      return total === null || value === null ? null : total + value
+    }, 0)
+  return {
+    value_cents: sum((line) => line.value_cents),
+    gain_cents: sum((line) => line.gain_cents),
+  }
 }
 
 /**
@@ -310,11 +416,14 @@ export function tabHolding(
   lists: readonly WatchList[],
   entries: readonly WatchlistEntry[],
   positions: readonly DepotPosition[],
+  plans: readonly DepotPlan[] = [],
 ): string | null {
   const wanted = symbol.toUpperCase()
   return (
     tabs.find((tab) =>
-      tabItems(tab, lists, entries, positions).some((item) => item.symbol.toUpperCase() === wanted),
+      tabItems(tab, lists, entries, positions, plans).some(
+        (item) => item.symbol.toUpperCase() === wanted,
+      ),
     )?.id ?? null
   )
 }
@@ -330,6 +439,9 @@ export type DepotLine = {
   value_cents: number | null
   /** The row's share of the depot as a fraction; null when one of its positions has none. */
   share: number | null
+  /** Value minus what the units cost on average; null without a price. */
+  gain_cents: number | null
+  running_out: boolean
 }
 
 /**
@@ -357,6 +469,8 @@ export function depotLines(
           quantity: merged.quantity,
           value_cents: merged.value_cents,
           share,
+          gain_cents: merged.unrealised_average_cents,
+          running_out: merged.running_out,
         },
       ]
     })

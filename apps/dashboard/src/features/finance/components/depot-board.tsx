@@ -1,5 +1,6 @@
 import { Group, Stack, Text } from '@mantine/core'
 import { BasaltDataTable, createColumnHelper } from 'basalt-ui/table'
+import { useState } from 'react'
 import { useBoards } from '../api/lists'
 import { useDailyBars } from '../api/queries'
 import type { MarketQuote, WatchList } from '../api/types'
@@ -8,8 +9,17 @@ import { boardRows, figuresFromBars, unboarded } from '../lib/depot-board'
 import type { BoardRow } from '../lib/depot-board'
 import { clockTime, isRunning, liveFigures, quoteStatus } from '../lib/depot-live'
 import { isoDayDe } from '../lib/depot-number'
-import { DEPOT_TAB, GROUP_HEADER, kindGroup, splicedHistory } from '../lib/depot-nav'
+import {
+  DEPOT_TAB,
+  GROUP_HEADER,
+  groupTotals,
+  kindGroup,
+  RUNNING_OUT_HEADER,
+  splicedHistory,
+} from '../lib/depot-nav'
 import type { NavTab, SidebarItem } from '../lib/depot-nav'
+import { planShort } from '../lib/depot-plan'
+import { RunningOutToggle } from './running-out-toggle'
 
 const col = createColumnHelper<BoardRow>()
 
@@ -68,7 +78,20 @@ const changeColumn = (
     cell: (c) => <Change value={pick(c.row.original)} />,
   })
 
-const COLUMNS = [
+/** What the savings plan buys of a row each time and when next; the column is there when a row of the tab has a plan. */
+const planColumn = (today: string) =>
+  col.accessor((row) => row.plan?.amount_cents ?? -1, {
+    id: 'plan',
+    header: 'Plan',
+    sortFn: 'basic',
+    meta: { align: 'right' },
+    cell: (c) => {
+      const { plan } = c.row.original
+      return plan === null ? '—' : planShort(plan, today)
+    },
+  })
+
+const NAME_COLUMNS = [
   col.accessor('label', {
     header: 'Name',
     cell: (c) => (
@@ -97,6 +120,9 @@ const COLUMNS = [
       ),
     },
   ),
+]
+
+const CHANGE_COLUMNS = [
   changeColumn('day', 'Day', (row) => row.figures?.day_pct),
   changeColumn('week', 'Week', (row) => row.figures?.week_pct),
   changeColumn('month', 'Month', (row) => row.figures?.month_pct),
@@ -127,8 +153,11 @@ export function DepotBoard({
   lists,
   items,
   quotes,
+  today,
   onOpen,
 }: {
+  /** `YYYY-MM-DD`: the day a plan's next execution is read from. */
+  today: string
   tab: NavTab
   lists: readonly WatchList[]
   /** The rows of the tab, as the sidebar lists them. */
@@ -137,6 +166,7 @@ export function DepotBoard({
   quotes: ReadonlyMap<string, MarketQuote>
   onOpen: (symbol: string) => void
 }) {
+  const [outOpen, setOutOpen] = useState(false)
   const board = useBoards(tab.listId === null ? lists.map((list) => list.id) : [tab.listId])
   const boarded = new Map(board.entries.map((entry) => [entry.symbol, entry] as const))
   // Only once every board answered: a row is no "loose" row while its list's answer is still on the way.
@@ -178,54 +208,101 @@ export function DepotBoard({
   })
   const dated = stored.find((row) => row.figures !== null)?.figures?.last_day
   const absent = tab.id === DEPOT_TAB ? 'Nothing is held.' : 'Nothing on this tab has a price yet.'
-  const query = {
-    ...board.query,
-    data: board.query.data === undefined || own.pending ? undefined : rows,
+  // In depot, what is running out is a second table under the first, closed until asked for.
+  const ending = new Set(items.filter((item) => item.runningOut).map((item) => item.symbol))
+  const lead = rows.filter((row) => !ending.has(row.symbol))
+  const tail = rows.filter((row) => ending.has(row.symbol))
+  const loading = board.query.data === undefined || own.pending
+  const columns = [
+    ...NAME_COLUMNS,
+    ...(rows.some((row) => row.plan !== null) ? [planColumn(today)] : []),
+    ...CHANGE_COLUMNS,
+  ]
+  const table = {
+    columns,
+    getRowId: (row: BoardRow) => row.symbol,
+    skeletonRows: 4,
+    minWidth: 760,
+    onRowActivate: (row: BoardRow) => onOpen(row.symbol),
+    rowLabel: (row: BoardRow) => `Open the chart of ${row.label}`,
+    renderCard: (row: BoardRow) => <BoardCard row={row} today={today} />,
   }
 
   return (
-    <BasaltDataTable
-      data-shot="depot-board"
-      title={tab.label}
-      subtitle={
-        dated === undefined
-          ? 'Key figures from the daily closes.'
-          : `Key figures from the daily closes, latest ${isoDayDe(dated)}; a row with a status under its price is read at that live price. Click a row to open its chart.`
-      }
-      data={rows}
-      columns={COLUMNS}
-      getRowId={(row) => row.symbol}
-      query={query}
-      skeletonRows={4}
-      minWidth={760}
-      emptyState={absent}
-      onRowActivate={(row) => onOpen(row.symbol)}
-      rowLabel={(row) => `Open the chart of ${row.label}`}
-      renderCard={(row) => (
-        <Stack gap={2}>
-          <Group justify="space-between" wrap="nowrap" gap="sm">
-            <Text size="sm" fw={500}>
-              {row.label}
-            </Text>
-            <Text size="sm">{priceOfRow(row)}</Text>
-          </Group>
-          <LiveMark quote={row.live} />
-          <Group gap="sm" wrap="wrap">
-            {(
-              [
-                ['Day', row.figures?.day_pct],
-                ['Month', row.figures?.month_pct],
-                ['Year', row.figures?.year_pct],
-                ['High', row.figures?.ath_pct],
-              ] as const
-            ).map(([label, value]) => (
-              <Text key={label} size="xs" c="dimmed">
-                {label} <Change value={value} />
-              </Text>
-            ))}
-          </Group>
-        </Stack>
+    <Stack gap="sm">
+      <BasaltDataTable
+        {...table}
+        data-shot="depot-board"
+        title={tab.label}
+        subtitle={
+          dated === undefined
+            ? 'Key figures from the daily closes.'
+            : `Key figures from the daily closes, latest ${isoDayDe(dated)}; a row with a status under its price is read at that live price. Click a row to open its chart.`
+        }
+        data={lead}
+        query={{ ...board.query, data: loading ? undefined : lead }}
+        emptyState={absent}
+      />
+      {tail.length > 0 && (
+        <>
+          <RunningOutToggle
+            open={outOpen}
+            count={tail.length}
+            totals={groupTotals(items.filter((item) => item.runningOut))}
+            controls={RUNNING_OUT_BOARD_ID}
+            onToggle={() => setOutOpen(!outOpen)}
+          />
+          <div id={RUNNING_OUT_BOARD_ID}>
+            {outOpen && (
+              <BasaltDataTable
+                {...table}
+                data-shot="depot-board-running-out"
+                title={RUNNING_OUT_HEADER}
+                subtitle="Held with no new money: no savings plan and no purchase since the current plans began."
+                data={tail}
+                query={{ ...board.query, data: loading ? undefined : tail }}
+                emptyState={absent}
+              />
+            )}
+          </div>
+        </>
       )}
-    />
+    </Stack>
+  )
+}
+
+const RUNNING_OUT_BOARD_ID = 'depot-board-running-out'
+
+/** A row of the Board on a phone. */
+function BoardCard({ row, today }: { row: BoardRow; today: string }) {
+  return (
+    <Stack gap={2}>
+      <Group justify="space-between" wrap="nowrap" gap="sm">
+        <Text size="sm" fw={500}>
+          {row.label}
+        </Text>
+        <Text size="sm">{priceOfRow(row)}</Text>
+      </Group>
+      <LiveMark quote={row.live} />
+      {row.plan !== null && (
+        <Text size="xs" c="dimmed">
+          {`Plan ${planShort(row.plan, today)}`}
+        </Text>
+      )}
+      <Group gap="sm" wrap="wrap">
+        {(
+          [
+            ['Day', row.figures?.day_pct],
+            ['Month', row.figures?.month_pct],
+            ['Year', row.figures?.year_pct],
+            ['High', row.figures?.ath_pct],
+          ] as const
+        ).map(([label, value]) => (
+          <Text key={label} size="xs" c="dimmed">
+            {label} <Change value={value} />
+          </Text>
+        ))}
+      </Group>
+    </Stack>
   )
 }

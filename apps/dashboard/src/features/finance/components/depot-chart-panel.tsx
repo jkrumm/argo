@@ -5,7 +5,7 @@ import { ViewTabs } from 'basalt-ui/controls'
 import { useRef, useState } from 'react'
 import { reportWriteError, useOrderWrites } from '../api/mutations'
 import { useDrawings, useIndexSeries } from '../api/queries'
-import type { DepotOrder, DepotTrade, MarketQuote } from '../api/types'
+import type { DepotOrder, DepotPlanMonth, DepotTrade, MarketQuote } from '../api/types'
 import { ComparePopover } from './compare-popover'
 import { DepotChart, SPLICE_LABEL } from './depot-chart'
 import type { CompareLine, DepotChartHandle, DepotSelection, DrawTool } from './depot-chart'
@@ -47,6 +47,8 @@ export function ChartPanel({
   lines,
   orders,
   fillLevel,
+  pauses,
+  nextExecution,
   drawings,
   comparable,
   indices,
@@ -72,6 +74,9 @@ export function ChartPanel({
   /** The open orders of what this chart shows, and where a fill of one sits on its price scale. */
   orders: readonly DepotOrder[]
   fillLevel: (order: DepotOrder) => number | undefined
+  /** The months the savings plan was paused, and the day it executes next; empty and null without a plan. */
+  pauses: readonly DepotPlanMonth[]
+  nextExecution: string | null
   drawings: ReturnType<typeof useDrawings>
   comparable: boolean
   indices: readonly IndexSeries[]
@@ -201,7 +206,7 @@ export function ChartPanel({
               ]),
         ],
       })}
-      info={`${asLine ? 'This series sends one close a day, so the daily chart is a line; the week and month intervals show candles built from the closes. ' : ''}The price over the chart is live while the market trades (a euro line's is ING Direkthandel's) and the newest candle is the running day. A euro chart is one history: ING Direkthandel's days, Xetra's before the first of them and where ING lacks one; the source of a bar is said on hover, volume is Xetra's throughout. Daily candles over the whole stored history in the instrument's currency (Bitcoin, US stocks and dollar indices in dollars, or in euros with the EUR button, each day at its ECB rate); the buttons under the chart only set the visible range, drag and scroll to move and zoom. The all-time high is the highest daily high, the running day included, and the percentage is the distance of the live price (without one: the last close) from it. An arrow marks the trades of a day, week or month with their count, a circle those whose quantity is an estimate; hover or tap one for its card. A hollow arrow is not booked yet: a provisional trade, or an open order the market's prices have met (vermutlich ausgeführt, no bank confirmation; click it to mark it as executed). Dashed lines are your open orders at their limit or stop, labelled with how far that is from ING's price, on a US stock's dollar chart at the latest ECB rate. ${tracked.length > 0 ? `The orders and trades are those of ${tracked.join(', ')}, which ${tracked.length > 1 ? 'track' : 'tracks'} this index: each sits as far from the index close as its price from the ETF's close on their latest common day, and is labelled with the ETF's own price. ` : ''}${spliced ? `${SPLICE_LABEL}: before the ETF's first bar the lighter candles are the index it tracks, converted to the ETF's currency and scaled to meet its first close; it carries no dividends. ` : ''}Lines you draw are saved per instrument.`}
+      info={`${asLine ? 'This series sends one close a day, so the daily chart is a line; the week and month intervals show candles built from the closes. ' : ''}The price over the chart is live while the market trades (a euro line's is ING Direkthandel's) and the newest candle is the running day. A euro chart is one history: ING Direkthandel's days, Xetra's before the first of them and where ING lacks one; the source of a bar is said on hover, volume is Xetra's throughout. Daily candles over the whole stored history in the instrument's currency (Bitcoin, US stocks and dollar indices in dollars, or in euros with the EUR button, each day at its ECB rate); the buttons under the chart only set the visible range, drag and scroll to move and zoom. The all-time high is the highest daily high, the running day included, and the percentage is the distance of the live price (without one: the last close) from it. An arrow marks the trades of a day, week or month with their count, a circle those whose quantity is an estimate; hover or tap one for its card. A hollow arrow is not booked yet: a provisional trade, or an open order the market's prices have met (vermutlich ausgeführt, no bank confirmation; click it to mark it as executed). A diamond is a savings plan execution (hollow while not booked), a dashed empty diamond a month the plan was paused, and the dashed vertical line right of the newest bar its next execution. Dashed lines are your open orders at their limit or stop, labelled with how far that is from ING's price, on a US stock's dollar chart at the latest ECB rate. ${tracked.length > 0 ? `The orders and trades are those of ${tracked.join(', ')}, which ${tracked.length > 1 ? 'track' : 'tracks'} this index: each sits as far from the index close as its price from the ETF's close on their latest common day, and is labelled with the ETF's own price. ` : ''}${spliced ? `${SPLICE_LABEL}: before the ETF's first bar the lighter candles are the index it tracks, converted to the ETF's currency and scaled to meet its first close; it carries no dividends. ` : ''}Lines you draw are saved per instrument.`}
       state={{
         pending: series.pending,
         error: series.error ?? undefined,
@@ -238,6 +243,8 @@ export function ChartPanel({
           orders={orders}
           fillLevel={fillLevel}
           onMarkExecuted={markExecuted}
+          pauses={pauses}
+          nextExecution={nextExecution}
           seam={series.seam}
           lines={lines}
           storedDrawings={scaleDrawings(drawings.data?.document, drawScale)}

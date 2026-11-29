@@ -31,7 +31,7 @@ import {
 import type { Drawing, DrawingKind, DrawingStyle } from 'lightweight-charts-drawing'
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import type { Ref } from 'react'
-import type { ChartBar, DepotOrder, DepotTrade } from '../api/types'
+import type { ChartBar, DepotOrder, DepotPlanMonth, DepotTrade } from '../api/types'
 import { readPalette } from '../lib/chart-colors'
 import type { ChartPalette } from '../lib/chart-colors'
 import {
@@ -45,8 +45,10 @@ import {
   historyCandles,
   launchTime,
   markGroups,
+  markerId,
   markerTime,
   marksByBar,
+  pauseMarks,
   changeFrom,
   priceText,
   rightMarginBars,
@@ -72,13 +74,17 @@ import type {
 import { barChange, sourceOfDay } from '../lib/depot-live'
 import type { BarChange } from '../lib/depot-live'
 import { compactDe, dayDe, percentDe, priceDe, priceDigits } from '../lib/depot-number'
+import { barsAhead, shortDay } from '../lib/depot-plan'
 import { createHollowMarkers } from './depot-hollow-markers'
+import type { HollowMarker } from './depot-hollow-markers'
+import { createNextExecutionLine } from './depot-next-execution'
 import classes from './depot-chart.module.css'
 
 /**
  * The depot chart: candles, an optional turnover histogram, the spliced index history as muted candles, the
- * owner's trades as markers (hollow while not booked), open orders and the average cost as price lines, and the drawing
- * tools. This file and `depot-hollow-markers.ts` are the ONLY importers of `lightweight-charts`, this one alone of
+ * owner's trades as markers (hollow while not booked, a diamond for a savings plan execution), the plan's paused months
+ * and next execution, open orders and the average cost as price lines, and the drawing tools. This file,
+ * `depot-hollow-markers.ts` and `depot-next-execution.ts` are the ONLY importers of `lightweight-charts`, this one alone of
  * `lightweight-charts-drawing` (DESIGN.md, "App deviations"): the page talks to props and callbacks. The chart is created once per mount (the page keys
  * it by instrument) and removed on unmount; colours are read from the theme's tokens and re-read when the
  * scheme changes.
@@ -147,6 +153,10 @@ export type DepotChartProps = {
   /** Where an order's fill sits on the price scale; undefined puts the marker above or below its bar. */
   fillLevel: (order: DepotOrder) => number | undefined
   onMarkExecuted(order: DepotOrder): void
+  /** The months the instrument's savings plan was paused, as gap markers; empty without a plan. */
+  pauses: readonly DepotPlanMonth[]
+  /** The day the savings plan executes next, drawn as a line past the newest bar; null without one. */
+  nextExecution: string | null
   /** The first ING Direkthandel day of a merged history, for the source said on hover. */
   seam: string | null
   lines: readonly PriceLine[]
@@ -328,6 +338,7 @@ type Engine = {
     asLine: boolean,
   ): void
   setMarks(marks: readonly TradeMark[]): void
+  setNextExecution(day: string | null): void
   setLines(lines: readonly PriceLine[]): void
   setTool(tool: DrawTool | null): void
   setRole(role: ColorRole): void
@@ -418,6 +429,12 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
   const closeMarkers: ISeriesMarkersPluginApi<Time> = createSeriesMarkers(splice, [])
   const closeLabels = createLineLabels(splice)
   const closeHollow = createHollowMarkers(splice)
+  const nextLine = createNextExecutionLine(candles)
+  const closeNextLine = createNextExecutionLine(splice)
+  let nextDay: string | null = null
+  /** Bar slots between the newest bar and the next execution; 0 when there is no line. */
+  let nextAhead = 0
+  let barInterval: DepotInterval = '1d'
   let priceLines: { on: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'>; line: IPriceLine }[] = []
   /** Every bar the time scale knows: the spliced index bars and the instrument's own, ascending. */
   let allBars: readonly ChartBar[] = []
@@ -683,40 +700,52 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
     splice.applyOptions({ autoscaleInfoProvider: withOrders })
     // The design shot finds the drawn lines by their titles.
     host.dataset['lines'] = lines.map((line) => line.title).join('|')
-    // One marker per bar and side: the count says how many trades it holds. The id lets the pointer name it.
+    // One marker per bar, side and shape: the count says how many trades it holds. The id lets the pointer name it.
     const groups = markGroups(marks)
-    const booked = groups.filter((group) => !group.hollow)
-    // What is not booked yet has no solid shape of the library's: a primitive draws it hollow.
+    const booked = groups.filter((group) => !group.hollow && group.shape === 'trade')
+    // What the library has no shape for (not booked yet, a plan execution, a paused month): a primitive draws it.
     const byTime = new Map(allBars.map((bar) => [bar.time, bar]))
+    // How far each bar's side is already taken, so markers of one bar stack instead of covering each other.
+    const taken = new Map<string, number>(booked.map((g) => [`${g.time}:${g.side}`, 3]))
+    const order = { trade: 0, plan: 1, pause: 2 }
     ;(lineOnly ? closeHollow : hollow).set(
-      groups.flatMap((group) => {
-        const bar = byTime.get(group.time)
-        if (!group.hollow || bar === undefined) return []
-        const buy = group.side === 'buy'
-        return [
-          {
-            id: `${group.time}:${group.side}:hollow`,
-            time: group.time,
-            buy,
-            price: group.level ?? (lineOnly ? bar.close : buy ? bar.low : bar.high),
-            // Beside its bar it keeps clear of the booked marker of the same bar and side.
-            offset:
-              group.level !== undefined
-                ? 0
-                : booked.some((other) => other.time === group.time && other.side === group.side)
-                  ? 3
-                  : 1,
-            count: group.count,
-          },
-        ]
-      }),
-      { buy: palette.buy, sell: palette.sell, fill: palette.panel, font: lookFont },
+      groups
+        .filter((group) => group.hollow || group.shape !== 'trade')
+        .toSorted((a, b) => order[a.shape] - order[b.shape])
+        .flatMap((group): HollowMarker[] => {
+          const bar = byTime.get(group.time)
+          if (bar === undefined) return []
+          const buy = group.side === 'buy'
+          const slot = `${group.time}:${group.side}`
+          const offset = group.level !== undefined ? 0 : (taken.get(slot) ?? 1)
+          if (group.level === undefined) taken.set(slot, offset + 1.5)
+          return [
+            {
+              id: markerId(group),
+              time: group.time,
+              buy,
+              price: group.level ?? (lineOnly ? bar.close : buy ? bar.low : bar.high),
+              offset,
+              count: group.count,
+              shape: group.shape === 'trade' ? 'arrow' : group.shape === 'plan' ? 'diamond' : 'gap',
+              filled: group.shape === 'plan' && !group.hollow,
+            },
+          ]
+        }),
+      {
+        buy: palette.buy,
+        sell: palette.sell,
+        plan: palette.accent,
+        muted: palette.text,
+        fill: palette.panel,
+        font: lookFont,
+      },
     )
     ;(lineOnly ? hollow : closeHollow).set([], null)
     const trades: SeriesMarker<Time>[] = booked.map((group) => {
       const buy = group.side === 'buy'
       return {
-        id: `${group.time}:${group.side}`,
+        id: markerId(group),
         time: group.time as UTCTimestamp,
         // A marker with a level of its own points at that price: a buy from below, a sale from above.
         ...(group.level === undefined
@@ -763,10 +792,39 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
         .filter((x) => x !== null)
         .map((x) => Math.round(x))
         .join(',')
-    host.dataset['markX'] = xs(groups.slice(-6))
-    host.dataset['hollowX'] = xs(groups.filter((group) => group.hollow))
-    host.dataset['hollow'] = String(groups.filter((group) => group.hollow).length)
+    host.dataset['markX'] = xs(groups.filter((group) => group.shape !== 'pause').slice(-6))
+    const unbooked = groups.filter((group) => group.hollow && group.shape !== 'pause')
+    host.dataset['hollowX'] = xs(unbooked)
+    host.dataset['hollow'] = String(unbooked.length)
+    const planned = groups.filter((group) => group.shape === 'plan')
+    host.dataset['planX'] = xs(planned)
+    host.dataset['planMarks'] = String(planned.length)
+    const pausedGroups = groups.filter((group) => group.shape === 'pause')
+    host.dataset['pauseX'] = xs(pausedGroups)
+    host.dataset['pauseMarks'] = String(pausedGroups.length)
   }
+
+  /** The dashed line of the next execution, past the newest bar. */
+  function paintNext() {
+    const last = allBars.at(-1)
+    nextAhead =
+      nextDay === null || last === undefined ? 0 : barsAhead(last.time, nextDay, barInterval)
+    const line =
+      nextDay === null || nextAhead === 0
+        ? null
+        : { logical: allBars.length - 1 + nextAhead, label: `Sparplan ${shortDay(nextDay)}` }
+    ;(lineOnly ? closeNextLine : nextLine).set(line, {
+      color: palette.accent,
+      halo: palette.panel,
+      font: `${VX.text.micro}px ${palette.fontFamily}`,
+    })
+    ;(lineOnly ? nextLine : closeNextLine).set(null, null)
+    host.dataset['nextExecution'] = line === null ? '' : `${nextDay}:${nextAhead}`
+  }
+
+  /** The empty bar slots right of the newest one a view needs to hold the next execution's line, never more than its bars. */
+  const nextRoom = (visible: number): number =>
+    nextAhead === 0 ? 0 : Math.min(nextAhead + 1.5, visible)
 
   function paintData() {
     // One series for the whole history, the index part in muted colours: one base for a comparison's percent scale.
@@ -820,7 +878,9 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
     const apply = () =>
       chart.timeScale().setVisibleLogicalRange({
         from: (from - 0.5) as Logical,
-        to: (count - 1 + rightMarginBars(count - from)) as Logical,
+        to: (count -
+          1 +
+          Math.max(rightMarginBars(count - from), nextRoom(count - from))) as Logical,
       })
     apply()
     // The price axis changes its width with the new range (its labels get longer or shorter) and takes plot width
@@ -879,6 +939,7 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
     other?.applyOptions({ color: palette.ink })
     paintData()
     paintOverlays()
+    paintNext()
     retheme(manager.drawings())
     manager.redraw()
   }
@@ -900,6 +961,7 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
       if (change.kind === 'same') return
       const parts = asLine ? { own: [], spliced: [...next] } : splitSpliced(next)
       lineOnly = asLine
+      barInterval = interval
       own = parts.own
       spliced = parts.spliced
       allBars = next
@@ -908,6 +970,7 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
       if (change.kind === 'tail') {
         updateData(change.bars)
         paintOverlays()
+        paintNext()
         paintCompare()
         reportView()
         return
@@ -920,6 +983,7 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
       }
       paintData()
       paintOverlays()
+      paintNext()
       paintCompare()
       if (viewKey !== nextViewKey) {
         viewKey = nextViewKey
@@ -929,6 +993,19 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
     setMarks(next) {
       marks = next
       paintOverlays()
+    },
+    setNextExecution(day) {
+      if (day === nextDay) return
+      nextDay = day
+      paintNext()
+      // The plan may answer after the view is set: a view that ends at the newest bar widens to hold the line.
+      const range = chart.timeScale().getVisibleLogicalRange()
+      const newest = allBars.length - 1
+      if (range === null || nextAhead === 0 || range.to < newest) return
+      const to = newest + nextRoom(range.to - range.from)
+      if (to > range.to) {
+        chart.timeScale().setVisibleLogicalRange({ from: range.from, to: to as Logical })
+      }
     },
     setLines(next) {
       lines = next
@@ -1034,6 +1111,8 @@ function createEngine(host: HTMLElement, callbacks: Callbacks): Engine {
       closeLabels.detach()
       hollow.detach()
       closeHollow.detach()
+      nextLine.detach()
+      closeNextLine.detach()
       setDefaultStyleOverride(() => undefined)
       observer.disconnect()
       window.removeEventListener('keydown', onKey)
@@ -1053,6 +1132,9 @@ const candleColors = (palette: ChartPalette) => ({
   wickDownColor: palette.down,
 })
 
+/** The ink of a trade card's title. */
+const CARD_INK = { buy: 'green', sell: 'red', plan: 'blue', muted: 'dimmed' } as const
+
 export function DepotChart(props: DepotChartProps) {
   const { bars, interval, currency, trades, lines, storedDrawings, loadedDrawings, tool } = props
   const { role, logScale, showVolume, showLabels, compare } = props
@@ -1069,6 +1151,7 @@ export function DepotChart(props: DepotChartProps) {
   const marks = [
     ...tradeMarks(trades, bars, interval, props.markLevel),
     ...fillMarks(props.orders, bars, interval, props.fillLevel),
+    ...pauseMarks(props.pauses, bars, interval),
   ].toSorted((a, b) => a.time - b.time)
   const byBar = marksByBar(marks)
 
@@ -1117,6 +1200,9 @@ export function DepotChart(props: DepotChartProps) {
   )
   useEffect(() => engineRef.current?.setMarks(marks), [marks])
   useEffect(() => engineRef.current?.setLines(lines), [lines])
+  // After the bars: the line is counted from the newest one.
+  const { nextExecution } = props
+  useEffect(() => engineRef.current?.setNextExecution(nextExecution), [nextExecution])
   useEffect(() => engineRef.current?.setTool(tool), [tool])
   useEffect(() => engineRef.current?.setRole(role), [role])
   useEffect(() => engineRef.current?.setLog(logScale), [logScale])
@@ -1236,7 +1322,7 @@ export function DepotChart(props: DepotChartProps) {
           <Stack gap="xs">
             {cards.map((card) => (
               <Stack key={card.id} gap={2}>
-                <Text size="xs" fw={600} c={card.side === 'buy' ? 'green' : 'red'}>
+                <Text size="xs" fw={600} c={CARD_INK[card.ink]}>
                   {card.title}
                 </Text>
                 {card.rows.map((row) => (

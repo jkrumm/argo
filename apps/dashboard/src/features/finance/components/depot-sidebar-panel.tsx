@@ -22,31 +22,35 @@ import type {
 import { useBackfill, useListWrites, useSearch } from '../api/lists'
 import { reportWriteError } from '../api/mutations'
 import type { MarketQuote, SearchHit, WatchList, WatchlistEntry } from '../api/types'
-import { eur } from '../lib/format'
 import { priceText, signedPercent } from '../lib/depot-chart'
 import { clockTime } from '../lib/depot-live'
-import { quantityDe } from '../lib/depot-number'
+import { eurDe, percentDe, quantityDe, signedEurDe } from '../lib/depot-number'
+import { planShort } from '../lib/depot-plan'
 import {
   addTargetList,
   awaitsHistory,
   backfillText,
   CRYPTO_TAB,
-  groupByKind,
   KIND_WORD,
   kindGroup,
   listTabId,
   neighbourPosition,
   TAB_PANEL_ID,
   tabDomId,
+  groupTotals,
+  PLAN_HEADER,
+  tabGroups,
 } from '../lib/depot-nav'
 import type { KindGroup, NavTab, SidebarItem } from '../lib/depot-nav'
 import { useMenuTrigger } from '../lib/use-menu-trigger'
 import type { MenuAt } from '../lib/use-menu-trigger'
 import { PointerMenu } from './pointer-menu-popover'
 import type { MenuEntry } from './pointer-menu-popover'
+import { RunningOutToggle } from './running-out-toggle'
 import classes from './depot-nav.module.css'
 
 const RESULTS_ID = 'depot-search-results'
+const RUNNING_OUT_ID = 'depot-sidebar-running-out'
 const hitDomId = (index: number) => `depot-hit-${index}`
 
 /** Focus for an inline field that opens on its own (no `autoFocus`, which the a11y lint refuses). */
@@ -69,6 +73,8 @@ export type DepotSidebarProps = {
   pending: boolean
   error: Error | null
   listsError: Error | null
+  /** `YYYY-MM-DD`: the day a plan's next execution is read from. */
+  today: string
   onPick(symbol: string): void
   /** Open the board of the tab with this row selected. */
   onBoard(symbol: string): void
@@ -82,7 +88,7 @@ export type DepotSidebarProps = {
  */
 export function DepotSidebarPanel(props: DepotSidebarProps) {
   const { tab, lists, items, active, pending, error, listsError, onPick, onBoard, onAdded } = props
-  const { quotes } = props
+  const { quotes, today } = props
   const writes = useListWrites()
   const list = lists.find((l) => l.id === tab.listId)
   const searchable = tab.id !== CRYPTO_TAB
@@ -104,6 +110,8 @@ export function DepotSidebarPanel(props: DepotSidebarProps) {
   const [draft, setDraft] = useState('')
   const [drag, setDrag] = useState<Drag | null>(null)
   const [over, setOver] = useState<string | null>(null)
+  // Null until asked: the running-out group is closed, unless it holds the instrument on screen.
+  const [outAsked, setOutAsked] = useState<boolean | null>(null)
 
   useEffect(() => {
     if (!searchable) return
@@ -261,7 +269,7 @@ export function DepotSidebarPanel(props: DepotSidebarProps) {
     void writes.moveEntry(list.id, moving.symbol, dest.entry.position).catch(reportWriteError)
   }
 
-  const groups = groupByKind(items, (item) => item.kind)
+  const groups = tabGroups(tab.id, items)
   const emptyText =
     tab.id === 'depot'
       ? 'Nothing held in the depot.'
@@ -392,68 +400,87 @@ export function DepotSidebarPanel(props: DepotSidebarProps) {
                 data-depot-scroll=""
               >
                 <Stack gap="xs" aria-label={`${tab.label}: last price and change on the day`}>
-                  {groups.map((group) => (
-                    <Box key={group.group} role="group" aria-label={group.header}>
-                      <Group justify="space-between" className={classes.groupHeader}>
-                        <Text span size="xs" fw={600} c="dimmed" tt="uppercase">
-                          {group.header}
-                        </Text>
-                        <Text span size="xs" c="dimmed">
-                          {group.items.length}
-                        </Text>
-                      </Group>
-                      <Box className={classes.grid}>
-                        {group.items.map((item) =>
-                          renaming === item.symbol ? (
-                            <TextInput
-                              key={item.symbol}
-                              ref={focusOnMount}
-                              aria-label={`Name of ${item.label}`}
-                              placeholder={item.quote.name ?? item.symbol}
-                              value={draft}
-                              onChange={(event) => setDraft(event.currentTarget.value)}
-                              onBlur={() => setRenaming(null)}
-                              onKeyDown={(event) => {
-                                if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                                if (event.key === 'Escape') setRenaming(null)
-                                if (event.key === 'Enter') saveName(item)
-                              }}
-                            />
-                          ) : (
-                            <EntryRow
-                              key={item.symbol}
-                              item={item}
-                              live={quotes.get(item.symbol)}
-                              selected={item.symbol === active}
-                              dragging={drag?.symbol === item.symbol}
-                              dropTarget={over === item.symbol ? over : null}
-                              dropBefore={
-                                over === item.symbol &&
-                                drag !== null &&
-                                (list?.entries.find((e) => e.symbol === drag.symbol)?.position ??
-                                  0) > (item.entry?.position ?? 0)
-                              }
-                              onPick={() => onPick(item.symbol)}
-                              onMenu={(at) => setMenu({ at, item })}
-                              onMove={(step) => moveBy(item, step)}
-                              onDragStart={() =>
-                                setDrag({ symbol: item.symbol, group: kindGroup(item.kind) })
-                              }
-                              onDragEnd={() => {
-                                setDrag(null)
-                                setOver(null)
-                              }}
-                              onDragOver={() => {
-                                if (drag !== null && drag.group === kindGroup(item.kind))
-                                  setOver(item.symbol)
-                              }}
-                              onDrop={() => dropOn(item)}
-                            />
-                          ),
+                  {groups.map((group) => {
+                    const expanded =
+                      !group.collapsible ||
+                      (outAsked ?? group.items.some((item) => item.symbol === active))
+                    return (
+                      <Box key={group.key} role="group" aria-label={group.header}>
+                        {group.collapsible ? (
+                          <RunningOutToggle
+                            open={expanded}
+                            count={group.items.length}
+                            totals={groupTotals(group.items)}
+                            controls={RUNNING_OUT_ID}
+                            onToggle={() => setOutAsked(!expanded)}
+                          />
+                        ) : (
+                          <Group justify="space-between" className={classes.groupHeader}>
+                            <Text span size="xs" fw={600} c="dimmed" tt="uppercase">
+                              {group.header}
+                            </Text>
+                            <Text span size="xs" c="dimmed">
+                              {group.items.length}
+                            </Text>
+                          </Group>
                         )}
+                        <Box
+                          className={classes.grid}
+                          {...(group.collapsible && { id: RUNNING_OUT_ID })}
+                        >
+                          {(expanded ? group.items : []).map((item) =>
+                            renaming === item.symbol ? (
+                              <TextInput
+                                key={item.symbol}
+                                ref={focusOnMount}
+                                aria-label={`Name of ${item.label}`}
+                                placeholder={item.quote.name ?? item.symbol}
+                                value={draft}
+                                onChange={(event) => setDraft(event.currentTarget.value)}
+                                onBlur={() => setRenaming(null)}
+                                onKeyDown={(event) => {
+                                  if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                                  if (event.key === 'Escape') setRenaming(null)
+                                  if (event.key === 'Enter') saveName(item)
+                                }}
+                              />
+                            ) : (
+                              <EntryRow
+                                key={item.symbol}
+                                item={item}
+                                live={quotes.get(item.symbol)}
+                                today={today}
+                                selected={item.symbol === active}
+                                dragging={drag?.symbol === item.symbol}
+                                dropTarget={over === item.symbol ? over : null}
+                                dropBefore={
+                                  over === item.symbol &&
+                                  drag !== null &&
+                                  (list?.entries.find((e) => e.symbol === drag.symbol)?.position ??
+                                    0) > (item.entry?.position ?? 0)
+                                }
+                                onPick={() => onPick(item.symbol)}
+                                onMenu={(at) => setMenu({ at, item })}
+                                onMove={(step) => moveBy(item, step)}
+                                onDragStart={() =>
+                                  setDrag({ symbol: item.symbol, group: kindGroup(item.kind) })
+                                }
+                                onDragEnd={() => {
+                                  setDrag(null)
+                                  setOver(null)
+                                }}
+                                onDragOver={() => {
+                                  if (drag !== null && drag.group === kindGroup(item.kind))
+                                    setOver(item.symbol)
+                                }}
+                                onDrop={() => dropOn(item)}
+                              />
+                            ),
+                          )}
+                        </Box>
                       </Box>
-                    </Box>
-                  ))}
+                    )
+                  })}
                 </Stack>
               </ScrollArea>
             )}
@@ -473,6 +500,7 @@ export function DepotSidebarPanel(props: DepotSidebarProps) {
 function EntryRow({
   item,
   live,
+  today,
   selected,
   dragging,
   dropTarget,
@@ -487,6 +515,7 @@ function EntryRow({
 }: {
   item: SidebarItem
   live: MarketQuote | undefined
+  today: string
   selected: boolean
   dragging: boolean
   dropTarget: string | null
@@ -568,6 +597,11 @@ function EntryRow({
         ) : (
           <DepotFigures line={item.line} quote={item.quote} live={live} />
         )}
+        {item.plan !== null && (
+          <Text span size="xs" c="dimmed" className={classes.name} data-shot="depot-row-plan">
+            {`${PLAN_HEADER} ${planShort(item.plan, today)}`}
+          </Text>
+        )}
         <HistoryProgress symbol={item.symbol} quote={item.quote} />
       </UnstyledButton>
       <ActionIcon
@@ -645,16 +679,28 @@ function DepotFigures({
     <>
       <Box className={classes.figures}>
         <Text span size="xs">
-          {line.value_cents === null ? '—' : eur(line.value_cents)}
+          {line.value_cents === null ? '—' : eurDe(line.value_cents)}
         </Text>
         <Text span size="xs" c="dimmed">
-          {line.share === null ? '—' : `${(line.share * 100).toFixed(1)} %`}
+          {line.share === null ? '—' : percentDe(line.share)}
         </Text>
       </Box>
       <PriceFigures quote={quote} live={live} />
-      <Text span size="xs" c="dimmed">
-        {`${quantityDe(line.quantity)} units`}
-      </Text>
+      <Box className={classes.figures}>
+        <Text span size="xs" c="dimmed">
+          {`${quantityDe(line.quantity)} units`}
+        </Text>
+        {line.gain_cents !== null && (
+          <Text
+            span
+            size="xs"
+            c={line.gain_cents >= 0 ? 'green' : 'red'}
+            data-shot="depot-row-gain"
+          >
+            {signedEurDe(line.gain_cents)}
+          </Text>
+        )}
+      </Box>
     </>
   )
 }

@@ -1,11 +1,16 @@
-import type { BoardEntry, BoardFigures, ChartBar, MarketQuote } from '../api/types'
+import type { BoardEntry, BoardFigures, ChartBar, DepotPlan, MarketQuote } from '../api/types'
 import type { SidebarItem } from './depot-nav'
 
 /**
  * A row of the Board: the entry the board route describes, with the name the owner reads it by. `live` is the quote its
  * figures are read with while its day is running.
  */
-export type BoardRow = BoardEntry & { label: string; live?: MarketQuote | undefined }
+export type BoardRow = BoardEntry & {
+  label: string
+  live?: MarketQuote | undefined
+  /** The row's active or paused savings plan. */
+  plan: DepotPlan | null
+}
 
 type Point = { day: string; value: number }
 
@@ -93,6 +98,7 @@ export function boardRows(
       figures: entry === undefined ? (computed.get(item.symbol) ?? null) : entry.figures,
       cbbi: entry?.cbbi ?? null,
       label: item.label,
+      plan: item.plan,
     }
   })
 }
