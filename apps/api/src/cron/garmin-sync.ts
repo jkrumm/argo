@@ -1,5 +1,5 @@
 import { Cron } from 'croner'
-import { and, count, eq, gte } from 'drizzle-orm'
+import { and, count, eq, gte, inArray } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { dailyMetrics, garminActivities, syncControl } from '../db/schema.js'
 import { garmin, type ActivityRecord, type DailyMetric } from '../clients/garmin.js'
@@ -60,9 +60,8 @@ async function ensureControlRow(): Promise<void> {
   }
 }
 
-async function upsertDailyMetric(metric: DailyMetric, fetchFailed: boolean): Promise<void> {
-  // A completed day is not fetched again, so one with a failed endpoint call stays open.
-  const completed = !fetchFailed && isDayComplete(metric.date) ? 1 : 0
+async function upsertDailyMetric(metric: DailyMetric): Promise<void> {
+  const completed = isDayComplete(metric.date) ? 1 : 0
   const synced_at = isoNow()
   const [existing] = await db.select().from(dailyMetrics).where(eq(dailyMetrics.date, metric.date))
 
@@ -230,12 +229,20 @@ async function syncOnce(reason: string): Promise<GarminSyncResult> {
     })
     for (const m of metrics) {
       try {
-        await upsertDailyMetric(m, failedDays.has(m.date))
+        await upsertDailyMetric(m)
         daysSynced += 1
       } catch (e) {
         errors += 1
         log.error(`[garmin-sync] upsert ${m.date} failed`, e)
       }
+    }
+    // A completed day is not fetched again, so one with a failed endpoint call is reopened,
+    // also when every call failed and it yielded no metric.
+    if (failedDays.size > 0) {
+      await db
+        .update(dailyMetrics)
+        .set({ completed: 0 })
+        .where(inArray(dailyMetrics.date, [...failedDays]))
     }
   } catch (e) {
     errors += 1
