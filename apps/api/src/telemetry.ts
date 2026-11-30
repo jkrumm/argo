@@ -114,9 +114,18 @@ export function redactHeaderAttributes(attributes: Attributes): Attributes {
 // mail, chat, GitLab and Jira data, so bodies are dropped on every span; the `*.body.size` attributes stay.
 const BODY_ATTRIBUTE_KEYS = ['http.request.body', 'http.response.body'] as const
 
+// A query string can carry a credential (the OAuth callback's `code` and `state`, a `?key=` / `?token=`
+// filter). The Elysia plugin records it as `url.query` and again inside `url.full`, `tracedFetch` puts the
+// outbound one in `url.full`, and the two URL-valued headers repeat it.
+const URL_ATTRIBUTE_KEYS = [
+  'url.full',
+  'http.request.header.referer',
+  'http.response.header.location',
+] as const
+
 /**
  * Wraps another SpanProcessor and scrubs credential-bearing header
- * attributes and request/response bodies off every span in `onEnd`, before it reaches the wrapped
+ * attributes, request/response bodies and query strings off every span in `onEnd`, before it reaches the wrapped
  * processor (and therefore the exporter). Sits at the span-processing
  * layer so it holds no matter which instrumentation set the attribute —
  * see the D21 comment above `redactHeaderAttributes`.
@@ -136,6 +145,11 @@ export class ScrubbingSpanProcessor implements SpanProcessor {
       }
     }
     for (const key of BODY_ATTRIBUTE_KEYS) delete span.attributes[key]
+    delete span.attributes['url.query']
+    for (const key of URL_ATTRIBUTE_KEYS) {
+      const value = span.attributes[key]
+      if (typeof value === 'string') span.attributes[key] = value.replace(/[?#].*$/s, '')
+    }
     this.next.onEnd(span)
   }
 

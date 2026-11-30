@@ -160,6 +160,20 @@ describe('ScrubbingSpanProcessor', () => {
     expect(result).toEqual({ 'http.request.header.authorization': '[redacted]' })
   })
 
+  it('drops url.query and cuts the query string off url.full and the URL headers', () => {
+    const result = scrub({
+      'url.query': 'code=x&state=y',
+      'url.full': 'http://localhost/oauth/google/callback?code=x&state=y',
+      'http.request.header.referer': 'https://argo.example.com/usage?key=abc',
+      'http.response.header.location': 'https://accounts.example.com/auth?state=y',
+    })
+    expect(result).toEqual({
+      'url.full': 'http://localhost/oauth/google/callback',
+      'http.request.header.referer': 'https://argo.example.com/usage',
+      'http.response.header.location': 'https://accounts.example.com/auth',
+    })
+  })
+
   it('passes a span without body attributes through unchanged', () => {
     const attributes = { 'http.route': '/health', 'http.response.status_code': 200 }
     expect(scrub(attributes)).toEqual(attributes)
