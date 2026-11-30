@@ -1,0 +1,31 @@
+version: 1
+rows:
+  - key: be-argo-cut
+    issue: 3783
+  - key: be-argo-delete
+    title: "Argo: delete the files behind 410 routes that got no request in 30 days"
+    after: [be-argo-cut]
+    after_needs: shipped
+    after_days: 30
+    facts:
+      why: |-
+        be-argo-cut made 58 routes answer 410 so that a late caller would show in telemetry before the code goes. A route with no request in 30 days has no caller left, and its handler, client and tests are dead weight: Jira, Confluence and GitLab alone are 3,708 non-test lines (BE10; the three clients are 889, 290 and 481 lines today).
+      what: |-
+        Start only when 30 days have passed since the deploy date recorded in the be-argo-cut Issue; if fewer, stop and say so. Candidates, verified to exist today: routes/{jira,confluence,gitlab,gmail,docker,summary,weather,usage-insights}.ts and the route tests next to them (jira.test.ts, usage.insights.test.ts, usage.headline.test.ts, usage.breakdown.test.ts); clients/{jira,confluence,gitlab,m365-team-store}.ts and the Gmail section of clients/google.ts (:129 up to the calendar section at :380); lib/jira-adf.ts (+test); apps/api/m365-team.json; apps/api/scripts/{jira-smoke,jira-discover,jira-write-discover,confluence-smoke}.ts; env keys read only by them (ATLASSIAN_BASE_URL, JIRA_*, GITLAB_*, DOCKER_HOMELAB_URL, DOCKER_VPS_URL, HOMELAB_TAILSCALE_IP) in env.ts, .env.tpl and deploy/com.jkrumm.argo.plist.template (:51, :53); docs naming them. Out of scope: any route that was called, the tables, the Google scopes.
+      change: |-
+        1. Query ClickStack for the 30 days after the deploy date: server spans of service argo-api, `SpanKind:Server`, grouped by `http.request.method`, `http.route` and the response status code, with count and the newest timestamp, keeping status 410 (`agw hdx query clickstack_table`, Traces, prod; the attribute is `http.request.method`, see the inventory's section 5). First confirm the oldest argo-api span is older than the deploy date; if retention is shorter, report it and do not guess.
+        2. For each of the 58 routes of the cut (listed in the be-argo-cut Issue and in the 410 module it added) decide from the count: zero requests means delete; any request means it stays, and its user agent names the caller.
+        3. Delete the files behind the zero-request routes, then every client, lib, script, env key, `.env.tpl` line, plist key, test and doc line that only they used (rg each name; a file shared with a live route stays). Take their entries out of the 410 module: they then answer 404 like any unknown path. Fix `test:unit` in apps/api/package.json if it names a deleted test.
+        4. Write in the Issue the table of routes that were called, with count, last date and caller, and what stays because of it.
+      acceptance: |-
+        - The Issue holds the query, its date range and the per-route result.
+        - Every route with zero requests is gone from the 410 module and its files are deleted; every called route and its files remain.
+        - `make check` passes; `rg` finds none of the deleted env keys in env.ts, .env.tpl or the plist template.
+        - `make deploy` and `make verify` pass; `GET /openapi/json` answers 200.
+        - A deleted route answers 404 with the bearer; a kept 410 route still answers 410.
+      Decided: |-
+        The 30 days run from the 410 deploy, not from today (BE10 standard: a route without a request for 90 days answers 410 for 30 days, then goes).
+        A route that got a request stays 410 and its files stay, whoever called: the caller is told first.
+        Dead entries leave the 410 table with their files: a permanent list of dead paths helps nobody.
+      Context: |-
+        Part of the backend standard plan (brain vault, wiki/engineering/lenses-2026-11/backend-standard-plan.md), stage 2, row be-argo-delete. Each row is one revert.
