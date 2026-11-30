@@ -40,77 +40,71 @@ Who calls which Argo route, how each caller holds the bearer, and how it reads a
 
 ## Routes no listed caller reaches
 
-68 of 203 entries. Dashboard reach is a static match (Eden chains, path literals and the fetch families above), so a route built at runtime can be missed. Named callers above are not counted here.
+62 of 203 entries. The dashboard match is static: Eden chains (including arguments with nested parentheses), path literals in its source, and the fetch families named in the dashboard row (`/finance/*` writes, `/paper/*`, `/models/efficiency`, `/astro/tiles/lp/*`, `/oauth/google/init`). A route built at runtime can still be missed, so treat each line as "not found in the callers' code", not "unused".
 
 ```
-  DELETE /skinfold-log/:id
-  DELETE /weight-log/:id
-  DELETE /workout-sets/:id
-  DELETE /workouts/:id
-  GET /activities/summary
-  GET /atlassian/confluence/pages/:id
-  GET /atlassian/confluence/pages/:id/children
-  GET /atlassian/confluence/recently-updated
-  GET /atlassian/confluence/search
-  GET /atlassian/confluence/spaces
-  GET /atlassian/jira/backlog
-  GET /atlassian/jira/create-meta
-  GET /atlassian/jira/current-sprint
-  GET /atlassian/jira/issue/:key
-  GET /atlassian/jira/issues/:key/transitions
-  GET /atlassian/jira/me
-  GET /atlassian/jira/my-issues
-  GET /atlassian/jira/search
-  GET /atlassian/jira/sprints
-  GET /atlassian/jira/sprints/:sprintId
-  GET /atlassian/jira/users/search
-  GET /daily-metrics
-  GET /docker/homelab/containers
-  GET /docker/homelab/logs/:name
-  GET /docker/homelab/stats
-  GET /docker/homelab/summary
-  GET /docker/vps/containers
-  GET /docker/vps/logs/:name
-  GET /docker/vps/stats
-  GET /docker/vps/summary
-  GET /gitlab/events/recent
-  GET /gitlab/me
-  GET /gitlab/merge-requests
-  GET /gitlab/projects/:projectId/commits
-  GET /gitlab/projects/:projectId/merge-requests/:iid
-  GET /gitlab/projects/:projectId/merge-requests/:iid/approvals
-  GET /gitlab/projects/:projectId/merge-requests/:iid/discussions
-  GET /gitlab/projects/:projectId/releases
-  GET /gitlab/users/by-username/:username
-  GET /gitlab/users/search
-  GET /gmail/emails
-  GET /gmail/emails/:id
-  GET /m365/team
-  GET /m365/tools
-  GET /marine/spots
-  GET /marine/window
-  GET /oauth/google/callback
-  GET /usage/breakdown
-  GET /usage/headline
-  GET /usage/insights
-  GET /usage/movers
-  GET /weather/forecast
-  GET /weight-log
-  GET /workout-sets
-  GET /workouts/:id
-  PATCH /atlassian/jira/issues/:key
-  PATCH /workout-sets/:id
-  PATCH /workouts/:id
-  POST /atlassian/jira/issues
-  POST /atlassian/jira/issues/:key/comments
-  POST /finance/api/*
-  POST /finance/lock
-  POST /finance/sync
-  POST /finance/unlock
-  POST /query
-  POST /reading/reconcile
-  POST /reading/want-to-read
-  POST /workout-sets
+DELETE /weight-log/:id
+DELETE /workout-sets/:id
+GET /activities/summary
+GET /atlassian/confluence/pages/:id
+GET /atlassian/confluence/pages/:id/children
+GET /atlassian/confluence/recently-updated
+GET /atlassian/confluence/search
+GET /atlassian/confluence/spaces
+GET /atlassian/jira/backlog
+GET /atlassian/jira/create-meta
+GET /atlassian/jira/current-sprint
+GET /atlassian/jira/issue/:key
+GET /atlassian/jira/issues/:key/transitions
+GET /atlassian/jira/me
+GET /atlassian/jira/my-issues
+GET /atlassian/jira/search
+GET /atlassian/jira/sprints
+GET /atlassian/jira/sprints/:sprintId
+GET /atlassian/jira/users/search
+GET /daily-metrics
+GET /docker/homelab/containers
+GET /docker/homelab/logs/:name
+GET /docker/homelab/stats
+GET /docker/homelab/summary
+GET /docker/vps/containers
+GET /docker/vps/logs/:name
+GET /docker/vps/stats
+GET /docker/vps/summary
+GET /gitlab/events/recent
+GET /gitlab/me
+GET /gitlab/merge-requests
+GET /gitlab/projects/:projectId/commits
+GET /gitlab/projects/:projectId/merge-requests/:iid
+GET /gitlab/projects/:projectId/merge-requests/:iid/approvals
+GET /gitlab/projects/:projectId/merge-requests/:iid/discussions
+GET /gitlab/projects/:projectId/releases
+GET /gitlab/users/by-username/:username
+GET /gitlab/users/search
+GET /gmail/emails
+GET /gmail/emails/:id
+GET /m365/team
+GET /m365/tools
+GET /marine/spots
+GET /marine/window
+GET /oauth/google/callback
+GET /usage/breakdown
+GET /usage/headline
+GET /usage/insights
+GET /usage/movers
+GET /weather/forecast
+GET /weight-log
+GET /workout-sets
+GET /workouts/:id
+PATCH /atlassian/jira/issues/:key
+PATCH /workout-sets/:id
+POST /atlassian/jira/issues
+POST /atlassian/jira/issues/:key/comments
+POST /finance/api/*
+POST /query
+POST /reading/reconcile
+POST /reading/want-to-read
+POST /workout-sets
 ```
 
 `GET /openapi/json` is served by the OpenAPI plugin, not a route file.
