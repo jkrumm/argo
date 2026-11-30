@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { createSyncGuard, type GarminSyncResult } from './garmin-sync.js'
+import { createSyncGuard, dailyFetchFrom, type GarminSyncResult } from './garmin-sync.js'
 
 const ok: GarminSyncResult = { errors: 0, message: 'ok', daysSynced: 1, activitiesSynced: 0 }
 
@@ -68,5 +68,28 @@ describe('createSyncGuard', () => {
     expect(second.message).toBe('already in progress')
     release()
     await first
+  })
+})
+
+describe('dailyFetchFrom', () => {
+  const today = '2026-11-10'
+  const from = (completed: string[]) =>
+    dailyFetchFrom({ today, backfillDays: 7, completed: new Set(completed) })
+  const window = ['03', '04', '05', '06', '07', '08', '09'].map((d) => `2026-11-${d}`)
+
+  test('backfills the full window on an empty table', () => {
+    expect(from([])).toBe('2026-11-03')
+  })
+
+  test('starts at yesterday when the days before it are completed', () => {
+    expect(from(window.slice(0, -1))).toBe('2026-11-09')
+  })
+
+  test('still includes a completed yesterday', () => {
+    expect(from(window)).toBe('2026-11-09')
+  })
+
+  test('starts at the oldest day that is not completed, a gap included', () => {
+    expect(from(window.filter((d) => d !== '2026-11-05'))).toBe('2026-11-05')
   })
 })

@@ -1,5 +1,5 @@
 import { Cron } from 'croner'
-import { count, eq } from 'drizzle-orm'
+import { and, count, eq, gte } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { dailyMetrics, garminActivities, syncControl } from '../db/schema.js'
 import { garmin, type ActivityRecord, type DailyMetric } from '../clients/garmin.js'
@@ -22,6 +22,25 @@ function isDayComplete(targetDate: string): boolean {
   return Date.now() - dayEnd.getTime() >= 6 * 60 * 60 * 1000
 }
 
+/**
+ * Start of the daily-metrics fetch: the oldest day of the backfill window that is not completed
+ * (a missing row counts), but never later than yesterday, whose late corrections must still land.
+ */
+export function dailyFetchFrom({
+  today,
+  backfillDays,
+  completed,
+}: {
+  today: string
+  backfillDays: number
+  completed: ReadonlySet<string>
+}): string {
+  const yesterday = addDays(today, -1)
+  let from = addDays(today, -backfillDays)
+  while (from < yesterday && completed.has(from)) from = addDays(from, 1)
+  return from < yesterday ? from : yesterday
+}
+
 async function pingHeartbeat(status: 'up' | 'down', msg: string): Promise<void> {
   if (!HEARTBEAT_URL) return
   try {
@@ -41,8 +60,9 @@ async function ensureControlRow(): Promise<void> {
   }
 }
 
-async function upsertDailyMetric(metric: DailyMetric): Promise<void> {
-  const completed = isDayComplete(metric.date) ? 1 : 0
+async function upsertDailyMetric(metric: DailyMetric, fetchFailed: boolean): Promise<void> {
+  // A completed day is not fetched again, so one with a failed endpoint call stays open.
+  const completed = !fetchFailed && isDayComplete(metric.date) ? 1 : 0
   const synced_at = isoNow()
   const [existing] = await db.select().from(dailyMetrics).where(eq(dailyMetrics.date, metric.date))
 
@@ -93,7 +113,7 @@ type SyncGuardDeps = {
  */
 export function createSyncGuard(deps: SyncGuardDeps) {
   let inProgress = false
-  return async (fn: () => Promise<GarminSyncResult>): Promise<GarminSyncResult> => {
+  const run = async (fn: () => Promise<GarminSyncResult>): Promise<GarminSyncResult> => {
     if (inProgress) {
       return { errors: 0, message: 'already in progress', daysSynced: 0, activitiesSynced: 0 }
     }
@@ -120,6 +140,8 @@ export function createSyncGuard(deps: SyncGuardDeps) {
       inProgress = false
     }
   }
+  /** True from the call that starts a run (synchronously) until its `finish` has settled. */
+  return Object.assign(run, { isRunning: () => inProgress })
 }
 
 const guardedSync = createSyncGuard({
@@ -143,14 +165,42 @@ const guardedSync = createSyncGuard({
   },
 })
 
-/** A killed process leaves `in_progress=1` behind; nothing runs at boot, so clear it. */
-async function resetStaleInProgress(): Promise<void> {
-  await db.update(syncControl).set({ in_progress: 0 }).where(eq(syncControl.id, 1))
+/** A killed process leaves its flags behind; nothing runs at boot, so clear them. */
+async function resetStaleFlags(): Promise<void> {
+  await db
+    .update(syncControl)
+    .set({ in_progress: 0, refresh_requested: 0 })
+    .where(eq(syncControl.id, 1))
 }
 
-function runGarminSync(reason: string): Promise<GarminSyncResult> {
+export function runGarminSync(reason: string): Promise<GarminSyncResult> {
   return guardedSync(() => syncOnce(reason))
 }
+
+type RefreshDeps = {
+  enabled: boolean
+  isRunning: () => boolean
+  sync: () => Promise<GarminSyncResult>
+}
+
+/**
+ * The on-demand trigger: starts a sync in the background unless one is running, and returns
+ * whether one is running now. `enabled=false` (no API key, crons off) never syncs.
+ */
+export function createGarminRefresh({ enabled, isRunning, sync }: RefreshDeps) {
+  return (): boolean => {
+    if (!enabled) return false
+    // Its own root span, like a cron tick: the run outlives the request that asked for it.
+    if (!isRunning()) fireTick('cron.garmin-sync.manual-refresh', {}, sync)
+    return isRunning()
+  }
+}
+
+export const refreshGarminSync = createGarminRefresh({
+  enabled: Boolean(env.GARMIN_API_KEY) && env.CRONS_ENABLED,
+  isRunning: guardedSync.isRunning,
+  sync: () => runGarminSync('manual-refresh'),
+})
 
 async function syncOnce(reason: string): Promise<GarminSyncResult> {
   log.info(`[garmin-sync] starting (reason=${reason}, backfill=${BACKFILL_DAYS}d)`)
@@ -162,13 +212,25 @@ async function syncOnce(reason: string): Promise<GarminSyncResult> {
   const today = localDate()
 
   try {
+    const completedRows = await db
+      .select({ date: dailyMetrics.date })
+      .from(dailyMetrics)
+      .where(
+        and(gte(dailyMetrics.date, addDays(today, -BACKFILL_DAYS)), eq(dailyMetrics.completed, 1)),
+      )
+    const failedDays = new Set<string>()
     const metrics = await garmin.dailyMetrics({
-      from: addDays(today, -BACKFILL_DAYS),
+      from: dailyFetchFrom({
+        today,
+        backfillDays: BACKFILL_DAYS,
+        completed: new Set(completedRows.map((r) => r.date)),
+      }),
       to: today,
+      onCallFailed: (date) => failedDays.add(date),
     })
     for (const m of metrics) {
       try {
-        await upsertDailyMetric(m)
+        await upsertDailyMetric(m, failedDays.has(m.date))
         daysSynced += 1
       } catch (e) {
         errors += 1
@@ -212,7 +274,7 @@ export function registerGarminSyncCron(): Cron[] {
   }
 
   ensureControlRow()
-    .then(resetStaleInProgress)
+    .then(resetStaleFlags)
     .catch((e) => log.error('[garmin-sync] control row init failed', e))
 
   // Scheduled sync every 6h. Each tick is a fresh root trace via ROOT_CONTEXT —
@@ -223,25 +285,7 @@ export function registerGarminSyncCron(): Cron[] {
     )
   })
 
-  // Manual refresh poller — picks up dashboard-triggered refresh within 60s.
-  // Only emit a span when work actually runs; the no-op DB check would be noise.
-  const poll = new Cron('* * * * *', cronOptions('garmin-sync-poll'), async () => {
-    const [row] = await db
-      .select()
-      .from(syncControl)
-      .where(eq(syncControl.id, 1))
-      .catch((e) => {
-        log.error('[garmin-sync] refresh poll read failed', e)
-        return []
-      })
-    if (row?.refresh_requested) {
-      fireTick('cron.garmin-sync.manual-refresh', { 'cron.schedule': '* * * * *' }, () =>
-        runGarminSync('manual-refresh'),
-      )
-    }
-  })
-
   // eslint-disable-next-line no-console
-  console.log('[garmin-sync] cron registered (every 6h + 1m refresh poll)')
-  return [scheduled, poll]
+  console.log('[garmin-sync] cron registered (every 6h)')
+  return [scheduled]
 }

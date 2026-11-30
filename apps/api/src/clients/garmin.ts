@@ -183,13 +183,20 @@ async function call<T>(
   return result.data
 }
 
+type CallFailedHandler = (date: string) => void
+
 /** One independent per-day call: a failure logs a warning and yields nothing, auth failures propagate. */
-async function tolerate<T>(date: string, label: string, run: () => Promise<T | undefined>) {
+async function tolerate<T>(
+  { date, onCallFailed }: { date: string; onCallFailed?: CallFailedHandler | undefined },
+  label: string,
+  run: () => Promise<T | undefined>,
+) {
   try {
     return await run()
   } catch (e) {
     if (e instanceof GarminAuthError) throw e
     log.warn(`garmin: ${label} failed for ${date}`, { error: (e as Error).message })
+    onCallFailed?.(date)
     return undefined
   }
 }
@@ -207,23 +214,27 @@ function eachDay(from: string, to: string): string[] {
   )
 }
 
-async function dailyMetricsForDay(date: string): Promise<DailyMetric | null> {
-  const summary = await tolerate(date, 'usersummary', () =>
+async function dailyMetricsForDay(
+  date: string,
+  onCallFailed?: CallFailedHandler,
+): Promise<DailyMetric | null> {
+  const day = { date, onCallFailed }
+  const summary = await tolerate(day, 'usersummary', () =>
     call('usersummary/daily', (headers) =>
       getUsersummaryServiceUsersummaryDaily({ client, headers, query: { calendarDate: date } }),
     ),
   )
-  const heartRate = await tolerate(date, 'dailyHeartRate', () =>
+  const heartRate = await tolerate(day, 'dailyHeartRate', () =>
     call('wellness/dailyHeartRate', (headers) =>
       getWellnessServiceWellnessDailyHeartRate({ client, headers, query: { date } }),
     ),
   )
-  const hrv = await tolerate(date, 'hrv', () =>
+  const hrv = await tolerate(day, 'hrv', () =>
     call('hrv', (headers) =>
       getHrvServiceHrvByCalendarDate({ client, headers, path: { calendarDate: date } }),
     ),
   )
-  const sleep = await tolerate(date, 'dailySleep', () =>
+  const sleep = await tolerate(day, 'dailySleep', () =>
     call('sleep/dailySleep', (headers) =>
       getSleepServiceSleepDailySleep({ client, headers, query: { date } }),
     ),
@@ -242,10 +253,15 @@ async function dailyMetricsForDay(date: string): Promise<DailyMetric | null> {
 
 export const garmin = {
   /** Daily metrics for an inclusive YYYY-MM-DD window, one day at a time (rate limits are unpublished). */
-  async dailyMetrics(opts: { from: string; to: string }): Promise<DailyMetric[]> {
+  async dailyMetrics(opts: {
+    from: string
+    to: string
+    /** Called when one of a day's endpoint calls failed, so its row is missing those fields. */
+    onCallFailed?: CallFailedHandler
+  }): Promise<DailyMetric[]> {
     const metrics: DailyMetric[] = []
     for (const date of eachDay(opts.from, opts.to)) {
-      const metric = await dailyMetricsForDay(date)
+      const metric = await dailyMetricsForDay(date, opts.onCallFailed)
       if (metric) metrics.push(metric)
     }
     return metrics

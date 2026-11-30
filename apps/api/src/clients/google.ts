@@ -438,19 +438,53 @@ export interface CalendarEventItem {
   videoLink?: string
 }
 
-export async function listCalendarEvents(
-  days: number = 30,
-  from?: Date,
-): Promise<CalendarEventItem[]> {
-  const token = await getValidAccessToken()
+const CALENDAR_LIST_TTL_MS = 60 * 60 * 1000
 
-  const calRes = await tracedFetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!calRes.ok) throw new Error(`Calendar list failed: ${await calRes.text()}`)
-  const calData = (await calRes.json()) as { items: CalendarListEntry[] }
-  const calendars = calData.items ?? []
+export function createCalendarEventLister({
+  getToken = getValidAccessToken,
+  fetchFn = tracedFetch,
+  now = Date.now,
+}: {
+  getToken?: () => Promise<string>
+  fetchFn?: typeof tracedFetch
+  now?: () => number
+} = {}) {
+  // The set of calendars rarely changes; the events themselves are never cached.
+  let cached: { calendars: CalendarListEntry[]; expiresAt: number } | null = null
 
+  async function listCalendars(token: string): Promise<CalendarListEntry[]> {
+    if (cached && now() < cached.expiresAt) return cached.calendars
+    const res = await fetchFn('https://www.googleapis.com/calendar/v3/users/me/calendarList', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) throw new Error(`Calendar list failed: ${await res.text()}`)
+    const data = (await res.json()) as { items?: CalendarListEntry[] }
+    cached = { calendars: data.items ?? [], expiresAt: now() + CALENDAR_LIST_TTL_MS }
+    return cached.calendars
+  }
+
+  return async function listEvents(days: number = 30, from?: Date): Promise<CalendarEventItem[]> {
+    const token = await getToken()
+    const calendars = await listCalendars(token)
+    return fetchCalendarEvents({ token, calendars, days, from, fetchFn })
+  }
+}
+
+export const listCalendarEvents = createCalendarEventLister()
+
+async function fetchCalendarEvents({
+  token,
+  calendars,
+  days,
+  from,
+  fetchFn,
+}: {
+  token: string
+  calendars: CalendarListEntry[]
+  days: number
+  from: Date | undefined
+  fetchFn: typeof tracedFetch
+}): Promise<CalendarEventItem[]> {
   const start = from ?? new Date()
   const timeMin = start.toISOString()
   const timeMax = new Date(start.getTime() + days * 86400 * 1000).toISOString()
@@ -466,7 +500,7 @@ export async function listCalendarEvents(
         orderBy: 'startTime',
         maxResults: '250',
       })
-      const evRes = await tracedFetch(
+      const evRes = await fetchFn(
         `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?${params}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )

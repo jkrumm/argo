@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { and, asc, count, desc, eq, gte, lte } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { dailyMetrics, syncControl } from '../db/schema.js'
+import { refreshGarminSync } from '../cron/garmin-sync.js'
 import { computeStats } from '../lib/formulas.js'
 import { activityScore } from '../lib/garmin-formulas.js'
 import { WindowQuerySchema, parseDateWindow } from '../lib/window.js'
@@ -125,6 +126,31 @@ async function readSyncStatus() {
     last_status: row?.last_status ?? null,
     last_message: row?.last_message ?? null,
   }
+}
+
+export function createRefreshRoute({
+  refresh = refreshGarminSync,
+  readStatus = readSyncStatus,
+} = {}) {
+  return new Elysia().post(
+    '/refresh',
+    async () => {
+      const running = refresh()
+      const status = await readStatus()
+      // The run's own `in_progress=1` write may not have landed yet.
+      return running ? { ...status, in_progress: true } : status
+    },
+    {
+      response: SyncStatusSchema,
+      detail: {
+        tags: ['Garmin Health'],
+        summary: 'Start an on-demand garmin-sync refresh',
+        description:
+          'Starts a Garmin import at once; while one is already running this starts no second one. Returns the sync-status row immediately (in_progress=true when a run is going); the import completes asynchronously — poll GET /daily-metrics/sync-status to wait for in_progress=false. Where syncing is switched off (no GARMIN_API_KEY or CRONS_ENABLED=false) nothing runs and the stored status is returned unchanged.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
+  )
 }
 
 export const dailyMetricsRoutes = new Elysia({ prefix: '/daily-metrics' })
@@ -304,27 +330,8 @@ export const dailyMetricsRoutes = new Elysia({ prefix: '/daily-metrics' })
       tags: ['Garmin Health'],
       summary: 'Get garmin-sync state',
       description:
-        'Returns the state of the garmin-sync cron: whether a refresh is queued (refresh_requested), whether a sync is currently running (in_progress), and timestamps + status of the last run. The cron polls the same row every minute and picks up queued refreshes. Use this to gate UI buttons or to verify a refresh actually ran.',
+        'Returns the state of garmin-sync: whether a sync is currently running (in_progress), and timestamps + status of the last run. A sync runs every 6 hours and on POST /daily-metrics/refresh, which starts it at once; refresh_requested is no longer queued and stays false. Use this to gate UI buttons or to verify a refresh actually ran.',
       security: [{ BearerAuth: [] }],
     },
   })
-  .post(
-    '/refresh',
-    async () => {
-      await db
-        .update(syncControl)
-        .set({ refresh_requested: 1, requested_at: new Date().toISOString() })
-        .where(eq(syncControl.id, 1))
-      return readSyncStatus()
-    },
-    {
-      response: SyncStatusSchema,
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'Queue an on-demand garmin-sync refresh',
-        description:
-          'Sets refresh_requested=true so the next cron poll (within ~60s) picks up the request and runs a fresh Garmin import. Returns the updated sync-status row immediately; the import itself completes asynchronously — poll GET /daily-metrics/sync-status to wait for in_progress=false.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
+  .use(createRefreshRoute())
