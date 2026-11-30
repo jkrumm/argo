@@ -38,7 +38,7 @@ Tests: `src/serve-dashboard.test.ts` (runs the real `app`, no database), `src/ot
 
 ## Boot and shutdown
 
-`lib/lifecycle.ts`. A throw in `runMigrations()` or in starting the listener logs `boot failed`, flushes telemetry and exits 1; the `unhandledRejection` / `uncaughtException` handlers only log, for a running process. On SIGTERM or SIGINT the process stops accepting, stops the cron jobs and the Uptime Kuma client, waits up to 10 s for open requests (then cuts them), flushes spans and logs, closes the Postgres pool and exits 0; at 25 s it exits 1, under the plist's ExitTimeOut of 30 s. A cron tick that is already running is not waited for.
+`lib/lifecycle.ts`. A throw in `runMigrations()` or in starting the listener logs `boot failed`, flushes telemetry and exits 1; the `unhandledRejection` / `uncaughtException` handlers only log, for a running process. On SIGTERM or SIGINT the process stops accepting, stops the cron jobs and the Uptime Kuma client, then waits up to 10 more seconds for open requests (and cuts what is left), flushes spans and logs, closes the Postgres pool and exits 0; at 25 s it exits 1, under the plist's ExitTimeOut of 30 s. A cron tick that is already running is not waited for.
 
 ## Production (the Mac mini)
 
