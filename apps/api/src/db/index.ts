@@ -14,7 +14,18 @@ const DATABASE_URL = env.DATABASE_URL.replace(/[?&](?:schema|search_path)=[^&]*/
   '',
 )
 
-export const client = postgres(DATABASE_URL)
+// Server-side limits of every session this process opens (milliseconds).
+const SESSION_LIMITS = {
+  application_name: 'argo-api',
+  statement_timeout: 30_000,
+  lock_timeout: 10_000,
+  idle_in_transaction_session_timeout: 60_000,
+}
+
+/** The role's limit is 20 (AGENTS.md); the rest is for psql, `db:sync` and a dev server. */
+const POOL_MAX = 10
+
+export const client = postgres(DATABASE_URL, { max: POOL_MAX, connection: SESSION_LIMITS })
 // OTel-instrumented Drizzle — emits CLIENT spans per query with db.statement,
 // db.operation, durations. Idempotent; safe to wrap once at module load.
 export const db = instrumentDrizzleClient(drizzle(client, { schema }), {
@@ -68,10 +79,15 @@ export async function relocateDrizzleJournal(sql: Sql): Promise<void> {
 const MIGRATION_LOCK_KEY = 4_040_731
 
 export async function runMigrations(): Promise<void> {
-  const migrationClient = postgres(DATABASE_URL, { max: 1 })
+  const migrationClient = postgres(DATABASE_URL, { max: 1, connection: SESSION_LIMITS })
   try {
     // Serialise concurrent boots (deploy overlap, test workers): the second waits, then finds nothing to apply.
+    // The limits are off for that wait only: it lasts as long as the other boot's migrations.
+    await migrationClient`SET lock_timeout = 0`
+    await migrationClient`SET statement_timeout = 0`
     await migrationClient`SELECT pg_advisory_lock(${MIGRATION_LOCK_KEY})`
+    await migrationClient`RESET lock_timeout`
+    await migrationClient`RESET statement_timeout`
     await relocateDrizzleJournal(migrationClient)
     await migrate(drizzle(migrationClient), { migrationsFolder, migrationsSchema: 'argo' })
 

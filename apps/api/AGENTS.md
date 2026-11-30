@@ -3,7 +3,7 @@
 ## Database
 
 - **Postgres 18** — production and local dev are the same cluster: the mini's database `shared` on `:5432` (`~/SourceRoot/vps/compose.dev.yml`), where `argo` sits next to the `usage` schema it reads (`usage-tracker` owns it; role `argo` has SELECT only) and `agent_workflows` stays a separate database (read-only role `argo_agw_ro`).
-- Schema: `argo` (all tables qualified as `argo.<table>`), owned by role `argo` (limit 20, shared with the main database). Role and database come from `cd ~/SourceRoot/vps && make db-shared` (idempotent); `argo` holds CREATE on `shared` because drizzle's migrator runs `CREATE SCHEMA IF NOT EXISTS`.
+- Schema: `argo` (all tables qualified as `argo.<table>`), owned by role `argo` (limit 20, shared with the main database). The API's pool is `max` 10 plus one migration connection at boot, named `argo-api`, with statement 30 s, lock 10 s and idle-in-transaction 60 s limits (`src/db/index.ts`). Role and database come from `cd ~/SourceRoot/vps && make db-shared` (idempotent); `argo` holds CREATE on `shared` because drizzle's migrator runs `CREATE SCHEMA IF NOT EXISTS`.
 - Role password: `op://vps/argo/DB_PASSWORD` (tkrumm account).
 
 ### Local dev

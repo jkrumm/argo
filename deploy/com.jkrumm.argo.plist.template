@@ -66,7 +66,8 @@
   <!-- A fail-closed launch (exit 78) retries at this pace, not in a tight loop. -->
   <key>ThrottleInterval</key>
   <integer>30</integer>
-  <!-- SIGTERM shutdown (Uptime Kuma client stop, then exit) is fast; this is the SIGKILL backstop. -->
+  <!-- SIGTERM drains the requests, flushes telemetry and closes the pool within 25 s (apps/api/src/lib/lifecycle.ts);
+       this is the SIGKILL backstop. -->
   <key>ExitTimeOut</key>
   <integer>30</integer>
 

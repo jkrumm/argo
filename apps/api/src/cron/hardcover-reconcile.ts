@@ -163,15 +163,15 @@ export async function runHardcoverReconcile(): Promise<{
   return { matched, reconciled, errors }
 }
 
-export function registerHardcoverReconcileCron(): void {
+export function registerHardcoverReconcileCron(): Cron[] {
   if (!env.HARDCOVER_API_KEY) {
     // eslint-disable-next-line no-console
     console.warn('[hardcover-reconcile] HARDCOVER_API_KEY not set — cron disabled')
-    return
+    return []
   }
 
   // Daily at 05:30 Europe/Berlin — after the 05:00 shelf sync so the mirror is fresh.
-  new Cron('30 5 * * *', cronOptions('hardcover-reconcile'), () => {
+  const job = new Cron('30 5 * * *', cronOptions('hardcover-reconcile'), () => {
     fireTick('cron.hardcover-reconcile.scheduled', { 'cron.schedule': '30 5 * * *' }, () =>
       runHardcoverReconcile(),
     )
@@ -179,4 +179,5 @@ export function registerHardcoverReconcileCron(): void {
 
   // eslint-disable-next-line no-console
   console.log('[hardcover-reconcile] cron registered (daily at 05:30 Europe/Berlin)')
+  return [job]
 }

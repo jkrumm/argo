@@ -204,11 +204,11 @@ async function syncOnce(reason: string): Promise<GarminSyncResult> {
   return { errors, message, daysSynced, activitiesSynced }
 }
 
-export function registerGarminSyncCron(): void {
+export function registerGarminSyncCron(): Cron[] {
   if (!env.GARMIN_API_KEY) {
     // eslint-disable-next-line no-console
     console.warn('[garmin-sync] GARMIN_API_KEY not set — cron disabled')
-    return
+    return []
   }
 
   ensureControlRow()
@@ -217,7 +217,7 @@ export function registerGarminSyncCron(): void {
 
   // Scheduled sync every 6h. Each tick is a fresh root trace via ROOT_CONTEXT —
   // without detachment, croner's timer-based scheduling could chain ticks together.
-  new Cron('0 */6 * * *', cronOptions('garmin-sync'), () => {
+  const scheduled = new Cron('0 */6 * * *', cronOptions('garmin-sync'), () => {
     fireTick('cron.garmin-sync.scheduled', { 'cron.schedule': '0 */6 * * *' }, () =>
       runGarminSync('scheduled'),
     )
@@ -225,7 +225,7 @@ export function registerGarminSyncCron(): void {
 
   // Manual refresh poller — picks up dashboard-triggered refresh within 60s.
   // Only emit a span when work actually runs; the no-op DB check would be noise.
-  new Cron('* * * * *', cronOptions('garmin-sync-poll'), async () => {
+  const poll = new Cron('* * * * *', cronOptions('garmin-sync-poll'), async () => {
     const [row] = await db
       .select()
       .from(syncControl)
@@ -243,4 +243,5 @@ export function registerGarminSyncCron(): void {
 
   // eslint-disable-next-line no-console
   console.log('[garmin-sync] cron registered (every 6h + 1m refresh poll)')
+  return [scheduled, poll]
 }

@@ -36,6 +36,10 @@ With `DASHBOARD_DIR` set, `index.ts` serves through `Bun.serve` with `createDash
 
 Tests: `src/serve-dashboard.test.ts` (runs the real `app`, no database), `src/otlp-headers.test.ts`, `src/env.test.ts`.
 
+## Boot and shutdown
+
+`lib/lifecycle.ts`. A throw in `runMigrations()` or in starting the listener logs `boot failed`, flushes telemetry and exits 1; the `unhandledRejection` / `uncaughtException` handlers only log, for a running process. On SIGTERM or SIGINT the process stops accepting, stops the cron jobs and the Uptime Kuma client, waits up to 10 s for open requests (then cuts them), flushes spans and logs, closes the Postgres pool and exits 0; at 25 s it exits 1, under the plist's ExitTimeOut of 30 s. A cron tick that is already running is not waited for.
+
 ## Production (the Mac mini)
 
 The API runs as the LaunchAgent `com.jkrumm.argo` on `127.0.0.1:7737`; `make deploy` from the repo root ships `origin/master`

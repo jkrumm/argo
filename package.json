@@ -43,8 +43,8 @@
     "ws": "^8.22.0",
     "js-yaml": "^4.3.2",
     "protobufjs": "^7.6.5",
-    "@opentelemetry/sdk-node": "^0.222.0",
-    "@opentelemetry/instrumentation": "^0.222.0"
+    "@opentelemetry/sdk-node": "0.222.0",
+    "@opentelemetry/instrumentation": "0.222.0"
   },
   "basalt": {
     "roots": [

@@ -36,10 +36,11 @@ No `OTEL_EXPORTER_OTLP_HEADERS` — the `:4319` receiver doesn't enforce auth. T
 
 The bundled `:4317` (gRPC) and `:4318` (HTTP) receivers still enforce `bearertokenauth` in both envs, but nothing in argo's API path uses them. See `~/SourceRoot/vps/docs/observability.md` for the two-tier rationale.
 
-## Plugin order in `src/index.ts`
+## Plugin order in `src/app.ts`
 
 ```ts
 export const app = new Elysia()
+  .wrap(captureResponseStatus) // before the plugin, so it runs inside it
   .use(opentelemetry({
     ...telemetryConfig,
     checkIfShouldTrace: (req) => {
@@ -49,7 +50,8 @@ export const app = new Elysia()
           && !u.pathname.startsWith('/openapi')
     },
   }))
-  .onError(({ error }) => {
+  .onError(({ error, request, set }) => {
+    noteErrorStatus(request, error, set.status)
     const span = trace.getActiveSpan()
     if (span) {
       span.recordException(error as Error)
@@ -62,6 +64,8 @@ export const app = new Elysia()
     exposeHeaders: ['x-total-count'],
   }))
 ```
+
+**The server span's status comes from the status that is sent: Error from 500 up, thrown or returned, never below.** The plugin sets Ok when the handler stops and the SDK treats Ok as final, so `setStatus(ERROR)` on that span does nothing, and its `http.response.status_code` is wrong for a returned `Response` and a thrown `status()`. `lib/server-span-status.ts` notes the real status and rewrites span and attribute in `ScrubbingSpanProcessor.onEnd`; `server-span-status.test.ts` holds it against the real app.
 
 **CORS must allow `traceparent`, `tracestate`, `baggage`.** Without them the browser preflight strips W3C trace context and frontend/backend traces will have different `trace_id`s — distributed tracing breaks silently.
 

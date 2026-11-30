@@ -45,6 +45,7 @@ import { machinesRoutes } from './routes/machines.js'
 import { paperRoutes } from './routes/paper.js'
 import { authGuard } from './lib/auth-guard.js'
 import { shouldTraceRequest } from './lib/trace-filter.js'
+import { captureResponseStatus, noteErrorStatus } from './lib/server-span-status.js'
 
 /**
  * Builds the fully composed Elysia app — every plugin, the discovery route,
@@ -58,13 +59,16 @@ import { shouldTraceRequest } from './lib/trace-filter.js'
 function buildApp() {
   return (
     new Elysia()
+      // Before the opentelemetry plugin, so it runs inside it (see captureResponseStatus).
+      .wrap(captureResponseStatus)
       .use(
         opentelemetry({
           ...telemetryConfig,
           checkIfShouldTrace: shouldTraceRequest,
         }),
       )
-      .onError(({ error }) => {
+      .onError(({ error, request, set }) => {
+        noteErrorStatus(request, error, set.status)
         const span = trace.getActiveSpan()
         if (span) {
           span.recordException(error as Error)

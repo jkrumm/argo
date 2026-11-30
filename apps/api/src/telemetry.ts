@@ -12,6 +12,7 @@ import {
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs'
 import pkg from '../package.json' with { type: 'json' }
 import { env } from './env.js'
+import { applyResponseStatus } from './lib/server-span-status.js'
 
 const base = env.OTEL_EXPORTER_OTLP_ENDPOINT
 
@@ -138,6 +139,7 @@ export class ScrubbingSpanProcessor implements SpanProcessor {
   }
 
   onEnd(span: ReadableSpan): void {
+    applyResponseStatus(span)
     const redacted = redactHeaderAttributes(span.attributes)
     if (redacted !== span.attributes) {
       for (const [key, value] of Object.entries(redacted)) {
@@ -162,15 +164,15 @@ export class ScrubbingSpanProcessor implements SpanProcessor {
   }
 }
 
+const spanProcessor = new ScrubbingSpanProcessor(
+  new BatchSpanProcessor(new OTLPTraceExporter({ url: `${base}/v1/traces` })),
+)
+
 // Traces — passed to the @elysiajs/opentelemetry plugin (NodeSDK under the hood).
 export const telemetryConfig = {
   serviceName: env.OTEL_SERVICE_NAME,
   resource,
-  spanProcessors: [
-    new ScrubbingSpanProcessor(
-      new BatchSpanProcessor(new OTLPTraceExporter({ url: `${base}/v1/traces` })),
-    ),
-  ],
+  spanProcessors: [spanProcessor],
 }
 
 // Logs — separate LoggerProvider registered globally so `logs.getLogger()` works.
@@ -183,6 +185,16 @@ const loggerProvider = new LoggerProvider({
   ],
 })
 logs.setGlobalLoggerProvider(loggerProvider)
+
+/** Sends the open span and log batches and ends both pipelines; for the way out of the process only. */
+export async function flushTelemetry(): Promise<void> {
+  const results = await Promise.allSettled([spanProcessor.shutdown(), loggerProvider.shutdown()])
+  for (const result of results) {
+    // Console only: the log pipeline is what is closing.
+    // eslint-disable-next-line no-console
+    if (result.status === 'rejected') console.warn('telemetry flush failed', String(result.reason))
+  }
+}
 
 export const tracer = trace.getTracer(env.OTEL_SERVICE_NAME, pkg.version)
 

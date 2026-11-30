@@ -97,15 +97,15 @@ export async function runHardcoverSync(): Promise<{ upserted: number; errors: nu
   return { upserted, errors }
 }
 
-export function registerHardcoverSyncCron(): void {
+export function registerHardcoverSyncCron(): Cron[] {
   if (!env.HARDCOVER_API_KEY) {
     // eslint-disable-next-line no-console
     console.warn('[hardcover-sync] HARDCOVER_API_KEY not set — cron disabled')
-    return
+    return []
   }
 
   // Daily at 05:00 Europe/Berlin — low-traffic hour, well clear of midnight crons.
-  new Cron('0 5 * * *', cronOptions('hardcover-sync'), () => {
+  const job = new Cron('0 5 * * *', cronOptions('hardcover-sync'), () => {
     fireTick('cron.hardcover-sync.scheduled', { 'cron.schedule': '0 5 * * *' }, () =>
       runHardcoverSync(),
     )
@@ -113,4 +113,5 @@ export function registerHardcoverSyncCron(): void {
 
   // eslint-disable-next-line no-console
   console.log('[hardcover-sync] cron registered (daily at 05:00 Europe/Berlin)')
+  return [job]
 }
