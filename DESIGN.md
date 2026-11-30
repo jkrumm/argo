@@ -312,19 +312,8 @@ empty section is the correct default; do not invent deviations to fill it.
   rows therefore all take `p(BP.blue)` — the sky family every other blue series in the app is drawn
   from — and separate by alpha alone (`.58` → `.62` → `.66` → `.70` → `.74`), which is why the alpha
   ladder lives with the ramp stops in the map component rather than in the token.
-  **Corrected 2026-08-19: alpha stays near-flat across the WHOLE table, not just the cool half.**
-  The crossing itself — `lpRural`, gold, at stops `2130`/`2145` — used to carry the ramp's ALPHA
-  MINIMUM at `.12` (rising to `.15`), on the theory that a diverging ramp has to fade to its most
-  transparent exactly at the point it diverges around, or the map reads as two disconnected halves
-  rather than one gradient. Tested on screen against real tiles, that theory produced exactly the
-  failure it was meant to avoid: the crossing's near-zero alpha erased the entire rural plateau this
-  map is read for (21.2–21.8, centred on the crossing) into a barely-visible grey hole, described in
-  the moment as "red, then nothing, then blue" with no yellow anywhere. The corrected minimum is
-  `.56`, still the ramp's lowest value and still exactly on the crossing (so the diverging structure
-  — one continuous gradient, not two disconnected halves — survives), but no longer transparent
-  enough to blank the band it sits on. The rest of the table rises gently from that floor rather
-  than climbing steeply from a near-zero one, which is what keeps hue doing the work of separating
-  city from suburb from rural from dark instead of alpha doing it by fading half the ramp away.
+  **Alpha stays near-flat across the whole table, crossing included:** the correction (`.12` → `.56`)
+  and its reasoning are in the ramp section above, *Corrected 2026-08-19*.
 - **The three Open-Meteo forecast layers paint in a third party's colours, not ours.**
   `model-cloud` / `model-cloud-low` / `model-precip` are rendered inside
   `@openmeteo/weather-map-layer`'s `om://` protocol, which rasterises the model field to RGBA on

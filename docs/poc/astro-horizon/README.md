@@ -1,8 +1,9 @@
 # POC — terrain horizons and the astro budget
 
 Every number in `docs/ASTRO-HORIZON-RESEARCH.md` comes from a script here. They run
-against the live AWS terrarium bucket, the Lorenz atlas and PVGIS, and cache what they
-fetch under `.cache/` (gitignored), so a second run is offline and fast.
+against the live AWS terrarium bucket, the Lorenz atlas and PVGIS. The DEM and atlas tiles
+they fetch are cached under `.cache/` (gitignored), so a second run reads them offline and fast;
+the PVGIS horizon that `validate.ts` compares against is fetched live on every run.
 
 ```bash
 bun run docs/poc/astro-horizon/<script>.ts
