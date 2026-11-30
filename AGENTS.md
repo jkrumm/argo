@@ -125,6 +125,7 @@ The dashboard proxies `/api/*` to the API (strips `/api` prefix) and `/v1/traces
 | `DESIGN.md`                | Argo's app-delta record: accent hue, series dictionary, deviations from basalt defaults |
 | `apps/api/AGENTS.md`       | DB, migrations, adding a route; points to `docs/api/` for tests, OTel, usage, finance   |
 | `apps/dashboard/AGENTS.md` | Adding a page, stack details, React Compiler; points to `docs/dashboard/` for the rest  |
+| `docs/consumers.md`        | Who calls which route, how each caller holds the bearer and reads a failure              |
 
 ## Analytics Reference
 
