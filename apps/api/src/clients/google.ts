@@ -24,8 +24,9 @@ interface GoogleTokens {
   expiresAt: number // unix ms
 }
 
-export function getAuthUrl(): string {
+export function getAuthUrl(state: string): string {
   const params = new URLSearchParams({
+    state,
     client_id: CLIENT_ID,
     redirect_uri: REDIRECT_URI,
     response_type: 'code',
@@ -40,11 +41,17 @@ const ALLOWED_EMAILS = env.GOOGLE_ALLOWED_EMAIL.split(',')
   .map((entry) => entry.trim().toLowerCase())
   .filter((entry) => entry.length > 0)
 
-async function assertEmailAllowed(accessToken: string): Promise<void> {
-  if (ALLOWED_EMAILS.length === 0) return
+async function assertEmailAllowed(
+  accessToken: string,
+  allowedEmails: readonly string[],
+  fetchFn: typeof tracedFetch,
+): Promise<void> {
+  if (allowedEmails.length === 0) {
+    throw new Error('GOOGLE_ALLOWED_EMAIL is empty: no account is authorized, no tokens saved.')
+  }
   // OpenID Connect endpoint — works with `openid email` scopes (which are
   // requested in SCOPES above). Returns 401 if the token lacks the scope.
-  const res = await tracedFetch('https://openidconnect.googleapis.com/v1/userinfo', {
+  const res = await fetchFn('https://openidconnect.googleapis.com/v1/userinfo', {
     headers: { Authorization: `Bearer ${accessToken}` },
   })
   if (!res.ok) {
@@ -54,7 +61,7 @@ async function assertEmailAllowed(accessToken: string): Promise<void> {
     )
   }
   const { email } = (await res.json()) as { email?: string }
-  if (!email || !ALLOWED_EMAILS.includes(email.toLowerCase())) {
+  if (!email || !allowedEmails.includes(email.toLowerCase())) {
     throw new Error(
       `Account ${email ?? 'unknown'} is not authorized for this app. ` +
         `Permitted accounts are configured via GOOGLE_ALLOWED_EMAIL.`,
@@ -62,33 +69,43 @@ async function assertEmailAllowed(accessToken: string): Promise<void> {
   }
 }
 
-export async function exchangeCode(code: string): Promise<void> {
-  const res = await tracedFetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      code,
-      client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
-      redirect_uri: REDIRECT_URI,
-      grant_type: 'authorization_code',
-    }),
-  })
-  if (!res.ok) throw new Error(`Token exchange failed: ${await res.text()}`)
-  const data = (await res.json()) as {
-    access_token: string
-    refresh_token: string
-    expires_in: number
+export function createCodeExchange({
+  store = tokenStore,
+  allowedEmails = ALLOWED_EMAILS,
+  fetchFn = tracedFetch,
+}: {
+  store?: Pick<typeof tokenStore, 'update'>
+  allowedEmails?: readonly string[]
+  fetchFn?: typeof tracedFetch
+} = {}) {
+  return async function exchangeCode(code: string): Promise<void> {
+    const res = await fetchFn('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: CLIENT_ID,
+        client_secret: CLIENT_SECRET,
+        redirect_uri: REDIRECT_URI,
+        grant_type: 'authorization_code',
+      }),
+    })
+    if (!res.ok) throw new Error(`Token exchange failed: ${await res.text()}`)
+    const data = (await res.json()) as {
+      access_token: string
+      refresh_token: string
+      expires_in: number
+    }
+    // Verify identity before persisting — protects against an attacker who
+    // discovers the OAuth client_id and tries to overwrite our tokens with
+    // their own grant.
+    await assertEmailAllowed(data.access_token, allowedEmails, fetchFn)
+    await store.update<GoogleTokens>(PROVIDER, () => ({
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      expiresAt: Date.now() + data.expires_in * 1000,
+    }))
   }
-  // Verify identity before persisting — protects against an attacker who
-  // discovers the OAuth client_id and tries to overwrite our tokens with
-  // their own grant.
-  await assertEmailAllowed(data.access_token)
-  await tokenStore.update<GoogleTokens>(PROVIDER, () => ({
-    accessToken: data.access_token,
-    refreshToken: data.refresh_token,
-    expiresAt: Date.now() + data.expires_in * 1000,
-  }))
 }
 
 async function refreshAccessToken(tokens: GoogleTokens): Promise<GoogleTokens> {

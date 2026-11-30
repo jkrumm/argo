@@ -38,7 +38,10 @@ Under `bun dev`, `/calendar` returns 503 and the dashboard renders its standard 
 
 When the OAuth app is published to **In Production**, the consent screen is reachable by anyone who knows the `client_id`. Without further protection, a stranger could complete the flow and **overwrite** the stored tokens with their own grant — breaking the app and pulling their data onto our disk.
 
-`GOOGLE_ALLOWED_EMAIL` (comma-separated list of emails) closes this. `clients/google.ts:exchangeCode()` calls `/oauth2/v2/userinfo` immediately after the token exchange and refuses to persist if the authenticated email is not on the list. Empty value disables the check (suitable only for private deployments). Set it on prod via the standard env path (`op://vps/argo/GOOGLE_ALLOWED_EMAIL`) and redeploy.
+Both `/oauth/google/*` routes are public, so two checks guard the token store:
+
+- **`state`.** `/oauth/google/init` adds a random value to the Google URL (`lib/oauth-state.ts`: single use, ten minutes, process memory). The callback answers 400 and saves nothing when it is missing, unknown, expired or already used. An API restart voids an open consent flow: start again at `init`.
+- **`GOOGLE_ALLOWED_EMAIL`** (comma-separated list of emails). The code exchange (`clients/google.ts`) calls the OpenID `userinfo` endpoint right after the token exchange and refuses to persist if the authenticated email is not on the list. An empty value refuses every account. Set it on prod via the standard env path (`op://vps/argo/GOOGLE_ALLOWED_EMAIL`) and redeploy.
 
 The refresh path is not gated because once a permitted token is saved, refresh only rotates the access token under the same `refresh_token` — there is no second consent step to attack.
 

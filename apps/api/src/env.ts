@@ -37,9 +37,9 @@ const EnvShape = z.object({
     .string()
     .default('https://argo.jkrumm.com/api/oauth/google/callback'),
   // Comma-separated allowlist of Google account emails permitted to complete
-  // the OAuth flow. When set, the callback verifies the granting account's
-  // email against this list and refuses to save tokens otherwise. Empty
-  // string disables the check (suitable only for fully private deployments).
+  // the OAuth flow. The callback verifies the granting account's email against
+  // this list and refuses to save tokens otherwise. An empty string refuses
+  // every account.
   GOOGLE_ALLOWED_EMAIL: z.string().default(''),
   M365_MCP_BASE_URL: z
     .string()
