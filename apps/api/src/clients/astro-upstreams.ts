@@ -86,8 +86,8 @@ function clampDays(days: number): number {
 }
 
 /**
- * `selfHostedUrl` empty (the default, from `env.WEATHERORB_SELFHOSTED_URL`) → the
- * public API. Set → the self-hosted instance, same `/v1/dwd-icon` path — a
+ * `selfHostedUrl` empty (the default; the app passes `config.WEATHERORB_SELFHOSTED_URL`
+ * through `createAstroSources`) → the public API. Set → the self-hosted instance, same `/v1/dwd-icon` path — a
  * stock Open-Meteo binary serves an identical response shape.
  */
 function dwdIconHost(selfHostedUrl: string): string {
