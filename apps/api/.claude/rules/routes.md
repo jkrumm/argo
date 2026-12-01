@@ -41,7 +41,7 @@ Date-keyed summary and series endpoints parse with `parseDateWindow(query)` to g
 ## Naming
 
 - Route files: `<resource>.ts` (e.g., `workouts.ts`, `weight-log.ts`)
-- Exported factory: `create<Resource>Routes(deps)` (e.g., `createWorkoutRoutes`), mounted in `createApp`; a group that has not moved yet still exports a `<resource>Routes` constant (`weightLogRoutes`)
+- Exported factory: `create<Resource>Routes(deps)` (e.g., `createWorkoutRoutes`), mounted in `createApp`; a group that has not moved yet still exports a `<resource>Routes` constant, not a factory
 - Prefix: `/<resource>` (e.g., `/workouts`, `/weight-log`)
 - **Use `.get('', ...)` (empty string) for the prefix root** — `.get('/', ...)` produces a trailing slash (`/workouts/`) which is inconsistent with `/workouts/{id}`. See `openapi.md` path conventions.
 - **All path and query params: camelCase** (`{exerciseId}`, `dateFrom`, `workoutId`). Never snake_case.

@@ -6,6 +6,7 @@ import { openapi } from '@elysiajs/openapi'
 import { cors } from '@elysiajs/cors'
 import type { AppDeps } from './ports/deps.js'
 import { createHealthRoute } from './routes/health.js'
+import { healthRoutes } from './routes/garmin-health.js'
 import { opsRoutes } from './routes/ops.js'
 import { createOauthRoutes } from './routes/oauth.js'
 import { productivityRoutes } from './routes/productivity.js'
@@ -13,17 +14,9 @@ import { astroRoutes } from './routes/astro.js'
 import { createWorkoutRoutes } from './routes/workouts.js'
 import { createStrengthRoutes } from './routes/strength.js'
 import { createExerciseRoutes } from './routes/exercises.js'
-import { dailyMetricsRoutes } from './routes/daily-metrics.js'
-import { recoveryRoutes } from './routes/recovery.js'
-import { trainingLoadRoutes } from './routes/training-load.js'
-import { fitnessDirectionRoutes } from './routes/fitness-direction.js'
-import { activitiesRoutes } from './routes/activities.js'
-import { weightLogRoutes } from './routes/weight-log.js'
-import { skinfoldLogRoutes } from './routes/skinfold-log.js'
 import { walkingPadRoutes } from './routes/walking-pad.js'
 import { createUsageRoutes } from './routes/usage.js'
 import { readingRoutes } from './routes/reading.js'
-import { userProfileRoutes } from './routes/user-profile.js'
 import { createGymRoutes } from './routes/gym.js'
 import { createWorkoutDraftRoutes } from './routes/workout-draft.js'
 import { relaysRoutes } from './routes/relays.js'
@@ -246,14 +239,7 @@ export function createApp(deps: AppDeps) {
       .use(createExerciseRoutes(deps))
       .use(createWorkoutRoutes(deps))
       .use(createStrengthRoutes(deps))
-      .use(dailyMetricsRoutes)
-      .use(recoveryRoutes)
-      .use(trainingLoadRoutes)
-      .use(fitnessDirectionRoutes)
-      .use(activitiesRoutes)
-      .use(weightLogRoutes)
-      .use(skinfoldLogRoutes)
-      .use(userProfileRoutes)
+      .use(healthRoutes(deps))
       .use(createGymRoutes(deps))
       .use(createWorkoutDraftRoutes(deps))
       .use(walkingPadRoutes(deps))

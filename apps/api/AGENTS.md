@@ -90,6 +90,14 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 
 `astroRoutes(deps)` (`routes/astro.ts`) mounts `/astro` and has no database. The ports `WeatherSource`, `AtlasSource`, `TerrainSource`, `Geocoder` and the sentence writer `complete` are `deps.astro` (`src/ports/astro.ts`); their fakes (`astro-fakes.ts`, recording calls) and fixtures (`astro-fixtures.ts`) sit beside them; the real adapters are `src/clients/astro-sources.ts`, built in `compose.ts` from `config`. The use cases are plain functions in `src/app/astro-*.ts` that return a value or a typed failure and never call `status()`; `routes/astro.ts` parses, calls and maps to status, headers and ETag, with its schemas in `astro.schemas.ts` and its wire serializers in `astro.serialize.ts`. The scoring and the ephemeris stay pure functions in `src/lib/astro-*.ts`. `routes/astro.test.ts` calls `createApp(fakeDeps({ astro }))` with `fetch` replaced by a function that throws, so a missing fake fails the case.
 
+## Garmin Health group
+
+`createApp` mounts it once, `healthRoutes(deps)` in `src/routes/garmin-health.ts`: daily metrics, recovery, training load, fitness direction, activities, weight log, skinfold log and user profile, each a `createXRoutes({ db, clock, … })`. The port is `GarminSource` (`src/ports/garmin.ts`; real adapter `createGarminClient` in `src/clients/garmin.ts`, fake `fakeGarmin()` in `src/ports/fake-garmin.ts`). `deps.garminSync` (`createGarminSync` in `src/cron/garmin-sync.ts`) is the one sync of the process: the 6-hourly cron job and `POST /daily-metrics/refresh` share its single-flight guard, and `fakeDeps()` carries `fakeGarminSync()`, a sync that does nothing; a test of the real sync builds `createGarminSync` over `fakeGarmin()` (`serverApp()` does). SQL stays in the route factories over `deps.db`; there is no store fake, so the tests that read or write rows are `*.server.test.ts`:
+
+- `routes/garmin-health.test.ts`: the guard (401) and request validation (422) of every route, on fake deps.
+- `routes/garmin-health.server.test.ts`, `routes/{daily-metrics.summary,recovery,training-load,fitness-direction,weight-log.series,weight-log.summary,skinfold-log.summary}.server.test.ts`: the routes over Postgres through `serverApp()` (`src/test/server-app.ts`: real `db`, the bearer header added).
+- `routes/daily-metrics.refresh.server.test.ts`, `cron/garmin-sync.server.test.ts`: a refresh and a sync driven by `fakeGarmin()`, no network.
+
 ## Test tiers
 
 - `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.

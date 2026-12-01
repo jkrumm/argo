@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { Elysia } from 'elysia'
-import { skinfoldLogRoutes } from './skinfold-log.js'
+import { serverApp } from '../test/server-app.js'
 import { db, runMigrations } from '../db/index.js'
 import { skinfoldLog } from '../db/schema.js'
 
@@ -34,7 +33,7 @@ describe('GET /skinfold-log/summary', () => {
   })
 
   it('returns flat nulls and stable perSite when no readings in window', async () => {
-    const app = new Elysia().use(skinfoldLogRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/skinfold-log/summary?from=2025-03-01&to=2025-03-31'),
     )
@@ -62,7 +61,7 @@ describe('GET /skinfold-log/summary', () => {
       { date: '2025-03-15', site: 'suprailiac', value_mm: 8 },
     ])
 
-    const app = new Elysia().use(skinfoldLogRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/skinfold-log/summary?from=2025-03-01&to=2025-03-31'),
     )
@@ -93,7 +92,7 @@ describe('GET /skinfold-log/series', () => {
       { date: '2025-03-01', site: 'suprailiac', value_mm: 10 },
     ])
 
-    const app = new Elysia().use(skinfoldLogRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/skinfold-log/series?from=2025-03-01&to=2025-03-31'),
     )
@@ -117,7 +116,7 @@ describe('POST /skinfold-log', () => {
   })
 
   it('upserts readings, replacing an existing (date, site) on a second submit', async () => {
-    const app = new Elysia().use(skinfoldLogRoutes)
+    const app = serverApp()
 
     const first = await app.handle(
       new Request('http://localhost/skinfold-log', {
@@ -155,7 +154,7 @@ describe('DELETE /skinfold-log/:id', () => {
   })
 
   it('returns 404 for a missing id', async () => {
-    const app = new Elysia().use(skinfoldLogRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/skinfold-log/999999', { method: 'DELETE' }),
     )

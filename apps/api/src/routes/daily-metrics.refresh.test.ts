@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { createGarminRefresh, createSyncGuard, type GarminSyncResult } from '../cron/garmin-sync.js'
+import { silent } from '../ports/fakes.js'
 import { createRefreshRoute } from './daily-metrics.js'
 
 const ok: GarminSyncResult = { errors: 0, message: 'ok', daysSynced: 1, activitiesSynced: 0 }
@@ -16,7 +17,11 @@ const idleStatus = {
 function setup({ enabled }: { enabled: boolean }) {
   const { promise: gate, resolve: release } = Promise.withResolvers<void>()
   const { promise: done, resolve: markDone } = Promise.withResolvers<void>()
-  const guard = createSyncGuard({ begin: async () => {}, finish: async () => markDone() })
+  const guard = createSyncGuard({
+    log: silent,
+    begin: async () => {},
+    finish: async () => markDone(),
+  })
   let started = 0
   const refresh = createGarminRefresh({
     enabled,

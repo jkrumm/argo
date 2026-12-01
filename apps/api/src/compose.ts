@@ -1,5 +1,7 @@
 import { createAstroSources } from './clients/astro-sources.js'
 import { createClickHouse } from './clients/clickhouse.js'
+import { createGarminClient } from './clients/garmin.js'
+import { createGarminSync } from './cron/garmin-sync.js'
 import { createFinanceService } from './clients/finance-service.js'
 import { createModelPick } from './clients/modelpick.js'
 import { UptimeKumaClient } from './clients/uptime-kuma.js'
@@ -30,6 +32,15 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
     password: config.UPTIME_KUMA_PASSWORD,
   })
 
+  const garmin = createGarminClient({ apiKey: config.GARMIN_API_KEY, log })
+  const garminSync = createGarminSync({
+    db: database.db,
+    garmin,
+    config,
+    clock: () => new Date(),
+    log,
+  })
+
   const core = {
     config,
     db: database.db,
@@ -44,6 +55,8 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
       password: config.CLICKHOUSE_PASSWORD,
     }),
     uptime: uptimeKuma,
+    garmin,
+    garminSync,
     finance: createFinanceService({
       baseUrl: `http://127.0.0.1:${config.FIN_SERVICE_PORT}`,
       token: config.FIN_SERVICE_TOKEN,

@@ -3,6 +3,7 @@ import type { Config } from '../env.js'
 import type { AstroPorts } from './astro.js'
 import type { ProductivityPorts } from './productivity.js'
 import type { log, TelemetryConfig } from '../telemetry.js'
+import type { GarminHealthPorts } from './garmin.js'
 import type { OpsPorts } from './ops.js'
 import type { ReadingPorts } from './reading.js'
 import type { RelaysPorts } from './relays.js'
@@ -30,6 +31,7 @@ export type AppDeps = CoreDeps &
   OpsPorts &
   ReadingPorts &
   RelaysPorts &
+  GarminHealthPorts &
   WalkingPadPorts &
   ProductivityPorts &
   StrengthPorts &

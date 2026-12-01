@@ -1,6 +1,5 @@
 import type { Cron } from 'croner'
 import type { AppDeps } from '../ports/deps.js'
-import { registerGarminSyncCron } from './garmin-sync.js'
 import { registerHardcoverSyncCron } from './hardcover-sync.js'
 import { registerHardcoverReconcileCron } from './hardcover-reconcile.js'
 
@@ -9,13 +8,14 @@ export function startCronJobs({
   config,
   log,
   readingJobs,
-}: Pick<AppDeps, 'config' | 'log' | 'readingJobs'>): () => void {
+  garminSync,
+}: Pick<AppDeps, 'config' | 'log' | 'readingJobs' | 'garminSync'>): () => void {
   if (!config.CRONS_ENABLED) {
     log.info('crons disabled (CRONS_ENABLED=false)')
     return () => {}
   }
   const jobs: Cron[] = [
-    ...registerGarminSyncCron(),
+    ...garminSync.registerCron(),
     ...registerHardcoverSyncCron({ config, log, readingJobs }),
     ...registerHardcoverReconcileCron({ config, log, readingJobs }),
   ]

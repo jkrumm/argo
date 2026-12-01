@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { Elysia } from 'elysia'
-import { fitnessDirectionRoutes } from './fitness-direction.js'
+import { serverApp } from '../test/server-app.js'
 import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics } from '../db/schema.js'
 
@@ -30,7 +29,7 @@ describe('GET /fitness-direction', () => {
   })
 
   it('returns stable signal with no data', async () => {
-    const app = new Elysia().use(fitnessDirectionRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/fitness-direction?from=2025-06-01&to=2025-06-30', {
         headers: { Authorization: `Bearer ${process.env['API_SECRET'] ?? ''}` },
@@ -56,7 +55,7 @@ describe('GET /fitness-direction', () => {
     }
     await db.insert(dailyMetrics).values(rows)
 
-    const app = new Elysia().use(fitnessDirectionRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/fitness-direction?from=2025-06-01&to=2025-06-30', {
         headers: { Authorization: `Bearer ${process.env['API_SECRET'] ?? ''}` },

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { Elysia } from 'elysia'
-import { recoveryRoutes } from './recovery.js'
+import { serverApp } from '../test/server-app.js'
 import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics } from '../db/schema.js'
 
@@ -33,7 +32,7 @@ describe('GET /recovery', () => {
   })
 
   it('returns null snapshot when no data in window', async () => {
-    const app = new Elysia().use(recoveryRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/recovery?from=2025-03-01&to=2025-03-31'),
     )
@@ -69,7 +68,7 @@ describe('GET /recovery', () => {
       },
     ])
 
-    const app = new Elysia().use(recoveryRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/recovery?from=2025-03-01&to=2025-03-31'),
     )
@@ -92,7 +91,7 @@ describe('GET /recovery/series', () => {
   })
 
   it('returns empty points when no data', async () => {
-    const app = new Elysia().use(recoveryRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/recovery/series?from=2025-04-01&to=2025-04-30'),
     )
@@ -126,7 +125,7 @@ describe('GET /recovery/series', () => {
       },
     ])
 
-    const app = new Elysia().use(recoveryRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/recovery/series?from=2025-04-01&to=2025-04-30'),
     )

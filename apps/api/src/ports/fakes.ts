@@ -5,6 +5,7 @@ import { createReadingJobs } from '../lib/reading-jobs.js'
 import { fakeAstroSources } from './astro-fakes.js'
 import { createLiveSnapshotStore } from '../lib/walking-pad-live.js'
 import { createOAuthStates } from '../lib/oauth-state.js'
+import { fakeGarmin, fakeGarminSync } from './fake-garmin.js'
 import type { AppDeps, Logger } from './deps.js'
 import type {
   Hardcover,
@@ -217,6 +218,8 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     astro: fakeAstroSources(),
     clickhouse: fakeClickHouse(),
     uptime: fakeUptimeSnapshot(),
+    garmin: fakeGarmin(),
+    garminSync: fakeGarminSync(),
     finance: fakeFinance(),
     modelpick: fakeModelPick(),
     paper: fakePaperCli(),

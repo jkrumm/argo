@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { env } from '../env.js'
-import { garmin, GarminAuthError, resetGarminToken } from '../clients/garmin.js'
+import { createGarminClient, GarminAuthError } from '../clients/garmin.js'
+import type { GarminSource } from '../ports/garmin.js'
+import { silent } from '../ports/fakes.js'
 
 type Call = { url: string; auth: string | null; method: string }
 
 const originalFetch = globalThis.fetch
-const originalKey = env.GARMIN_API_KEY
+let garmin: GarminSource
 
 function jwt(expSeconds: number): string {
   return `h.${Buffer.from(JSON.stringify({ exp: expSeconds })).toString('base64url')}.s`
@@ -44,13 +45,11 @@ const row = (id: number, typeKey = 'running') => ({
 const isToken = (url: URL) => url.pathname.endsWith('/personal-api-key/token')
 
 beforeEach(() => {
-  env.GARMIN_API_KEY = 'test-key'
-  resetGarminToken()
+  garmin = createGarminClient({ apiKey: 'test-key', log: silent })
 })
 
 afterEach(() => {
   globalThis.fetch = originalFetch
-  env.GARMIN_API_KEY = originalKey
 })
 
 describe('garmin client', () => {

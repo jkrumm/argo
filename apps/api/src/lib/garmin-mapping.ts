@@ -9,7 +9,7 @@ import type {
   SummarizedActivityDto,
   UserDailySummaryDto,
 } from '../generated/garmin/types.gen.js'
-import type { ActivityRecord, DailyMetric } from '../clients/garmin.js'
+import type { ActivityRecord, DailyMetric } from '../ports/garmin.js'
 
 /** Activity types the sync skips (the old collector's ACTIVITY_SKIP_TYPES default). */
 const ACTIVITY_SKIP_TYPES: ReadonlySet<string> = new Set(['walking'])

@@ -1,9 +1,8 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
 import { and, asc, desc, eq, gte, lte } from 'drizzle-orm'
-import { db } from '../db/index.js'
+import type { AppDeps } from '../ports/deps.js'
 import { dailyMetrics, syncControl } from '../db/schema.js'
-import { refreshGarminSync } from '../cron/garmin-sync.js'
 import { computeStats } from '../lib/formulas.js'
 import { activityScore } from '../lib/garmin-formulas.js'
 import { WindowQuerySchema, parseDateWindow } from '../lib/window.js'
@@ -77,7 +76,7 @@ const DailyMetricsSeriesPointSchema = z.object({
   moderateIntensityMin: z.number().nullable(),
 })
 
-async function readSyncStatus() {
+async function readSyncStatus(db: AppDeps['db']) {
   const [row] = await db.select().from(syncControl).where(eq(syncControl.id, 1))
   return {
     refresh_requested: Boolean(row?.refresh_requested),
@@ -90,9 +89,12 @@ async function readSyncStatus() {
 }
 
 export function createRefreshRoute({
-  refresh = refreshGarminSync,
-  readStatus = readSyncStatus,
-} = {}) {
+  refresh,
+  readStatus,
+}: {
+  refresh: () => boolean
+  readStatus: () => ReturnType<typeof readSyncStatus>
+}) {
   return new Elysia().post(
     '/refresh',
     async () => {
@@ -114,137 +116,143 @@ export function createRefreshRoute({
   )
 }
 
-export const dailyMetricsRoutes = new Elysia({ prefix: '/daily-metrics' })
-  .get(
-    '/summary',
-    async ({ query }) => {
-      const { from: fromStr, to: toStr } = parseDateWindow(query)
+export function createDailyMetricsRoutes({
+  db,
+  clock,
+  garminSync,
+}: Pick<AppDeps, 'db' | 'clock' | 'garminSync'>) {
+  return new Elysia({ prefix: '/daily-metrics' })
+    .get(
+      '/summary',
+      async ({ query }) => {
+        const { from: fromStr, to: toStr } = parseDateWindow(query, clock())
 
-      // Ordered most-recent-first so slice(0, N) gives the N most recent values
-      const rows = await db
-        .select({
-          hrv_last_night_avg: dailyMetrics.hrv_last_night_avg,
-          resting_hr: dailyMetrics.resting_hr,
-          sleep_score: dailyMetrics.sleep_score,
-          avg_stress: dailyMetrics.avg_stress,
-        })
-        .from(dailyMetrics)
-        .where(and(gte(dailyMetrics.date, fromStr), lte(dailyMetrics.date, toStr)))
-        .orderBy(desc(dailyMetrics.date))
+        // Ordered most-recent-first so slice(0, N) gives the N most recent values
+        const rows = await db
+          .select({
+            hrv_last_night_avg: dailyMetrics.hrv_last_night_avg,
+            resting_hr: dailyMetrics.resting_hr,
+            sleep_score: dailyMetrics.sleep_score,
+            avg_stress: dailyMetrics.avg_stress,
+          })
+          .from(dailyMetrics)
+          .where(and(gte(dailyMetrics.date, fromStr), lte(dailyMetrics.date, toStr)))
+          .orderBy(desc(dailyMetrics.date))
 
-      return {
-        hrv: computeStats(rows.map((r) => r.hrv_last_night_avg)),
-        restingHr: computeStats(rows.map((r) => r.resting_hr)),
-        sleep: computeStats(rows.map((r) => r.sleep_score)),
-        stress: computeStats(rows.map((r) => r.avg_stress)),
-      }
-    },
-    {
-      query: WindowQuerySchema,
-      response: DailyMetricsSummarySchema,
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'Daily metrics health summary',
-        description:
-          'Server-computed rolling stats for HRV, resting HR, sleep score, and stress. ' +
-          'ma7 = average of the 7 most-recent non-null values in the window; ma30 = 30 most-recent. ' +
-          'Trend: ma7 vs ma30 — if ma7 > ma30 by >0.5% → "up"; if ma7 < ma30 by >0.5% → "down"; else "flat". ' +
-          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
-          'Example: GET /daily-metrics/summary?window=30d',
-        security: [{ BearerAuth: [] }],
+        return {
+          hrv: computeStats(rows.map((r) => r.hrv_last_night_avg)),
+          restingHr: computeStats(rows.map((r) => r.resting_hr)),
+          sleep: computeStats(rows.map((r) => r.sleep_score)),
+          stress: computeStats(rows.map((r) => r.avg_stress)),
+        }
       },
-    },
-  )
-  .get(
-    '/series',
-    async ({ query }) => {
-      const { from: fromStr, to: toStr } = parseDateWindow(query)
+      {
+        query: WindowQuerySchema,
+        response: DailyMetricsSummarySchema,
+        detail: {
+          tags: ['Garmin Health'],
+          summary: 'Daily metrics health summary',
+          description:
+            'Server-computed rolling stats for HRV, resting HR, sleep score, and stress. ' +
+            'ma7 = average of the 7 most-recent non-null values in the window; ma30 = 30 most-recent. ' +
+            'Trend: ma7 vs ma30 — if ma7 > ma30 by >0.5% → "up"; if ma7 < ma30 by >0.5% → "down"; else "flat". ' +
+            'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
+            'Example: GET /daily-metrics/summary?window=30d',
+          security: [{ BearerAuth: [] }],
+        },
+      },
+    )
+    .get(
+      '/series',
+      async ({ query }) => {
+        const { from: fromStr, to: toStr } = parseDateWindow(query, clock())
 
-      const rows = await db
-        .select({
-          date: dailyMetrics.date,
-          hrv_last_night_avg: dailyMetrics.hrv_last_night_avg,
-          resting_hr: dailyMetrics.resting_hr,
-          sleep_score: dailyMetrics.sleep_score,
-          avg_stress: dailyMetrics.avg_stress,
-          steps: dailyMetrics.steps,
-          active_kcal: dailyMetrics.active_kcal,
-          sleep_duration_sec: dailyMetrics.sleep_duration_sec,
-          bb_charged: dailyMetrics.bb_charged,
-          bb_drained: dailyMetrics.bb_drained,
-          bb_highest: dailyMetrics.bb_highest,
-          bb_lowest: dailyMetrics.bb_lowest,
-          deep_sleep_sec: dailyMetrics.deep_sleep_sec,
-          light_sleep_sec: dailyMetrics.light_sleep_sec,
-          rem_sleep_sec: dailyMetrics.rem_sleep_sec,
-          awake_sleep_sec: dailyMetrics.awake_sleep_sec,
-          avg_sleep_stress: dailyMetrics.avg_sleep_stress,
-          vo2_max: dailyMetrics.vo2_max,
-          hrv_weekly_avg: dailyMetrics.hrv_weekly_avg,
-          max_hr: dailyMetrics.max_hr,
-          moderate_intensity_min: dailyMetrics.moderate_intensity_min,
-          vigorous_intensity_min: dailyMetrics.vigorous_intensity_min,
-        })
-        .from(dailyMetrics)
-        .where(and(gte(dailyMetrics.date, fromStr), lte(dailyMetrics.date, toStr)))
-        .orderBy(asc(dailyMetrics.date))
+        const rows = await db
+          .select({
+            date: dailyMetrics.date,
+            hrv_last_night_avg: dailyMetrics.hrv_last_night_avg,
+            resting_hr: dailyMetrics.resting_hr,
+            sleep_score: dailyMetrics.sleep_score,
+            avg_stress: dailyMetrics.avg_stress,
+            steps: dailyMetrics.steps,
+            active_kcal: dailyMetrics.active_kcal,
+            sleep_duration_sec: dailyMetrics.sleep_duration_sec,
+            bb_charged: dailyMetrics.bb_charged,
+            bb_drained: dailyMetrics.bb_drained,
+            bb_highest: dailyMetrics.bb_highest,
+            bb_lowest: dailyMetrics.bb_lowest,
+            deep_sleep_sec: dailyMetrics.deep_sleep_sec,
+            light_sleep_sec: dailyMetrics.light_sleep_sec,
+            rem_sleep_sec: dailyMetrics.rem_sleep_sec,
+            awake_sleep_sec: dailyMetrics.awake_sleep_sec,
+            avg_sleep_stress: dailyMetrics.avg_sleep_stress,
+            vo2_max: dailyMetrics.vo2_max,
+            hrv_weekly_avg: dailyMetrics.hrv_weekly_avg,
+            max_hr: dailyMetrics.max_hr,
+            moderate_intensity_min: dailyMetrics.moderate_intensity_min,
+            vigorous_intensity_min: dailyMetrics.vigorous_intensity_min,
+          })
+          .from(dailyMetrics)
+          .where(and(gte(dailyMetrics.date, fromStr), lte(dailyMetrics.date, toStr)))
+          .orderBy(asc(dailyMetrics.date))
 
-      return {
-        points: rows.map((r) => ({
-          date: r.date,
-          hrv: r.hrv_last_night_avg,
-          restingHr: r.resting_hr,
-          sleepScore: r.sleep_score,
-          stress: r.avg_stress,
-          steps: r.steps,
-          activeKcal: r.active_kcal,
-          sleepDurationSec: r.sleep_duration_sec,
-          bbCharged: r.bb_charged,
-          bbDrained: r.bb_drained,
-          bbHighest: r.bb_highest,
-          bbLowest: r.bb_lowest,
-          bbNet:
-            r.bb_charged !== null && r.bb_drained !== null ? r.bb_charged - r.bb_drained : null,
-          deepSleepSec: r.deep_sleep_sec,
-          lightSleepSec: r.light_sleep_sec,
-          remSleepSec: r.rem_sleep_sec,
-          awakeSleepSec: r.awake_sleep_sec,
-          avgSleepStress: r.avg_sleep_stress,
-          vo2Max: r.vo2_max,
-          hrvWeeklyAvg: r.hrv_weekly_avg,
-          maxHr: r.max_hr,
-          activityScore: activityScore({
-            vigorousMin: r.vigorous_intensity_min,
-            moderateMin: r.moderate_intensity_min,
+        return {
+          points: rows.map((r) => ({
+            date: r.date,
+            hrv: r.hrv_last_night_avg,
+            restingHr: r.resting_hr,
+            sleepScore: r.sleep_score,
+            stress: r.avg_stress,
             steps: r.steps,
-          }),
-          vigorousIntensityMin: r.vigorous_intensity_min,
-          moderateIntensityMin: r.moderate_intensity_min,
-        })),
-      }
-    },
-    {
-      query: WindowQuerySchema,
-      response: z.object({ points: z.array(DailyMetricsSeriesPointSchema) }),
+            activeKcal: r.active_kcal,
+            sleepDurationSec: r.sleep_duration_sec,
+            bbCharged: r.bb_charged,
+            bbDrained: r.bb_drained,
+            bbHighest: r.bb_highest,
+            bbLowest: r.bb_lowest,
+            bbNet:
+              r.bb_charged !== null && r.bb_drained !== null ? r.bb_charged - r.bb_drained : null,
+            deepSleepSec: r.deep_sleep_sec,
+            lightSleepSec: r.light_sleep_sec,
+            remSleepSec: r.rem_sleep_sec,
+            awakeSleepSec: r.awake_sleep_sec,
+            avgSleepStress: r.avg_sleep_stress,
+            vo2Max: r.vo2_max,
+            hrvWeeklyAvg: r.hrv_weekly_avg,
+            maxHr: r.max_hr,
+            activityScore: activityScore({
+              vigorousMin: r.vigorous_intensity_min,
+              moderateMin: r.moderate_intensity_min,
+              steps: r.steps,
+            }),
+            vigorousIntensityMin: r.vigorous_intensity_min,
+            moderateIntensityMin: r.moderate_intensity_min,
+          })),
+        }
+      },
+      {
+        query: WindowQuerySchema,
+        response: z.object({ points: z.array(DailyMetricsSeriesPointSchema) }),
+        detail: {
+          tags: ['Garmin Health'],
+          summary: 'Daily metrics time series',
+          description:
+            'One data point per day for charting HRV, resting HR, sleep score, stress, steps, active kcal, and sleep duration. ' +
+            'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
+            'Example: GET /daily-metrics/series?window=90d',
+          security: [{ BearerAuth: [] }],
+        },
+      },
+    )
+    .get('/sync-status', async () => readSyncStatus(db), {
+      response: SyncStatusSchema,
       detail: {
         tags: ['Garmin Health'],
-        summary: 'Daily metrics time series',
+        summary: 'Get garmin-sync state',
         description:
-          'One data point per day for charting HRV, resting HR, sleep score, stress, steps, active kcal, and sleep duration. ' +
-          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
-          'Example: GET /daily-metrics/series?window=90d',
+          'Returns the state of garmin-sync: whether a sync is currently running (in_progress), and timestamps + status of the last run. A sync runs every 6 hours and on POST /daily-metrics/refresh, which starts it at once; refresh_requested is no longer queued and stays false. Use this to gate UI buttons or to verify a refresh actually ran.',
         security: [{ BearerAuth: [] }],
       },
-    },
-  )
-  .get('/sync-status', async () => readSyncStatus(), {
-    response: SyncStatusSchema,
-    detail: {
-      tags: ['Garmin Health'],
-      summary: 'Get garmin-sync state',
-      description:
-        'Returns the state of garmin-sync: whether a sync is currently running (in_progress), and timestamps + status of the last run. A sync runs every 6 hours and on POST /daily-metrics/refresh, which starts it at once; refresh_requested is no longer queued and stays false. Use this to gate UI buttons or to verify a refresh actually ran.',
-      security: [{ BearerAuth: [] }],
-    },
-  })
-  .use(createRefreshRoute())
+    })
+    .use(createRefreshRoute({ refresh: garminSync.refresh, readStatus: () => readSyncStatus(db) }))
+}

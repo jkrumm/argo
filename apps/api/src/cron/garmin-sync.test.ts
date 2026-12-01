@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { silent } from '../ports/fakes.js'
 import { createSyncGuard, dailyFetchFrom, type GarminSyncResult } from './garmin-sync.js'
 
 const ok: GarminSyncResult = { errors: 0, message: 'ok', daysSynced: 1, activitiesSynced: 0 }
@@ -7,6 +8,7 @@ describe('createSyncGuard', () => {
   test('finishes with the result and allows a later run', async () => {
     const finished: GarminSyncResult[] = []
     const run = createSyncGuard({
+      log: silent,
       begin: async () => {},
       finish: async (r) => void finished.push(r),
     })
@@ -18,6 +20,7 @@ describe('createSyncGuard', () => {
   test('resets both flags when fn throws', async () => {
     const finished: GarminSyncResult[] = []
     const run = createSyncGuard({
+      log: silent,
       begin: async () => {},
       finish: async (r) => void finished.push(r),
     })
@@ -35,6 +38,7 @@ describe('createSyncGuard', () => {
     let fail = true
     let finishCalls = 0
     const run = createSyncGuard({
+      log: silent,
       begin: async () => {
         if (fail) throw new Error('db down')
       },
@@ -48,6 +52,7 @@ describe('createSyncGuard', () => {
 
   test('a throwing finish does not leave the run stuck', async () => {
     const run = createSyncGuard({
+      log: silent,
       begin: async () => {},
       finish: async () => {
         throw new Error('db down')
@@ -59,7 +64,11 @@ describe('createSyncGuard', () => {
 
   test('skips a concurrent run', async () => {
     const { promise: gate, resolve: release } = Promise.withResolvers<void>()
-    const run = createSyncGuard({ begin: async () => {}, finish: async () => {} })
+    const run = createSyncGuard({
+      log: silent,
+      begin: async () => {},
+      finish: async () => {},
+    })
     const first = run(async () => {
       await gate
       return ok

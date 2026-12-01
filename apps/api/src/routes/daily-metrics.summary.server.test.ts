@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { Elysia } from 'elysia'
-import { dailyMetricsRoutes } from './daily-metrics.js'
+import { serverApp } from '../test/server-app.js'
 import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics } from '../db/schema.js'
 
@@ -27,7 +26,7 @@ describe('GET /daily-metrics/summary', () => {
   })
 
   it('returns flat nulls when no data in window', async () => {
-    const app = new Elysia().use(dailyMetricsRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/daily-metrics/summary?from=2025-02-01&to=2025-02-28'),
     )
@@ -58,7 +57,7 @@ describe('GET /daily-metrics/summary', () => {
       },
     ])
 
-    const app = new Elysia().use(dailyMetricsRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/daily-metrics/summary?from=2025-02-01&to=2025-02-28'),
     )
@@ -85,7 +84,7 @@ describe('GET /daily-metrics/summary', () => {
       { date: '2025-02-10', hrv_last_night_avg: 60 }, // inside window
     ])
 
-    const app = new Elysia().use(dailyMetricsRoutes)
+    const app = serverApp()
     const res = await app.handle(
       new Request('http://localhost/daily-metrics/summary?from=2025-02-01&to=2025-02-28'),
     )
