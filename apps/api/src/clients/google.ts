@@ -1,10 +1,17 @@
-import { env } from '../env.js'
+import type { Config } from '../env.js'
 import { tracedFetch } from '../lib/traced-fetch.js'
-import { tokenStore } from './oauth-token-store.js'
+import { GoogleReauthRequired, type GoogleCalendar } from '../ports/productivity.js'
+import type { OAuthTokenStore } from './oauth-token-store.js'
 
-const CLIENT_ID = env.GOOGLE_CLIENT_ID
-const CLIENT_SECRET = env.GOOGLE_CLIENT_SECRET
-const REDIRECT_URI = env.GOOGLE_OAUTH_REDIRECT_URI
+export { GoogleReauthRequired }
+
+/** The OAuth client of the Google project: what the consent URL, the code exchange and a refresh send. */
+export interface GoogleOAuthApp {
+  clientId: string
+  clientSecret: string
+  redirectUri: string
+}
+
 const SCOPES = [
   // openid + email are required to read userinfo for the allowlist check
   // in assertEmailAllowed. Both are basic (non-sensitive) scopes — no
@@ -23,11 +30,11 @@ interface GoogleTokens {
   expiresAt: number // unix ms
 }
 
-export function getAuthUrl(state: string): string {
+export function getAuthUrl(state: string, app: GoogleOAuthApp): string {
   const params = new URLSearchParams({
     state,
-    client_id: CLIENT_ID,
-    redirect_uri: REDIRECT_URI,
+    client_id: app.clientId,
+    redirect_uri: app.redirectUri,
     response_type: 'code',
     scope: SCOPES,
     access_type: 'offline',
@@ -36,9 +43,11 @@ export function getAuthUrl(state: string): string {
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`
 }
 
-const ALLOWED_EMAILS = env.GOOGLE_ALLOWED_EMAIL.split(',')
-  .map((entry) => entry.trim().toLowerCase())
-  .filter((entry) => entry.length > 0)
+const parseAllowedEmails = (list: string) =>
+  list
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0)
 
 async function assertEmailAllowed(
   accessToken: string,
@@ -69,23 +78,25 @@ async function assertEmailAllowed(
 }
 
 export function createCodeExchange({
-  store = tokenStore,
-  allowedEmails = ALLOWED_EMAILS,
+  app,
+  store,
+  allowedEmails,
   fetchFn = tracedFetch,
 }: {
-  store?: Pick<typeof tokenStore, 'update'>
-  allowedEmails?: readonly string[]
+  app: GoogleOAuthApp
+  store: Pick<OAuthTokenStore, 'update'>
+  allowedEmails: readonly string[]
   fetchFn?: typeof tracedFetch
-} = {}) {
+}) {
   return async function exchangeCode(code: string): Promise<void> {
     const res = await fetchFn('https://oauth2.googleapis.com/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         code,
-        client_id: CLIENT_ID,
-        client_secret: CLIENT_SECRET,
-        redirect_uri: REDIRECT_URI,
+        client_id: app.clientId,
+        client_secret: app.clientSecret,
+        redirect_uri: app.redirectUri,
         grant_type: 'authorization_code',
       }),
     })
@@ -107,18 +118,11 @@ export function createCodeExchange({
   }
 }
 
-/** The grant is gone or was never made: only a new consent at /oauth/google/init fixes it. */
-export class GoogleReauthRequired extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'GoogleReauthRequired'
-  }
-}
-
 const NOT_AUTHENTICATED = 'Google not authenticated — visit /oauth/google/init in a browser'
 
 export async function refreshAccessToken(
   tokens: GoogleTokens,
+  app: GoogleOAuthApp,
   fetchFn: typeof tracedFetch = tracedFetch,
 ): Promise<GoogleTokens> {
   const res = await fetchFn('https://oauth2.googleapis.com/token', {
@@ -126,8 +130,8 @@ export async function refreshAccessToken(
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       refresh_token: tokens.refreshToken,
-      client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
+      client_id: app.clientId,
+      client_secret: app.clientSecret,
       grant_type: 'refresh_token',
     }),
   })
@@ -150,16 +154,27 @@ export async function refreshAccessToken(
 
 const isFresh = (t: GoogleTokens) => Date.now() < t.expiresAt - REFRESH_LEEWAY_MS
 
-async function getValidAccessToken(): Promise<string> {
-  const tokens = tokenStore.read<GoogleTokens>(PROVIDER)
-  if (!tokens) throw new GoogleReauthRequired(NOT_AUTHENTICATED)
-  if (isFresh(tokens)) return tokens.accessToken
-  const next = await tokenStore.refresh<GoogleTokens>(PROVIDER, async (current) => {
-    if (!current) throw new GoogleReauthRequired(NOT_AUTHENTICATED)
-    if (isFresh(current)) return current
-    return refreshAccessToken(current)
-  })
-  return next.accessToken
+/** The access token of the stored grant, refreshed (once at a time) when it has under five minutes left. */
+export function createAccessTokenReader({
+  app,
+  tokenStore,
+  fetchFn = tracedFetch,
+}: {
+  app: GoogleOAuthApp
+  tokenStore: Pick<OAuthTokenStore, 'read' | 'refresh'>
+  fetchFn?: typeof tracedFetch
+}) {
+  return async function getValidAccessToken(): Promise<string> {
+    const tokens = tokenStore.read<GoogleTokens>(PROVIDER)
+    if (!tokens) throw new GoogleReauthRequired(NOT_AUTHENTICATED)
+    if (isFresh(tokens)) return tokens.accessToken
+    const next = await tokenStore.refresh<GoogleTokens>(PROVIDER, async (current) => {
+      if (!current) throw new GoogleReauthRequired(NOT_AUTHENTICATED)
+      if (isFresh(current)) return current
+      return refreshAccessToken(current, app, fetchFn)
+    })
+    return next.accessToken
+  }
 }
 
 // ---------- Gmail label cache ----------
@@ -308,17 +323,20 @@ export interface EmailDetail extends EmailListItem {
   attachments: Array<{ filename: string; mimeType: string; size: number }>
 }
 
-export async function listEmails(params: {
-  days?: number
-  maxResults?: number
-  query?: string
-  label?: string
-  unread?: boolean
-  important?: boolean
-  starred?: boolean
-  excludeCategories?: string[]
-  scope?: 'inbox' | 'all'
-}): Promise<EmailListItem[]> {
+export async function listEmails(
+  getValidAccessToken: () => Promise<string>,
+  params: {
+    days?: number
+    maxResults?: number
+    query?: string
+    label?: string
+    unread?: boolean
+    important?: boolean
+    starred?: boolean
+    excludeCategories?: string[]
+    scope?: 'inbox' | 'all'
+  },
+): Promise<EmailListItem[]> {
   const token = await getValidAccessToken()
   const labelMap = await getLabelMap(token)
   const maxResults = params.maxResults ?? 50
@@ -383,7 +401,10 @@ export async function listEmails(params: {
     })
 }
 
-export async function getEmail(id: string): Promise<EmailDetail> {
+export async function getEmail(
+  getValidAccessToken: () => Promise<string>,
+  id: string,
+): Promise<EmailDetail> {
   const token = await getValidAccessToken()
   const [res, labelMap] = await Promise.all([
     tracedFetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`, {
@@ -460,14 +481,14 @@ export interface CalendarEventItem {
 const CALENDAR_LIST_TTL_MS = 60 * 60 * 1000
 
 export function createCalendarEventLister({
-  getToken = getValidAccessToken,
+  getToken,
   fetchFn = tracedFetch,
   now = Date.now,
 }: {
-  getToken?: () => Promise<string>
+  getToken: () => Promise<string>
   fetchFn?: typeof tracedFetch
   now?: () => number
-} = {}) {
+}) {
   // The set of calendars rarely changes; the events themselves are never cached.
   let cached: { calendars: CalendarListEntry[]; expiresAt: number } | null = null
 
@@ -490,7 +511,40 @@ export function createCalendarEventLister({
   }
 }
 
-export const listCalendarEvents = createCalendarEventLister()
+export type GoogleConfig = Pick<
+  Config,
+  'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET' | 'GOOGLE_OAUTH_REDIRECT_URI' | 'GOOGLE_ALLOWED_EMAIL'
+>
+
+/** The `GoogleCalendar` port over Google's OAuth and Calendar APIs, with the grant kept in `tokenStore`. */
+export function createGoogleCalendar({
+  config,
+  tokenStore,
+  fetchFn = tracedFetch,
+}: {
+  config: GoogleConfig
+  tokenStore: OAuthTokenStore
+  fetchFn?: typeof tracedFetch
+}): GoogleCalendar {
+  const app: GoogleOAuthApp = {
+    clientId: config.GOOGLE_CLIENT_ID,
+    clientSecret: config.GOOGLE_CLIENT_SECRET,
+    redirectUri: config.GOOGLE_OAUTH_REDIRECT_URI,
+  }
+  return {
+    authUrl: (state) => getAuthUrl(state, app),
+    exchangeCode: createCodeExchange({
+      app,
+      store: tokenStore,
+      allowedEmails: parseAllowedEmails(config.GOOGLE_ALLOWED_EMAIL),
+      fetchFn,
+    }),
+    listEvents: createCalendarEventLister({
+      getToken: createAccessTokenReader({ app, tokenStore, fetchFn }),
+      fetchFn,
+    }),
+  }
+}
 
 async function fetchCalendarEvents({
   token,

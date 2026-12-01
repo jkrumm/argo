@@ -1,4 +1,4 @@
-import { env } from '../env.js'
+import type { Config } from '../env.js'
 import { tracedFetch } from '../lib/traced-fetch.js'
 import { createClient, createConfig } from '../generated/ticktick/client'
 import {
@@ -8,47 +8,56 @@ import {
   completeSpecifyTask,
   deleteSpecifyTask,
 } from '../generated/ticktick/sdk.gen'
-import type { Task } from '../generated/ticktick/types.gen'
+import type { TickTick } from '../ports/productivity.js'
 
-const API_KEY = env.TICKTICK_API_KEY
+export type TickTickConfig = Pick<Config, 'TICKTICK_API_KEY'>
 
-const ticktickClient = createClient(
-  createConfig({
-    baseUrl: 'https://ticktick.com',
-    // Type-cast: @hey-api expects a typeof-fetch-shaped function (which carries
-    // the static `preconnect` prop in lib.dom). tracedFetch is fully compatible
-    // for the call sites the client uses; the static prop isn't read.
-    fetch: tracedFetch as unknown as typeof fetch,
-  }),
-)
+/** The `TickTick` port over TickTick's open API, signed with the account's API key. */
+export function createTickTick({
+  config,
+  fetchFn = tracedFetch,
+}: {
+  config: TickTickConfig
+  fetchFn?: typeof tracedFetch
+}): TickTick {
+  const apiKey = config.TICKTICK_API_KEY
 
-ticktickClient.interceptors.request.use((request) => {
-  request.headers.set('Authorization', `Bearer ${API_KEY}`)
-  return request
-})
+  const client = createClient(
+    createConfig({
+      baseUrl: 'https://ticktick.com',
+      // Type-cast: @hey-api expects a typeof-fetch-shaped function (which carries
+      // the static `preconnect` prop in lib.dom). tracedFetch is fully compatible
+      // for the call sites the client uses; the static prop isn't read.
+      fetch: fetchFn as unknown as typeof fetch,
+    }),
+  )
 
-export const ticktickOps = {
-  getProjects: () => getAllProjects({ client: ticktickClient }),
+  client.interceptors.request.use((request) => {
+    request.headers.set('Authorization', `Bearer ${apiKey}`)
+    return request
+  })
 
-  getProjectData: (projectId: string) =>
-    getProjectWithDataById({ client: ticktickClient, path: { projectId } }),
+  return {
+    getProjects: () => getAllProjects({ client }),
 
-  createTask: (body: Task) => createSingleTask({ client: ticktickClient, body }),
+    getProjectData: (projectId) => getProjectWithDataById({ client, path: { projectId } }),
 
-  updateTask: async (taskId: string, body: Task): Promise<Response> => {
-    return tracedFetch(`https://ticktick.com/open/v1/task/${taskId}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    })
-  },
+    createTask: (body) => createSingleTask({ client, body }),
 
-  completeTask: (projectId: string, taskId: string) =>
-    completeSpecifyTask({ client: ticktickClient, path: { projectId, taskId } }),
+    updateTask: async (taskId, body) => {
+      return fetchFn(`https://ticktick.com/open/v1/task/${taskId}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+    },
 
-  deleteTask: (projectId: string, taskId: string) =>
-    deleteSpecifyTask({ client: ticktickClient, path: { projectId, taskId } }),
+    completeTask: (projectId, taskId) =>
+      completeSpecifyTask({ client, path: { projectId, taskId } }),
+
+    deleteTask: (projectId, taskId) => deleteSpecifyTask({ client, path: { projectId, taskId } }),
+  }
 }

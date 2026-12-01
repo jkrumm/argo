@@ -78,6 +78,10 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 
 `walkingPadRoutes(deps)` (`routes/walking-pad.ts`) mounts `/walking-pad`. Ports in `ports/walking-pad.ts` (`WalkingPadStore`: SQL, adapter `lib/walking-pad-store.ts`, no fake; `LiveSnapshotStore`: one in-memory slot, `lib/walking-pad-live.ts`, which `fakeDeps` uses too). Use cases are plain functions over the ports in `lib/walking-pad-service.ts`; the formulas stay pure in `lib/walking-pad-formulas.ts`. `routes/walking-pad.test.ts` runs `createApp(fakeDeps({ walkingPad: stub }))` with a stub store written in the test; `routes/walking-pad.server.test.ts` runs the same app on the real store and pins the SQL.
 
+## Productivity group (calendar, Google OAuth, M365, TickTick)
+
+`routes/productivity.ts` mounts TickTick, calendar and M365 behind the guard; `routes/oauth.ts` (the two public Google routes) mounts above it. Ports are in `src/ports/productivity.ts` (`GoogleCalendar`, `M365`, `LabelsStore`, `TickTick`, `OAuthStates`), their fakes in `src/ports/fakes.ts` (each records `calls`; `fakeOAuthStates` is the in-memory adapter itself). The real adapters are `clients/{google,m365,ticktick,oauth-token-store,m365-labels-store}.ts`, built in one line by `clients/productivity.ts` from `config` (both OAuth grants share one token file under `DATA_DIR`). Logic lives in `src/app/` (`calendar`, `google-consent`, `ticktick`, `m365-important`): plain functions over the ports that return a value or an outcome and never touch `status()`. A route test is `createApp(fakeDeps({ ticktick: fakeTickTick({ … }) })).handle(…)`; a client test injects `fetchFn` and, for the token files, a temp `DATA_DIR`. `routes/productivity.public.test.ts` pins the four public paths.
+
 ## Test tiers
 
 - `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.

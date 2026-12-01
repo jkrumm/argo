@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { GoogleReauthRequired, listCalendarEvents } from '../clients/google.js'
+import { listCalendar } from '../app/calendar.js'
+import type { AppDeps } from '../ports/deps.js'
 
 const AttendeeSchema = z.object({
   name: z.string(),
@@ -56,21 +57,16 @@ const ReauthRequiredSchema = z.object({
   provider: z.literal('google'),
 })
 
-export function createCalendarRoutes({ listEvents = listCalendarEvents } = {}) {
+export function createCalendarRoutes({ googleCalendar }: Pick<AppDeps, 'googleCalendar'>) {
   return new Elysia({ prefix: '/calendar' }).get(
     '',
     async ({ query, status }) => {
-      try {
-        return await listEvents(
-          query.days ? Number(query.days) : undefined,
-          query.from ? new Date(query.from) : undefined,
-        )
-      } catch (error) {
-        if (error instanceof GoogleReauthRequired) {
-          return status(401, { error: 'reauth_required' as const, provider: 'google' as const })
-        }
-        return status(503, error instanceof Error ? error.message : 'Google API error')
+      const outcome = await listCalendar(googleCalendar, query)
+      if (outcome.ok) return outcome.events
+      if (outcome.reason === 'reauth_required') {
+        return status(401, { error: 'reauth_required' as const, provider: 'google' as const })
       }
+      return status(503, outcome.message)
     },
     {
       query: z.object({
@@ -91,5 +87,3 @@ export function createCalendarRoutes({ listEvents = listCalendarEvents } = {}) {
     },
   )
 }
-
-export const calendarRoutes = createCalendarRoutes()

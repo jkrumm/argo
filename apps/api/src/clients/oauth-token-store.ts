@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { env } from '../env.js'
 
 // One token file (DATA_DIR/oauth-tokens.json) shared by every OAuth provider,
 // each owning one top-level key (`google`, `m365`). All writes go through here:
@@ -71,4 +70,4 @@ export function createTokenStore(dataDir: string) {
   return { file, read, update, refresh }
 }
 
-export const tokenStore = createTokenStore(env.DATA_DIR)
+export type OAuthTokenStore = ReturnType<typeof createTokenStore>

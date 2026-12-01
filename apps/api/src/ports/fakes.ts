@@ -1,6 +1,7 @@
 import type { Db } from '../db/index.js'
 import { parseEnv } from '../env.js'
 import { createLiveSnapshotStore } from '../lib/walking-pad-live.js'
+import { createOAuthStates } from '../lib/oauth-state.js'
 import type { AppDeps, Logger } from './deps.js'
 import type { ChParams, ClickHouse, UptimeKumaSnapshot, UptimeSnapshot } from './ops.js'
 import type {
@@ -12,6 +13,15 @@ import type {
   PaperResult,
 } from './relays.js'
 import type { WalkingPadStore } from './walking-pad.js'
+import type {
+  GoogleCalendar,
+  LabelRecord,
+  LabelsStore,
+  M365,
+  OAuthStates,
+  TickTick,
+  TickTickAnswer,
+} from './productivity.js'
 
 export const FAKE_API_SECRET = 'fake-secret'
 
@@ -150,6 +160,122 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     walkingPad: noWalkingPadStore,
     // In memory in production too, so the real one is the fake.
     walkingPadLive: createLiveSnapshotStore(),
+    googleCalendar: fakeGoogleCalendar(),
+    m365: fakeM365(),
+    m365Labels: fakeLabelsStore(),
+    ticktick: fakeTickTick(),
+    oauthStates: fakeOAuthStates(),
     ...overrides,
   }
 }
+
+/** A call a fake port received: the method and its arguments, in order. */
+export type Calls = Array<[method: string, ...args: unknown[]]>
+
+/** Consent URL `https://accounts.example/consent?state=…`; `exchangeCode` and `listEvents` answer from `overrides`. */
+export function fakeGoogleCalendar(overrides: Partial<GoogleCalendar> = {}) {
+  const calls: Calls = []
+  const port: GoogleCalendar = {
+    authUrl: (state) => {
+      calls.push(['authUrl', state])
+      return `https://accounts.example/consent?state=${state}`
+    },
+    exchangeCode: async (code) => void calls.push(['exchangeCode', code]),
+    listEvents: async (days, from) => {
+      calls.push(['listEvents', days, from])
+      return []
+    },
+    ...overrides,
+  }
+  return Object.assign(port, { calls })
+}
+
+/** Every read answers empty and `seedTokens` keeps nothing; pass the methods a test needs. */
+export function fakeM365(overrides: Partial<M365> = {}) {
+  const calls: Calls = []
+  const record =
+    <T>(method: string, answer: T) =>
+    async (...args: unknown[]) => {
+      calls.push([method, ...args])
+      return answer
+    }
+  const port: M365 = {
+    seedTokens: record('seedTokens', undefined),
+    listUpcomingCalendarEvents: record('listUpcomingCalendarEvents', []),
+    listJoinedTeams: record('listJoinedTeams', []),
+    listTeamChannels: record('listTeamChannels', []),
+    listChats: record('listChats', []),
+    listChatMessages: record('listChatMessages', []),
+    listChannelMessages: record('listChannelMessages', []),
+    ...overrides,
+  }
+  return Object.assign(port, { calls })
+}
+
+/** The labels in memory, newest update first, with the file store's answers. */
+export function fakeLabelsStore(initial: LabelRecord[] = []): LabelsStore {
+  const labels = new Map(initial.map((record) => [record.sourceId, record]))
+  let tick = 0
+  const stamp = () => new Date(Date.UTC(2026, 0, 1, 0, 0, tick++)).toISOString()
+  return {
+    listLabels: (filter) =>
+      [...labels.values()]
+        .filter((record) => !filter?.label || record.label === filter.label)
+        .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    upsertLabel: async (input) => {
+      const record: LabelRecord = { ...input, updatedAt: stamp() }
+      labels.set(record.sourceId, record)
+      return record
+    },
+    deleteLabel: async (sourceId) => labels.delete(sourceId),
+    renameTag: async (from, to) => {
+      let moved = 0
+      for (const record of labels.values()) {
+        if (record.label !== from) continue
+        record.label = to
+        record.updatedAt = stamp()
+        moved++
+      }
+      return moved
+    },
+    deleteTag: async (tag) => {
+      let removed = 0
+      for (const [id, record] of labels) {
+        if (record.label !== tag) continue
+        labels.delete(id)
+        removed++
+      }
+      return removed
+    },
+  }
+}
+
+/** An SDK answer: `status` is the upstream's, `body` lands in `data` on 2xx and in `error` otherwise. */
+export const tickTickAnswer = (status: number, body: unknown = {}): TickTickAnswer =>
+  status >= 200 && status < 300
+    ? { data: body, response: new Response(null, { status }) }
+    : { error: body, response: new Response(null, { status }) }
+
+/** Every call succeeds with an empty body; pass the methods a test needs. */
+export function fakeTickTick(overrides: Partial<TickTick> = {}) {
+  const calls: Calls = []
+  const record =
+    <T>(method: string, answer: () => T) =>
+    async (...args: unknown[]) => {
+      calls.push([method, ...args])
+      return answer()
+    }
+  const port: TickTick = {
+    getProjects: record('getProjects', () => tickTickAnswer(200, [])),
+    getProjectData: record('getProjectData', () => tickTickAnswer(200, { tasks: [] })),
+    createTask: record('createTask', () => tickTickAnswer(200, { id: 't1' })),
+    updateTask: record('updateTask', () => Response.json({ id: 't1' })),
+    completeTask: record('completeTask', () => tickTickAnswer(200)),
+    deleteTask: record('deleteTask', () => tickTickAnswer(200)),
+    ...overrides,
+  }
+  return Object.assign(port, { calls })
+}
+
+/** The in-memory adapter doubles as the fake: `state` is process memory in production too. */
+export const fakeOAuthStates = (now?: () => number): OAuthStates => createOAuthStates(now)

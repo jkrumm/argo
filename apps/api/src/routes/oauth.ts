@@ -1,13 +1,15 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { createCodeExchange, getAuthUrl } from '../clients/google.js'
-import { createOAuthStates } from '../lib/oauth-state.js'
+import { completeGoogleConsent } from '../app/google-consent.js'
+import type { AppDeps } from '../ports/deps.js'
 
-export function createOauthRoutes({ exchangeCode = createCodeExchange() } = {}) {
-  const states = createOAuthStates()
-
+/** The Google consent dance. Public: mounted above the auth guard (see createApp). */
+export function createOauthRoutes({
+  googleCalendar,
+  oauthStates,
+}: Pick<AppDeps, 'googleCalendar' | 'oauthStates'>) {
   return new Elysia({ prefix: '/oauth' })
-    .get('/google/init', ({ redirect }) => redirect(getAuthUrl(states.issue())), {
+    .get('/google/init', ({ redirect }) => redirect(googleCalendar.authUrl(oauthStates.issue())), {
       detail: {
         tags: ['System'],
         summary: 'Initiate Google OAuth',
@@ -19,25 +21,13 @@ export function createOauthRoutes({ exchangeCode = createCodeExchange() } = {}) 
     .get(
       '/google/callback',
       async ({ query, set }) => {
-        if (!states.consume(query.state)) {
-          set.status = 400
-          return 'Invalid or expired state parameter — start again at /oauth/google/init'
-        }
-        if (query.error) {
-          set.status = 400
-          return `OAuth error: ${query.error}`
-        }
-        if (!query.code) {
-          set.status = 400
-          return 'Missing code parameter'
-        }
-        try {
-          await exchangeCode(query.code)
-          return 'Google OAuth successful — tokens saved. You can close this tab.'
-        } catch (error) {
-          set.status = 500
-          return error instanceof Error ? error.message : 'Token exchange failed'
-        }
+        const outcome = await completeGoogleConsent(
+          { google: googleCalendar, states: oauthStates },
+          query,
+        )
+        if (outcome.ok) return 'Google OAuth successful — tokens saved. You can close this tab.'
+        set.status = outcome.reason === 'exchange_failed' ? 500 : 400
+        return outcome.message
       },
       {
         query: z.object({
@@ -57,5 +47,3 @@ export function createOauthRoutes({ exchangeCode = createCodeExchange() } = {}) 
       },
     )
 }
-
-export const oauthRoutes = createOauthRoutes()

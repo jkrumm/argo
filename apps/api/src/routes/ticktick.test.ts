@@ -1,40 +1,26 @@
 import { describe, expect, it } from 'bun:test'
-import type { ticktickOps } from '../clients/ticktick.js'
-import { createTicktickRoutes } from './ticktick.js'
-
-type Ops = typeof ticktickOps
+import { createApp } from '../app.js'
+import { FAKE_API_SECRET, fakeDeps, fakeTickTick } from '../ports/fakes.js'
+import type { TickTick } from '../ports/productivity.js'
 
 const sdk = (status: number, body: { data?: unknown; error?: unknown }) =>
   ({ ...body, response: new Response(null, { status }) }) as never
 
-function setup(overrides: Partial<Ops> = {}) {
-  const calls: unknown[][] = []
-  const record =
-    <T>(name: string, answer: T) =>
-    async (...args: unknown[]) => {
-      calls.push([name, ...args])
-      return answer
-    }
-  const ops: Ops = {
-    getProjects: record('getProjects', sdk(200, { data: [] })) as Ops['getProjects'],
-    getProjectData: record('getProjectData', sdk(200, { data: { tasks: [] } })) as never,
-    createTask: record('createTask', sdk(200, { data: { id: 't1' } })) as never,
-    updateTask: record('updateTask', Response.json({ id: 't1' })) as Ops['updateTask'],
-    completeTask: record('completeTask', sdk(200, { data: {} })) as never,
-    deleteTask: record('deleteTask', sdk(200, { data: {} })) as never,
-    ...overrides,
-  }
-  const app = createTicktickRoutes({ ops })
+function setup(overrides: Partial<TickTick> = {}) {
+  const ticktick = fakeTickTick(overrides)
+  const app = createApp(fakeDeps({ ticktick }))
   const send = (method: string, path: string, body?: unknown) =>
     app.handle(
       new Request(`http://localhost/ticktick${path}`, {
         method,
-        ...(body === undefined
-          ? {}
-          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+        headers: {
+          Authorization: `Bearer ${FAKE_API_SECRET}`,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
     )
-  return { calls, send }
+  return { calls: ticktick.calls, send }
 }
 
 describe('POST /ticktick/tasks/:taskId', () => {

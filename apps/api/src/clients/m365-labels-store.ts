@@ -8,7 +8,7 @@ import {
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { env } from '../env.js'
+import type { LabelKind, LabelRecord, LabelsStore } from '../ports/productivity.js'
 
 // File-backed label store for M365 chats + channels. The live file is
 // DATA_DIR/m365-labels.json (outside every release, so it survives `make deploy`
@@ -19,18 +19,9 @@ import { env } from '../env.js'
 
 const moduleDir = dirname(fileURLToPath(import.meta.url))
 // src/clients/m365-labels-store.ts → ../.. → apps/api root
-const SEED_FILE = join(moduleDir, '..', '..', 'm365-labels.json')
+export const LABELS_SEED_FILE = join(moduleDir, '..', '..', 'm365-labels.json')
 
-export type LabelKind = 'chat' | 'channel'
-
-export interface LabelRecord {
-  sourceId: string
-  kind: LabelKind
-  label: string
-  displayName: string | null
-  notes: string | null
-  updatedAt: string
-}
+export type { LabelKind, LabelRecord }
 
 interface FileShape {
   version: 1
@@ -41,7 +32,10 @@ function emptyStore(): FileShape {
   return { version: 1, labels: {} }
 }
 
-export function createLabelsStore(dataDir: string, seedFile: string) {
+export function createLabelsStore(
+  dataDir: string,
+  seedFile: string,
+): LabelsStore & { file: string } {
   const file = join(dataDir, 'm365-labels.json')
   let tail: Promise<unknown> = Promise.resolve()
   let tmpCounter = 0
@@ -146,7 +140,3 @@ export function createLabelsStore(dataDir: string, seedFile: string) {
 
   return { file, listLabels, upsertLabel, deleteLabel, renameTag, deleteTag }
 }
-
-const labelsStore = createLabelsStore(env.DATA_DIR, SEED_FILE)
-
-export const { listLabels, upsertLabel, deleteLabel, renameTag, deleteTag } = labelsStore

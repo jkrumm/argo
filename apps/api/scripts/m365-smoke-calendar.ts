@@ -8,7 +8,15 @@
  *   DATABASE_URL=... op run --account tkrumm --env-file=apps/api/.env.local.tpl -- \
  *     bun run --cwd apps/api scripts/m365-smoke-calendar.ts [days]
  */
-import { listUpcomingCalendarEvents } from '../src/clients/m365.js'
+import { createM365 } from '../src/clients/m365.js'
+import { createTokenStore } from '../src/clients/oauth-token-store.js'
+import { parseEnv } from '../src/env.js'
+
+const config = parseEnv(Bun.env)
+const { listUpcomingCalendarEvents } = createM365({
+  config,
+  tokenStore: createTokenStore(config.DATA_DIR),
+})
 
 async function main(): Promise<void> {
   const days = Number(process.argv[2] ?? 7)

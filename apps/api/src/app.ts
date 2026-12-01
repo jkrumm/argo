@@ -6,11 +6,9 @@ import { openapi } from '@elysiajs/openapi'
 import { cors } from '@elysiajs/cors'
 import type { AppDeps } from './ports/deps.js'
 import { createHealthRoute } from './routes/health.js'
-import { ticktickRoutes } from './routes/ticktick.js'
 import { opsRoutes } from './routes/ops.js'
-import { oauthRoutes } from './routes/oauth.js'
-import { calendarRoutes } from './routes/calendar.js'
-import { m365Routes } from './routes/m365.js'
+import { createOauthRoutes } from './routes/oauth.js'
+import { productivityRoutes } from './routes/productivity.js'
 import { astroRoutes } from './routes/astro.js'
 import { workoutRoutes } from './routes/workouts.js'
 import { strengthRoutes } from './routes/strength.js'
@@ -236,16 +234,14 @@ export function createApp(deps: AppDeps) {
         },
       )
       .use(createHealthRoute(deps.config.GIT_SHA))
-      .use(oauthRoutes)
+      .use(createOauthRoutes(deps))
       // Everything below this line is auth-gated. This ordering is load-bearing — a route
       // mounted above this .use() is public — and app.test.ts and routes/openapi-auth.test.ts
       // assert that a domain route answers 401 without a token. Do not reorder.
       .use(createAuthGuard(deps.config.API_SECRET))
       .use(goneRoutes)
-      .use(ticktickRoutes)
+      .use(productivityRoutes(deps))
       .use(opsRoutes(deps))
-      .use(calendarRoutes)
-      .use(m365Routes)
       .use(astroRoutes)
       .use(exerciseRoutes)
       .use(workoutRoutes)

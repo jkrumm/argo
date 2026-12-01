@@ -1,104 +1,8 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { ticktickOps } from '../clients/ticktick'
-
-// ─── Inbound: accept YYYY-MM-DD, convert to UTC midnight ISO for TickTick ───
-
-// Convert YYYY-MM-DD to UTC midnight ISO string with timeZone: UTC.
-// TickTick treats the task as timezone-agnostic — the date is always correct
-// regardless of account timezone or where the user is physically located.
-function normalizeDueDate(body: Record<string, unknown>): Record<string, unknown> {
-  const { dueDate } = body
-  if (!dueDate || typeof dueDate !== 'string') return body
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
-    throw new Error(`dueDate must be YYYY-MM-DD, got: ${dueDate}`)
-  }
-  const iso = `${dueDate}T00:00:00+0000`
-  return { ...body, dueDate: iso, startDate: iso, isAllDay: true, timeZone: 'UTC' }
-}
-
-// ─── Outbound: extract plain YYYY-MM-DD from TickTick's ISO date string ──────
-
-// TickTick answers an instant in UTC plus the task's own `timeZone`: an all-day task of
-// 1 December in Europe/Berlin arrives as `2026-11-30T23:00:00.000+0000`, so the calendar day
-// is the instant read in that zone, never the first ten characters. A task without a (valid)
-// zone keeps the date portion as is. Idempotent: YYYY-MM-DD input passes through unchanged.
-function fromTickTickISO(iso: string, timeZone: unknown): string {
-  const instant = Date.parse(iso)
-  if (iso.length <= 10 || Number.isNaN(instant) || typeof timeZone !== 'string' || !timeZone) {
-    return iso.slice(0, 10)
-  }
-  try {
-    // en-CA formats a date as YYYY-MM-DD.
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(instant)
-  } catch {
-    // An unknown zone name throws a RangeError.
-    return iso.slice(0, 10)
-  }
-}
-
-/** The instant of a task due at a clock time; an all-day task has none. */
-function dueInstant(task: Record<string, unknown>): string | undefined {
-  const { dueDate, isAllDay } = task
-  if (isAllDay !== false || typeof dueDate !== 'string' || dueDate.length <= 10) return undefined
-  const instant = Date.parse(dueDate)
-  return Number.isNaN(instant) ? undefined : new Date(instant).toISOString()
-}
-
-function normalizeTaskDates(task: Record<string, unknown>): Record<string, unknown> {
-  const result = { ...task }
-  const dueAt = dueInstant(task)
-  if (dueAt) result['dueAt'] = dueAt
-  if (typeof result['dueDate'] === 'string' && result['dueDate']) {
-    result['dueDate'] = fromTickTickISO(result['dueDate'], task['timeZone'])
-  }
-  if (typeof result['startDate'] === 'string' && result['startDate']) {
-    result['startDate'] = fromTickTickISO(result['startDate'], task['timeZone'])
-  }
-  return result
-}
-
-// Normalize SDK response { data: T } where T is a task or project data with tasks array.
-function normalizeSdkResponse(sdkResult: Record<string, unknown>): Record<string, unknown> {
-  const data = sdkResult['data']
-  if (!data || typeof data !== 'object') return sdkResult
-  const d = data as Record<string, unknown>
-  if (Array.isArray(d['tasks'])) {
-    return {
-      ...sdkResult,
-      data: {
-        ...d,
-        tasks: d['tasks'].map((t) => normalizeTaskDates(t as Record<string, unknown>)),
-      },
-    }
-  }
-  if (typeof d['id'] === 'string') {
-    return { ...sdkResult, data: normalizeTaskDates(d) }
-  }
-  return sdkResult
-}
-
-// A failed upstream call answers with TickTick's status and body, never a 200: a caller that
-// completed a task optimistically has to learn that it did not happen. TickTick's 401 / 403 is
-// Argo's own key, not the caller's bearer, so it is a 502: the dashboard signs out on a 401.
-function upstreamError(status: number | undefined, body: string): Response {
-  const mapped = !status || status === 401 || status === 403 ? 502 : status
-  return new Response(body || 'TickTick request failed', { status: mapped })
-}
-
-type SdkResult = { data?: unknown; error?: unknown; response?: Response | undefined }
-
-function sdkFailure(result: unknown): Response | null {
-  const { response, error } = result as SdkResult
-  if (response?.ok) return null
-  const body = typeof error === 'string' ? error : JSON.stringify(error ?? null)
-  return upstreamError(response?.status, body)
-}
+import * as tickTickCases from '../app/ticktick.js'
+import type { TickTickFailure } from '../app/ticktick.js'
+import type { AppDeps } from '../ports/deps.js'
 
 const TaskSchema = z.object({
   id: z.string().optional(),
@@ -137,11 +41,14 @@ const UpstreamErrorSchema = z
     "TickTick refused the call: its own body. 502 is Argo's answer for TickTick's 401 / 403 or no status; any other TickTick status passes through unchanged.",
   )
 
-export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof ticktickOps } = {}) {
+/** TickTick's own status and text, as the write routes answer them. */
+const failureResponse = ({ status, body }: TickTickFailure) => new Response(body, { status })
+
+export function createTicktickRoutes({ ticktick }: Pick<AppDeps, 'ticktick'>) {
   return (
     new Elysia({ prefix: '/ticktick' })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .get('/projects', () => ops.getProjects() as any, {
+      .get('/projects', () => tickTickCases.listProjects(ticktick) as any, {
         response: z.object({ data: z.array(ProjectSchema) }),
         detail: {
           tags: ['Productivity'],
@@ -154,11 +61,8 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
       .get(
         '/projects/:projectId/data',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        async ({ params }) =>
-          normalizeSdkResponse(
-            (await ops.getProjectData(params.projectId)) as Record<string, unknown>,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          ) as any,
+        async ({ params }): Promise<any> =>
+          tickTickCases.getProjectData(ticktick, params.projectId),
         {
           params: z.object({ projectId: z.string() }),
           response: z.object({
@@ -183,8 +87,8 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
         '/tasks',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         async ({ body }): Promise<any> => {
-          const result = await ops.createTask(normalizeDueDate(body as Record<string, unknown>))
-          return sdkFailure(result) ?? normalizeSdkResponse(result as Record<string, unknown>)
+          const outcome = await tickTickCases.createTask(ticktick, body)
+          return outcome.ok ? outcome.value : failureResponse(outcome.failure)
         },
         {
           body: z
@@ -217,12 +121,8 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
         '/tasks/:taskId',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         async ({ params, body }): Promise<any> => {
-          const res = await ops.updateTask(
-            params.taskId,
-            normalizeDueDate(body as Record<string, unknown>),
-          )
-          if (!res.ok) return upstreamError(res.status, await res.text())
-          return normalizeTaskDates((await res.json()) as Record<string, unknown>)
+          const outcome = await tickTickCases.updateTask(ticktick, params.taskId, body)
+          return outcome.ok ? outcome.value : failureResponse(outcome.failure)
         },
         {
           params: z.object({ taskId: z.string() }),
@@ -250,8 +150,8 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
         '/projects/:projectId/tasks/:taskId/complete',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         async ({ params }): Promise<any> => {
-          const result = await ops.completeTask(params.projectId, params.taskId)
-          return sdkFailure(result) ?? { data: (result as SdkResult).data ?? {} }
+          const outcome = await tickTickCases.completeTask(ticktick, params)
+          return outcome.ok ? outcome.value : failureResponse(outcome.failure)
         },
         {
           params: z.object({ projectId: z.string(), taskId: z.string() }),
@@ -269,8 +169,8 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
         '/projects/:projectId/tasks/:taskId',
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         async ({ params }): Promise<any> => {
-          const result = await ops.deleteTask(params.projectId, params.taskId)
-          return sdkFailure(result) ?? { data: (result as SdkResult).data ?? {} }
+          const outcome = await tickTickCases.deleteTask(ticktick, params)
+          return outcome.ok ? outcome.value : failureResponse(outcome.failure)
         },
         {
           params: z.object({ projectId: z.string(), taskId: z.string() }),
@@ -286,5 +186,3 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
       )
   )
 }
-
-export const ticktickRoutes = createTicktickRoutes()

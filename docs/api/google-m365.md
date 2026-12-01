@@ -26,7 +26,7 @@ Under `bun dev`, `/calendar` answers 401 `reauth_required` and the dashboard sho
 
 ### Refresh behavior
 
-`clients/google.ts:getValidAccessToken()` auto-refreshes when the access token has less than 5 minutes of life left. Refresh tokens themselves do not normally expire — except in one case below.
+`clients/google.ts:createAccessTokenReader()` auto-refreshes when the access token has less than 5 minutes of life left. Refresh tokens themselves do not normally expire — except in one case below.
 
 ### When to re-auth
 

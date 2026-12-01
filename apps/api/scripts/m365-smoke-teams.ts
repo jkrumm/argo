@@ -7,13 +7,13 @@
  *     op run --account tkrumm --env-file=apps/api/.env.local.tpl -- \
  *     bun run --cwd apps/api scripts/m365-smoke-teams.ts
  */
-import {
-  listChannelMessages,
-  listChatMessages,
-  listChats,
-  listJoinedTeams,
-  listTeamChannels,
-} from '../src/clients/m365.js'
+import { createM365 } from '../src/clients/m365.js'
+import { createTokenStore } from '../src/clients/oauth-token-store.js'
+import { parseEnv } from '../src/env.js'
+
+const config = parseEnv(Bun.env)
+const { listChannelMessages, listChatMessages, listChats, listJoinedTeams, listTeamChannels } =
+  createM365({ config, tokenStore: createTokenStore(config.DATA_DIR) })
 
 async function section<T>(label: string, fn: () => Promise<T>): Promise<T | undefined> {
   console.log(`\n══ ${label}`)
