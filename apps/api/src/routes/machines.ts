@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { clickhouse, type ClickHouse } from '../clients/clickhouse.js'
-import { log } from '../telemetry.js'
+import { readOrNull } from '../lib/ch-read.js'
+import type { AppDeps } from '../ports/deps.js'
 import {
   MACHINE_RANGES,
   machineDetail,
@@ -91,19 +91,6 @@ const DetailSchema = z.object({
   ),
 })
 
-/** The read's result, or null (logged) when ClickHouse is unconfigured, unreachable or errored. */
-async function attempt<T>(name: string, read: () => Promise<T>): Promise<T | null> {
-  try {
-    return await read()
-  } catch (error) {
-    log.warn('machines: read failed', {
-      endpoint: name,
-      'error.message': error instanceof Error ? error.message : 'unknown',
-    })
-    return null
-  }
-}
-
 const detail = (summary: string, description: string) => ({
   tags: ['Machines'],
   summary,
@@ -111,12 +98,14 @@ const detail = (summary: string, description: string) => ({
   security: [{ BearerAuth: [] }],
 })
 
-export type MachinesRoutesConfig = { ch: ClickHouse; now?: () => number }
-
 export function createMachinesRoutes({
-  ch,
-  now = () => Math.floor(Date.now() / 1000),
-}: MachinesRoutesConfig) {
+  clickhouse: ch,
+  clock,
+  log,
+}: Pick<AppDeps, 'clickhouse' | 'clock' | 'log'>) {
+  const now = () => Math.floor(clock().getTime() / 1000)
+  const attempt = <T>(endpoint: string, read: () => Promise<T>) =>
+    readOrNull(log, 'machines', endpoint, read)
   return new Elysia({ prefix: '/machines' })
     .get(
       '/overview',
@@ -156,5 +145,3 @@ export function createMachinesRoutes({
       },
     )
 }
-
-export const machinesRoutes = createMachinesRoutes({ ch: clickhouse })

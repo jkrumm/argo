@@ -70,6 +70,10 @@ export function createGymRoutes({ db }: Pick<AppDeps, 'db'>) {
 
 Until a group has moved, its files still import `env`, `db`, `client` and `authGuard`: they read on first use, so the root builds with no variable set. The last group row deletes them, and `src/test/app.ts`.
 
+## Ops group (line, machines, Uptime Kuma)
+
+`opsRoutes(deps)` (`routes/ops.ts`) mounts `/uptime-kuma`, `/line` and `/machines`. Ports in `ports/ops.ts`: `ClickHouse` (one `query`; adapter `clients/clickhouse.ts`) and `UptimeSnapshot` (`getSnapshot()`; adapter `UptimeKumaClient`, which `compose.ts` starts in `jobs.start()` and stops in `jobs.stopUptimeKuma`). Fakes in `ports/fakes.ts`: `fakeClickHouse({ answer, fail, configured })` records its calls, `fakeUptimeSnapshot(snapshot)` fixes the body. The routes read the clock from `deps.clock`. The client takes its socket, clock and stale-check timer as an optional runtime (`clients/uptime-kuma.test.ts` advances them by hand). Tests: `routes/{line,machines,uptime-kuma}.test.ts` call `createApp(fakeDeps(…)).handle(…)`; the query modules keep their own tests in `lib/`.
+
 ## Test tiers
 
 - `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.

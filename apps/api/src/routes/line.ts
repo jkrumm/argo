@@ -1,7 +1,7 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { clickhouse, type ClickHouse } from '../clients/clickhouse.js'
-import { log } from '../telemetry.js'
+import { readOrNull } from '../lib/ch-read.js'
+import type { AppDeps } from '../ports/deps.js'
 import {
   LINE_WINDOWS,
   latencyByTarget,
@@ -123,19 +123,6 @@ const SpeedSchema = z.object({
   ),
 })
 
-/** The read's result, or null (logged) when ClickHouse is unconfigured, unreachable or errored. */
-async function attempt<T>(name: string, read: () => Promise<T>): Promise<T | null> {
-  try {
-    return await read()
-  } catch (error) {
-    log.warn('line: read failed', {
-      endpoint: name,
-      'error.message': error instanceof Error ? error.message : 'unknown',
-    })
-    return null
-  }
-}
-
 const detail = (summary: string, description: string) => ({
   tags: ['Line'],
   summary,
@@ -144,12 +131,14 @@ const detail = (summary: string, description: string) => ({
 })
 const responses = <S extends z.ZodType>(ok: S) => ({ 200: ok, 503: ErrorSchema })
 
-export type LineRoutesConfig = { ch: ClickHouse; now?: () => number }
-
 export function createLineRoutes({
-  ch,
-  now = () => Math.floor(Date.now() / 1000),
-}: LineRoutesConfig) {
+  clickhouse: ch,
+  clock,
+  log,
+}: Pick<AppDeps, 'clickhouse' | 'clock' | 'log'>) {
+  const now = () => Math.floor(clock().getTime() / 1000)
+  const attempt = <T>(endpoint: string, read: () => Promise<T>) =>
+    readOrNull(log, 'line', endpoint, read)
   return new Elysia({ prefix: '/line' })
     .get(
       '/now',
@@ -237,5 +226,3 @@ export function createLineRoutes({
       },
     )
 }
-
-export const lineRoutes = createLineRoutes({ ch: clickhouse })

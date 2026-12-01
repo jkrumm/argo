@@ -1,5 +1,5 @@
 import { tracedFetch } from '../lib/traced-fetch.js'
-import { env } from '../env.js'
+import type { ChParams, ClickHouse } from '../ports/ops.js'
 
 /**
  * The one door to ClickHouse: ClickStack's HTTP interface, read-only (`argo_ro`: SELECT on `default.*`,
@@ -16,8 +16,6 @@ import { env } from '../env.js'
 
 export type ClickHouseConfig = { url: string; user: string; password: string }
 
-export type ChParams = Record<string, string | number>
-
 /** Thrown for a non-2xx answer or a transport failure; the message never carries SQL or the credential. */
 export class ClickHouseError extends Error {
   override name = 'ClickHouseError'
@@ -27,13 +25,6 @@ export class ClickHouseError extends Error {
   ) {
     super(message)
   }
-}
-
-export type ClickHouse = {
-  /** Whether a URL and password are configured; false means every query throws without a request. */
-  readonly configured: boolean
-  /** Runs one named query; `name` becomes the span name. The SQL must end in `FORMAT JSON`. */
-  query<Row>(name: string, sql: string, params?: ChParams): Promise<Row[]>
 }
 
 const QUERY_TIMEOUT_MS = 20_000
@@ -87,9 +78,3 @@ export function createClickHouse(config: ClickHouseConfig): ClickHouse {
     },
   }
 }
-
-export const clickhouse = createClickHouse({
-  url: env.CLICKHOUSE_URL,
-  user: env.CLICKHOUSE_USER,
-  password: env.CLICKHOUSE_PASSWORD,
-})

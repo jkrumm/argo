@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { ChParams, ClickHouse } from '../clients/clickhouse.js'
+import type { ChParams, ClickHouse } from '../ports/ops.js'
 import {
   MACHINES_SQL,
   SILENT_AFTER_S,

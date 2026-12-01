@@ -1,33 +1,26 @@
-import { io, type Socket } from 'socket.io-client'
-import { env } from '../env.js'
+import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client'
+import type {
+  ClientStatus,
+  UptimeKumaSnapshot,
+  UptimeMonitor,
+  UptimeSnapshot,
+} from '../ports/ops.js'
 
-const UPTIME_KUMA_URL = env.UPTIME_KUMA_URL
-const UPTIME_KUMA_USERNAME = env.UPTIME_KUMA_USERNAME
-const UPTIME_KUMA_PASSWORD = env.UPTIME_KUMA_PASSWORD
+export type UptimeKumaConfig = { url: string; username: string; password: string }
 
-export interface UptimeMonitor {
-  id: string
-  name: string
-  type: string
-  url: string | null // null for docker, group, push monitors
-  active: boolean
-  status: number // 0=DOWN, 1=UP, 2=PENDING, 3=MAINTENANCE
-  ping: number | null // ms; null for docker and push monitors
-  uptime1d: number | null // ratio 0.0–1.0; null until first uptime event
-  uptime30d: number | null // ratio 0.0–1.0; null until first uptime event
-  parent: string | null // parent group monitor id; null for top-level monitors
-  msg: string | null // message of the newest heartbeat; null until a beat with a message lands
-  lastBeatAt: string | null // ISO time of the newest heartbeat; null until the first beat
+/** What a test replaces: the socket, the clock and the stale-check timer. */
+export type UptimeKumaRuntime = {
+  connect: (url: string, options: Partial<ManagerOptions & SocketOptions>) => Socket
+  now: () => number
+  setInterval: (fn: () => void, ms: number) => NodeJS.Timeout
+  clearInterval: (timer: NodeJS.Timeout) => void
 }
 
-export type ClientStatus = 'warming' | 'ready' | 'stale'
-
-export interface UptimeKumaSnapshot {
-  status: ClientStatus
-  lastUpdatedAt: string | null
-  staleSince: string | null
-  lastError: string | null
-  monitors: UptimeMonitor[]
+const realRuntime: UptimeKumaRuntime = {
+  connect: (url, options) => io(url, options),
+  now: () => Date.now(),
+  setInterval: (fn, ms) => setInterval(fn, ms),
+  clearInterval: (timer) => clearInterval(timer),
 }
 
 interface MonitorMeta {
@@ -112,7 +105,16 @@ function toRuntime(beat: RawHeartbeat): MonitorRuntime {
   }
 }
 
-export class UptimeKumaClient {
+export class UptimeKumaClient implements UptimeSnapshot {
+  private readonly runtime: UptimeKumaRuntime
+
+  constructor(
+    private readonly config: UptimeKumaConfig,
+    runtime: Partial<UptimeKumaRuntime> = {},
+  ) {
+    this.runtime = { ...realRuntime, ...runtime }
+  }
+
   private socket: Socket | null = null
   private monitorMeta = new Map<string, MonitorMeta>()
   private monitorRuntime = new Map<string, MonitorRuntime>()
@@ -136,14 +138,14 @@ export class UptimeKumaClient {
 
   start(): void {
     if (this.socket) return
-    if (!UPTIME_KUMA_URL) {
+    if (!this.config.url) {
       // eslint-disable-next-line no-console
       console.warn('[uptime-kuma] UPTIME_KUMA_URL not set — client disabled')
       return
     }
 
     this.connectionState = 'connecting'
-    this.socket = io(UPTIME_KUMA_URL, {
+    this.socket = this.runtime.connect(this.config.url, {
       transports: ['websocket'],
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -155,9 +157,9 @@ export class UptimeKumaClient {
 
     this.bindListeners(this.socket)
 
-    this.heartbeatTimer = setInterval(() => {
+    this.heartbeatTimer = this.runtime.setInterval(() => {
       if (this.connectionState === 'ready' && this.lastUpdatedAt !== null) {
-        if (Date.now() - this.lastUpdatedAt > STALE_AFTER_MS) {
+        if (this.runtime.now() - this.lastUpdatedAt > STALE_AFTER_MS) {
           this.connectionState = 'stale'
           this.staleSince = this.lastUpdatedAt
         }
@@ -167,7 +169,7 @@ export class UptimeKumaClient {
 
   async stop(): Promise<void> {
     if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer)
+      this.runtime.clearInterval(this.heartbeatTimer)
       this.heartbeatTimer = null
     }
     if (this.socket) {
@@ -213,7 +215,7 @@ export class UptimeKumaClient {
   // ── Internals ─────────────────────────────────────────────────────────────
 
   private touch(): void {
-    this.lastUpdatedAt = Date.now()
+    this.lastUpdatedAt = this.runtime.now()
     this.staleSince = null
     if (this.connectionState === 'stale') this.connectionState = 'ready'
   }
@@ -226,7 +228,7 @@ export class UptimeKumaClient {
 
     socket.on('disconnect', (reason: string) => {
       this.connectionState = 'stale'
-      this.staleSince = Date.now()
+      this.staleSince = this.runtime.now()
       this.lastError = `disconnected: ${reason}`
     })
 
@@ -322,13 +324,13 @@ export class UptimeKumaClient {
   }
 
   private loginByCredentials(socket: Socket): void {
-    if (!UPTIME_KUMA_PASSWORD) {
+    if (!this.config.password) {
       this.lastError = 'login: UPTIME_KUMA_PASSWORD not set'
       return
     }
     socket.emit(
       'login',
-      { username: UPTIME_KUMA_USERNAME, password: UPTIME_KUMA_PASSWORD, token: '' },
+      { username: this.config.username, password: this.config.password, token: '' },
       (res: LoginResponse) => {
         if (!res.ok) {
           this.lastError = `login failed: ${res.msg ?? 'unknown'}`
@@ -341,5 +343,3 @@ export class UptimeKumaClient {
     )
   }
 }
-
-export const uptimeKumaClient = new UptimeKumaClient()

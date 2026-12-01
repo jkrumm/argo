@@ -7,7 +7,7 @@ import { cors } from '@elysiajs/cors'
 import type { AppDeps } from './ports/deps.js'
 import { createHealthRoute } from './routes/health.js'
 import { ticktickRoutes } from './routes/ticktick.js'
-import { uptimeKumaRoutes } from './routes/uptime-kuma.js'
+import { opsRoutes } from './routes/ops.js'
 import { oauthRoutes } from './routes/oauth.js'
 import { calendarRoutes } from './routes/calendar.js'
 import { m365Routes } from './routes/m365.js'
@@ -30,8 +30,6 @@ import { gymRoutes } from './routes/gym.js'
 import { workoutDraftRoutes } from './routes/workout-draft.js'
 import { financeRoutes } from './routes/finance.js'
 import { modelsRoutes } from './routes/models.js'
-import { lineRoutes } from './routes/line.js'
-import { machinesRoutes } from './routes/machines.js'
 import { paperRoutes } from './routes/paper.js'
 import { mailRoutes } from './routes/mail.js'
 import { goneRoutes } from './routes/gone.js'
@@ -247,7 +245,7 @@ export function createApp(deps: AppDeps) {
       .use(createAuthGuard(deps.config.API_SECRET))
       .use(goneRoutes)
       .use(ticktickRoutes)
-      .use(uptimeKumaRoutes)
+      .use(opsRoutes(deps))
       .use(calendarRoutes)
       .use(m365Routes)
       .use(astroRoutes)
@@ -269,8 +267,6 @@ export function createApp(deps: AppDeps) {
       .use(readingRoutes)
       .use(financeRoutes)
       .use(modelsRoutes)
-      .use(lineRoutes)
-      .use(machinesRoutes)
       .use(paperRoutes)
       .use(mailRoutes)
   )

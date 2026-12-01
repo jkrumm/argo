@@ -1,4 +1,4 @@
-import type { ChParams, ClickHouse } from '../clients/clickhouse.js'
+import type { ChParams, ClickHouse } from '../ports/ops.js'
 
 /**
  * The Line page's read model: linewatch's history in ClickStack (service `linewatch-app`, metrics `line.*`,

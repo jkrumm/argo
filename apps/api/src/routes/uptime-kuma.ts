@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { uptimeKumaClient } from '../clients/uptime-kuma'
+import type { AppDeps } from '../ports/deps.js'
 
 const MonitorSchema = z.object({
   id: z.string().describe('UptimeKuma monitor ID'),
@@ -54,9 +54,8 @@ const SnapshotSchema = z.object({
   monitors: z.array(MonitorSchema),
 })
 
-export const uptimeKumaRoutes = new Elysia({ prefix: '/uptime-kuma' })
-
-  .get('/monitors', () => uptimeKumaClient.getSnapshot(), {
+export function createUptimeKumaRoutes({ uptime }: Pick<AppDeps, 'uptime'>) {
+  return new Elysia({ prefix: '/uptime-kuma' }).get('/monitors', () => uptime.getSnapshot(), {
     response: SnapshotSchema,
     detail: {
       tags: ['Infrastructure'],
@@ -67,3 +66,4 @@ export const uptimeKumaRoutes = new Elysia({ prefix: '/uptime-kuma' })
       security: [{ BearerAuth: [] }],
     },
   })
+}

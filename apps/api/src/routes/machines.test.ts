@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { Elysia } from 'elysia'
-import { createClickHouse, type ClickHouse } from '../clients/clickhouse.js'
-import { env } from '../env.js'
-import { authGuard } from '../lib/auth-guard.js'
-import { createMachinesRoutes } from './machines.js'
+import { createApp } from '../app.js'
+import { createClickHouse } from '../clients/clickhouse.js'
+import { FAKE_API_SECRET, fakeClickHouse, fakeDeps } from '../ports/fakes.js'
+import type { ClickHouse } from '../ports/ops.js'
 
-// DB-free: the routes read from a fake ClickHouse HTTP server on a loopback port (in `make check`).
+// DB-free: `createApp(fakeDeps)` with the real ClickHouse client against a fake HTTP server on a loopback port, then with the in-memory `fakeClickHouse` (in `make check`).
 
 const NOW = 1_794_986_800
 let bodies: string[] = []
@@ -44,10 +43,10 @@ beforeEach(() => {
 const chFor = (): ClickHouse =>
   createClickHouse({ url: `http://127.0.0.1:${fake.port}`, user: 'argo_ro', password: 'pw' })
 
-const appFor = (ch: ClickHouse = chFor()) =>
-  new Elysia().use(authGuard).use(createMachinesRoutes({ ch, now: () => NOW }))
+const appFor = (clickhouse: ClickHouse = chFor()) =>
+  createApp(fakeDeps({ clickhouse, clock: () => new Date(NOW * 1000) }))
 
-const bearer = { Authorization: `Bearer ${env.API_SECRET}` }
+const bearer = { Authorization: `Bearer ${FAKE_API_SECRET}` }
 
 const get = (path: string, headers: Record<string, string> = bearer, app = appFor()) =>
   app.handle(new Request(`http://localhost${path}`, { headers }))
@@ -125,4 +124,33 @@ describe('/machines/*', () => {
     const dead = createClickHouse({ url: 'http://127.0.0.1:1', user: 'u', password: 'p' })
     expect((await get('/machines/detail?host=vps', bearer, appFor(dead))).status).toBe(503)
   })
+})
+
+describe('/machines/* on the in-memory ClickHouse', () => {
+  it('serves the overview from recorded rows, on the deps clock', async () => {
+    const ch = fakeClickHouse({
+      answer: (name) =>
+        name === 'machines.last_seen' ? [{ host: 'vps', last_seen: NOW - 20 }] : [],
+    })
+    const res = await get('/machines/overview', bearer, appFor(ch))
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { to: number; machines: { host: string; state: string }[] }
+    expect(body.to).toBe(NOW)
+    expect(body.machines).toMatchObject([{ host: 'vps', state: 'reporting' }])
+  })
+
+  it.each(['/machines/overview', '/machines/detail?host=vps'])(
+    '503s %s with the same body when ClickHouse fails, and not-configured makes no query',
+    async (path) => {
+      const failing = fakeClickHouse({ fail: true })
+      const res = await get(path, bearer, appFor(failing))
+      expect(res.status).toBe(503)
+      expect(await res.json()).toEqual({ error: 'machine data unavailable' })
+      expect(failing.calls.length).toBeGreaterThan(0)
+
+      const off = fakeClickHouse({ configured: false })
+      expect((await get(path, bearer, appFor(off))).status).toBe(503)
+      expect(off.calls).toHaveLength(0)
+    },
+  )
 })

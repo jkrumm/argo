@@ -1,6 +1,7 @@
 import type { Db } from '../db/index.js'
 import type { Config } from '../env.js'
 import type { log, TelemetryConfig } from '../telemetry.js'
+import type { OpsPorts } from './ops.js'
 
 export type Clock = () => Date
 
@@ -17,4 +18,4 @@ export type CoreDeps = {
 }
 
 /** Everything `createApp` takes. A group adds its ports: `CoreDeps & StrengthPorts` (apps/api/AGENTS.md). */
-export type AppDeps = CoreDeps
+export type AppDeps = CoreDeps & OpsPorts

@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { Elysia } from 'elysia'
-import { createClickHouse, type ClickHouse } from '../clients/clickhouse.js'
-import { env } from '../env.js'
-import { authGuard } from '../lib/auth-guard.js'
-import { createLineRoutes } from './line.js'
+import { createApp } from '../app.js'
+import { createClickHouse } from '../clients/clickhouse.js'
+import { FAKE_API_SECRET, fakeClickHouse, fakeDeps } from '../ports/fakes.js'
+import type { ClickHouse } from '../ports/ops.js'
 
-// DB-free: the routes read from a fake ClickHouse HTTP server on a loopback port (in `make check`).
+// DB-free: `createApp(fakeDeps)` with the real ClickHouse client against a fake HTTP server on a loopback port, then with the in-memory `fakeClickHouse` (in `make check`).
 
 const NOW = 1_794_986_800
 let bodies: string[] = []
@@ -43,13 +42,13 @@ beforeEach(() => {
 const chFor = (): ClickHouse =>
   createClickHouse({ url: `http://127.0.0.1:${fake.port}`, user: 'argo_ro', password: 'pw' })
 
-const appFor = (ch: ClickHouse = chFor()) =>
-  new Elysia().use(authGuard).use(createLineRoutes({ ch, now: () => NOW }))
+const appFor = (clickhouse: ClickHouse = chFor()) =>
+  createApp(fakeDeps({ clickhouse, clock: () => new Date(NOW * 1000) }))
 
 const get = (path: string, headers: Record<string, string> = bearer, app = appFor()) =>
   app.handle(new Request(`http://localhost${path}`, { headers }))
 
-const bearer = { Authorization: `Bearer ${env.API_SECRET}` }
+const bearer = { Authorization: `Bearer ${FAKE_API_SECRET}` }
 
 describe('/line/*', () => {
   it.each(['now', 'uptime', 'latency', 'router', 'speedtests'])(
@@ -104,4 +103,40 @@ describe('/line/*', () => {
     const res = await get('/line/speedtests?window=30d', bearer, appFor(dead))
     expect(res.status).toBe(503)
   })
+})
+
+describe('/line/* on the in-memory ClickHouse', () => {
+  const appWith = (ch: ReturnType<typeof fakeClickHouse>) => appFor(ch)
+
+  it('serves latency from recorded rows and asks for the window from the deps clock', async () => {
+    const ch = fakeClickHouse({
+      answer: (name) =>
+        name === 'line.latency'
+          ? [{ t: 1, target: 'gateway', sent: 10, received: 9, rtt_median: 1.5 }]
+          : name === 'line.latency.totals'
+            ? [{ target: 'gateway', sent: 10, received: 9, rtt_median: 1.5 }]
+            : [],
+    })
+    const res = await get('/line/latency?window=24h', bearer, appWith(ch))
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { to: number; targets: unknown[] }
+    expect(body.to).toBe(NOW)
+    expect(body.targets[0]).toMatchObject({ target: 'gateway', lossPct: 10, rttMs: 1.5 })
+    expect(ch.calls.map((c) => c.name)).toEqual(['line.latency', 'line.latency.totals'])
+  })
+
+  it.each(['now', 'uptime', 'latency', 'router', 'speedtests'])(
+    '503s /line/%s with the same body when ClickHouse fails, and not-configured makes no query',
+    async (path) => {
+      const failing = fakeClickHouse({ fail: true })
+      const res = await get(`/line/${path}`, bearer, appWith(failing))
+      expect(res.status).toBe(503)
+      expect(await res.json()).toEqual({ error: 'line data unavailable' })
+      expect(failing.calls.length).toBeGreaterThan(0)
+
+      const off = fakeClickHouse({ configured: false })
+      expect((await get(`/line/${path}`, bearer, appWith(off))).status).toBe(503)
+      expect(off.calls).toHaveLength(0)
+    },
+  )
 })

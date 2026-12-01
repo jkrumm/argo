@@ -1,4 +1,4 @@
-import type { ChParams, ClickHouse } from '../clients/clickhouse.js'
+import type { ChParams, ClickHouse } from '../ports/ops.js'
 
 /**
  * The Machines page's read model: host and container metrics of every machine in ClickStack (service
