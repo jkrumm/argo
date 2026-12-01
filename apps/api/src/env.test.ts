@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { Env } from './env.js'
+import { Env, parseEnv } from './env.js'
 
 describe('Env', () => {
   it('parses valid required fields with correct defaults', () => {
@@ -12,6 +12,13 @@ describe('Env', () => {
     expect(parsed.NODE_ENV).toBe('development')
     expect(parsed.OTEL_SERVICE_NAME).toBe('argo-api')
     expect(parsed.GARMIN_BACKFILL_DAYS).toBe(7)
+  })
+
+  it('parseEnv reads the environment it is given, not the process one', () => {
+    const parsed = parseEnv({ DATABASE_URL: 'postgres://x@localhost/x', API_SECRET: 'given' })
+    expect(parsed.API_SECRET).toBe('given')
+    expect(parsed.GIT_SHA).toBe('unknown')
+    expect(parseEnv({ DATABASE_URL: 'x', API_SECRET: 'x', GIT_SHA: 'abc' }).GIT_SHA).toBe('abc')
   })
 
   it('throws when required fields are missing', () => {

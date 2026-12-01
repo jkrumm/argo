@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Elysia } from 'elysia'
-import { app } from '../app.js'
+import { app } from '../test/app.js'
 import { env } from '../env.js'
 import { authGuard } from '../lib/auth-guard.js'
 import { createPaper } from '../lib/paper.js'

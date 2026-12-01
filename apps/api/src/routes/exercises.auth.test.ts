@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'bun:test'
-import { app } from '../app.js'
+import { app } from '../test/app.js'
 import { runMigrations } from '../db/index.js'
 import { env } from '../env.js'
 

@@ -11,10 +11,8 @@ import {
 } from '@opentelemetry/sdk-trace-base'
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs'
 import pkg from '../package.json' with { type: 'json' }
-import { env } from './env.js'
+import { env, type Config } from './env.js'
 import { applyResponseStatus } from './lib/server-span-status.js'
-
-const base = env.OTEL_EXPORTER_OTLP_ENDPOINT
 
 // Resource attributes per the ClickStack telemetry contract (vps docs/observability.md §Telemetry contract).
 // The release passes the full SHA in OTEL_SERVICE_VERSION; the contract wants the short one.
@@ -32,15 +30,6 @@ export function resourceAttributes(input: {
     ...(input.hostName ? { 'host.name': input.hostName } : {}),
   }
 }
-
-const resource = resourceFromAttributes(
-  resourceAttributes({
-    serviceName: env.OTEL_SERVICE_NAME,
-    serviceVersion: env.OTEL_SERVICE_VERSION || pkg.version,
-    nodeEnv: env.NODE_ENV,
-    hostName: env.OTEL_HOST_NAME,
-  }),
-)
 
 // D21 — credential-bearing headers must never reach the exporter. Header
 // span attributes (`http.request.header.*` / `http.response.header.*`) are
@@ -164,41 +153,63 @@ export class ScrubbingSpanProcessor implements SpanProcessor {
   }
 }
 
-const spanProcessor = new ScrubbingSpanProcessor(
-  new BatchSpanProcessor(new OTLPTraceExporter({ url: `${base}/v1/traces` })),
-)
+/**
+ * Builds the trace and log pipelines and registers the log provider; call once, before anything logs or
+ * composes. `traces` goes to the Elysia OpenTelemetry plugin through `deps.telemetry`.
+ */
+export function startTelemetry(config: Config) {
+  const base = config.OTEL_EXPORTER_OTLP_ENDPOINT
+  const resource = resourceFromAttributes(
+    resourceAttributes({
+      serviceName: config.OTEL_SERVICE_NAME,
+      serviceVersion: config.OTEL_SERVICE_VERSION || pkg.version,
+      nodeEnv: config.NODE_ENV,
+      hostName: config.OTEL_HOST_NAME,
+    }),
+  )
+  const spanProcessor = new ScrubbingSpanProcessor(
+    new BatchSpanProcessor(new OTLPTraceExporter({ url: `${base}/v1/traces` })),
+  )
+  // Logs — separate LoggerProvider registered globally so `logs.getLogger()` works.
+  // Not piped through the elysia plugin's NodeSDK because the sdk-logs version
+  // shipped transitively by NodeSDK drifts from ours and TS rejects the union.
+  const loggerProvider = new LoggerProvider({
+    resource,
+    processors: [
+      new BatchLogRecordProcessor({ exporter: new OTLPLogExporter({ url: `${base}/v1/logs` }) }),
+    ],
+  })
+  logs.setGlobalLoggerProvider(loggerProvider)
 
-// Traces — passed to the @elysiajs/opentelemetry plugin (NodeSDK under the hood).
-export const telemetryConfig = {
-  serviceName: env.OTEL_SERVICE_NAME,
-  resource,
-  spanProcessors: [spanProcessor],
-}
-
-// Logs — separate LoggerProvider registered globally so `logs.getLogger()` works.
-// Not piped through the elysia plugin's NodeSDK because the sdk-logs version
-// shipped transitively by NodeSDK drifts from ours and TS rejects the union.
-const loggerProvider = new LoggerProvider({
-  resource,
-  processors: [
-    new BatchLogRecordProcessor({ exporter: new OTLPLogExporter({ url: `${base}/v1/logs` }) }),
-  ],
-})
-logs.setGlobalLoggerProvider(loggerProvider)
-
-/** Sends the open span and log batches and ends both pipelines; for the way out of the process only. */
-export async function flushTelemetry(): Promise<void> {
-  const results = await Promise.allSettled([spanProcessor.shutdown(), loggerProvider.shutdown()])
-  for (const result of results) {
-    // Console only: the log pipeline is what is closing.
-    // eslint-disable-next-line no-console
-    if (result.status === 'rejected') console.warn('telemetry flush failed', String(result.reason))
+  return {
+    // Traces — passed to the @elysiajs/opentelemetry plugin (NodeSDK under the hood).
+    traces: {
+      serviceName: config.OTEL_SERVICE_NAME,
+      resource,
+      spanProcessors: [spanProcessor],
+    },
+    /** Sends the open span and log batches and ends both pipelines; for the way out of the process only. */
+    async flush(): Promise<void> {
+      const results = await Promise.allSettled([
+        spanProcessor.shutdown(),
+        loggerProvider.shutdown(),
+      ])
+      for (const result of results) {
+        // Console only: the log pipeline is what is closing.
+        // eslint-disable-next-line no-console
+        if (result.status === 'rejected')
+          console.warn('telemetry flush failed', String(result.reason))
+      }
+    },
   }
 }
 
+export type TelemetryConfig = ReturnType<typeof startTelemetry>['traces']
+
 export const tracer = trace.getTracer(env.OTEL_SERVICE_NAME, pkg.version)
 
-const logger = logs.getLogger(env.OTEL_SERVICE_NAME, pkg.version)
+// Looked up per record: the provider is registered by startTelemetry, after this module loads.
+const logger = () => logs.getLogger(env.OTEL_SERVICE_NAME, pkg.version)
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 
@@ -211,7 +222,7 @@ const severityMap: Record<LogLevel, { number: SeverityNumber; text: string }> = 
 
 function emit(level: LogLevel, body: string, attributes?: Attributes): void {
   const { number, text } = severityMap[level]
-  logger.emit(
+  logger().emit(
     attributes
       ? { severityNumber: number, severityText: text, body, attributes }
       : { severityNumber: number, severityText: text, body },

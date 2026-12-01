@@ -8,6 +8,8 @@
  *   bun run scripts/spec.ts --print    write the spec to stdout
  */
 import { join } from 'node:path'
+import { createApp } from '../src/app.js'
+import { fakeDeps } from '../src/ports/fakes.js'
 import { GONE_ROUTES } from '../src/routes/gone.js'
 
 export const SPEC_PATH = join(import.meta.dir, '..', 'openapi.json')
@@ -99,17 +101,9 @@ function sortKeys(value: unknown): unknown {
   )
 }
 
-/** The app module, imported with placeholders for the two variables its env schema requires. */
-export async function loadApp() {
-  process.env['DATABASE_URL'] ||= 'postgres://localhost:5432/placeholder'
-  process.env['API_SECRET'] ||= 'ci-placeholder'
-  return import('../src/app.js')
-}
-
 /** The bytes openapi.json holds: a fresh app's `/openapi/json`, stable key order, trailing newline. */
 export async function buildSpec(): Promise<string> {
-  const { buildApp } = await loadApp()
-  const response = await buildApp().handle(new Request('http://localhost/openapi/json'))
+  const response = await createApp(fakeDeps()).handle(new Request('http://localhost/openapi/json'))
   if (!response.ok) throw new Error(`GET /openapi/json answered ${response.status}`)
   return `${JSON.stringify(sortKeys(await response.json()), null, 2)}\n`
 }

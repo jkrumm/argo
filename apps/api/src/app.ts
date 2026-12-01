@@ -4,8 +4,8 @@ import { z } from 'zod'
 import { opentelemetry } from '@elysiajs/opentelemetry'
 import { openapi } from '@elysiajs/openapi'
 import { cors } from '@elysiajs/cors'
-import { telemetryConfig } from './telemetry.js'
-import { healthRoute } from './routes/health.js'
+import type { AppDeps } from './ports/deps.js'
+import { createHealthRoute } from './routes/health.js'
 import { ticktickRoutes } from './routes/ticktick.js'
 import { uptimeKumaRoutes } from './routes/uptime-kuma.js'
 import { oauthRoutes } from './routes/oauth.js'
@@ -35,30 +35,27 @@ import { machinesRoutes } from './routes/machines.js'
 import { paperRoutes } from './routes/paper.js'
 import { mailRoutes } from './routes/mail.js'
 import { goneRoutes } from './routes/gone.js'
-import { authGuard } from './lib/auth-guard.js'
+import { createAuthGuard } from './lib/auth-guard.js'
 import { shouldTraceRequest } from './lib/trace-filter.js'
 import { captureResponseStatus, noteErrorStatus } from './lib/server-span-status.js'
 
 /**
- * Builds the fully composed Elysia app — every plugin, the discovery route,
- * and all 34 domain routes, in the exact order production runs them. Does
- * NOT listen and has no other side effects, so it's safe to import and call
- * `.handle()` against in a test without migrating a database or opening a
- * port. `index.ts` is the entrypoint: it builds once (`export const app`
- * below), then runs migrations, listens, and wires cron/uptime/signal
- * handling around it.
+ * The composition of the Elysia app: plugins, the discovery root and every route, in the order production
+ * runs them. Everything it needs arrives in `deps` (index.ts builds them through compose.ts, a test through
+ * ports/fakes.ts); it reads no environment variable, listens on nothing and starts nothing.
  */
-export function buildApp() {
+export function createApp(deps: AppDeps) {
+  // The plugin adds no route types, so both branches are a plain Elysia: a union here would multiply
+  // through every `.use()` below.
+  const tracing: Elysia = deps.telemetry
+    ? opentelemetry({ ...deps.telemetry, checkIfShouldTrace: shouldTraceRequest })
+    : new Elysia()
+
   return (
     new Elysia()
       // Before the opentelemetry plugin, so it runs inside it (see captureResponseStatus).
       .wrap(captureResponseStatus)
-      .use(
-        opentelemetry({
-          ...telemetryConfig,
-          checkIfShouldTrace: shouldTraceRequest,
-        }),
-      )
+      .use(tracing)
       .onError(({ error, request, set }) => {
         noteErrorStatus(request, error, set.status)
         const span = trace.getActiveSpan()
@@ -242,14 +239,12 @@ export function buildApp() {
           },
         },
       )
-      .use(healthRoute)
+      .use(createHealthRoute(deps.config.GIT_SHA))
       .use(oauthRoutes)
-      // Everything below this line is auth-gated by authGuard. This ordering
-      // is load-bearing — moving a route above this .use() would expose it
-      // without Bearer auth — and is asserted by a test that imports
-      // buildApp() and checks a domain route 401s without a token. Do not
-      // reorder casually.
-      .use(authGuard)
+      // Everything below this line is auth-gated. This ordering is load-bearing — a route
+      // mounted above this .use() is public — and app.test.ts and routes/openapi-auth.test.ts
+      // assert that a domain route answers 401 without a token. Do not reorder.
+      .use(createAuthGuard(deps.config.API_SECRET))
       .use(goneRoutes)
       .use(ticktickRoutes)
       .use(uptimeKumaRoutes)
@@ -280,7 +275,3 @@ export function buildApp() {
       .use(mailRoutes)
   )
 }
-
-export const app = buildApp()
-
-export type App = typeof app

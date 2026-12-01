@@ -1,25 +1,21 @@
 import type { Cron } from 'croner'
-import { env } from '../env.js'
-import { log } from '../telemetry.js'
+import type { AppDeps } from '../ports/deps.js'
 import { registerGarminSyncCron } from './garmin-sync.js'
 import { registerHardcoverSyncCron } from './hardcover-sync.js'
 import { registerHardcoverReconcileCron } from './hardcover-reconcile.js'
 
-const jobs: Cron[] = []
-
-export function registerCronJobs() {
-  if (!env.CRONS_ENABLED) {
+/** Schedules the jobs and returns their stop: no tick starts after it; one already running is not waited for. */
+export function startCronJobs({ config, log }: Pick<AppDeps, 'config' | 'log'>): () => void {
+  if (!config.CRONS_ENABLED) {
     log.info('crons disabled (CRONS_ENABLED=false)')
-    return
+    return () => {}
   }
-  jobs.push(
+  const jobs: Cron[] = [
     ...registerGarminSyncCron(),
     ...registerHardcoverSyncCron(),
     ...registerHardcoverReconcileCron(),
-  )
-}
-
-/** No tick starts after this; one already running is not waited for. */
-export function stopCronJobs() {
-  for (const job of jobs.splice(0)) job.stop()
+  ]
+  return () => {
+    for (const job of jobs.splice(0)) job.stop()
+  }
 }

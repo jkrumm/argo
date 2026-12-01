@@ -14,6 +14,8 @@ const EnvShape = z.object({
   // Empty (the default) = API only, routes at the root.
   DASHBOARD_DIR: z.string().default(''),
   // 'true' / 'false' only: z.coerce.boolean() would turn 'false' into true.
+  // The commit the release was built from (the LaunchAgent plist sets it); `GET /health` answers it.
+  GIT_SHA: z.string().default('unknown'),
   CRONS_ENABLED: z
     .enum(['true', 'false'])
     .default('true')
@@ -128,4 +130,28 @@ export const Env = EnvShape.transform((parsed) => ({
   HOST: parsed.HOST?.trim() || (parsed.DASHBOARD_DIR ? '127.0.0.1' : '0.0.0.0'),
 }))
 
-export const env = Env.parse(process.env)
+export type Config = z.output<typeof Env>
+
+/** The configuration from an environment; the process's own is parsed once, in index.ts. */
+export function parseEnv(source: Record<string, string | undefined>): Config {
+  return Env.parse(source)
+}
+
+// Compatibility, deleted by the last group row: modules that have not moved to `deps.config` still read
+// `env.<KEY>`. A key is read on first use, from the environment as it was at import, so importing the root
+// needs no variable. With an incomplete environment each key is parsed on its own.
+const snapshot = { ...Bun.env }
+let full: Config | undefined
+
+function readKey(key: keyof Config): unknown {
+  full ??= Env.safeParse(snapshot).data
+  if (full) return full[key]
+  return EnvShape.shape[key as keyof typeof EnvShape.shape].parse(snapshot[key])
+}
+
+export const env: Config = new Proxy({} as Config, {
+  get(read, key) {
+    if (!(key in read)) Reflect.set(read, key, readKey(key as keyof Config))
+    return Reflect.get(read, key)
+  },
+})

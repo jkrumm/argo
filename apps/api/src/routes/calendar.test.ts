@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { app } from '../app.js'
+import { app } from '../test/app.js'
 import { GoogleReauthRequired, refreshAccessToken } from '../clients/google.js'
 import type { tracedFetch } from '../lib/traced-fetch.js'
 import { createCalendarRoutes } from './calendar.js'

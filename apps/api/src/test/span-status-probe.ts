@@ -4,7 +4,10 @@
 import { SpanKind } from '@opentelemetry/api'
 import type { ReadableSpan, SpanProcessor } from '@opentelemetry/sdk-trace-base'
 import { status } from 'elysia'
-import { telemetryConfig } from '../telemetry.js'
+import { createApp } from '../app.js'
+import { parseEnv } from '../env.js'
+import { fakeDeps } from '../ports/fakes.js'
+import { startTelemetry } from '../telemetry.js'
 
 const ended: { name: string; code: number; status: unknown }[] = []
 // What the exporter would get: read at onEnd, after the scrubbing processor in front of it.
@@ -21,8 +24,10 @@ const recorder: SpanProcessor = {
   forceFlush: async () => {},
   shutdown: async () => {},
 }
-telemetryConfig.spanProcessors.push(recorder as never)
-const { app } = await import('../app.js')
+const config = parseEnv(Bun.env)
+const telemetry = startTelemetry(config)
+telemetry.traces.spanProcessors.push(recorder as never)
+const app = createApp(fakeDeps({ config, telemetry: telemetry.traces }))
 
 app
   .get('/probe/ok', () => 'ok')
@@ -62,7 +67,7 @@ for (const path of paths) {
   const before = ended.length
   const res = await app.handle(
     new Request(`http://localhost/probe/${path}`, {
-      headers: { Authorization: `Bearer ${process.env['API_SECRET']}` },
+      headers: { Authorization: `Bearer ${config.API_SECRET}` },
     }),
   )
   await Bun.sleep(50)

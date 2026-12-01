@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
-import {
-  buildSpec,
-  loadApp,
-  schemaGaps,
-  SPEC_PATH,
-  specDifference,
-  type Spec,
-} from '../scripts/spec.js'
+import { buildSpec, schemaGaps, SPEC_PATH, specDifference, type Spec } from '../scripts/spec.js'
+import { createApp } from './app.js'
+import { fakeDeps } from './ports/fakes.js'
 
 const committed = () => Bun.file(SPEC_PATH).text()
 
@@ -39,7 +34,7 @@ describe('committed openapi.json', () => {
 
 describe('response schemas', () => {
   it('covers every JSON route for every status the spec lists', async () => {
-    const { app } = await loadApp()
+    const app = createApp(fakeDeps())
     const spec = JSON.parse(await buildSpec()) as Spec
     expect(schemaGaps(app.routes, spec)).toEqual([])
   })

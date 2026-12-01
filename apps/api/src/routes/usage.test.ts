@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { app } from '../app.js'
+import { app } from '../test/app.js'
 import { env } from '../env.js'
 
 // Auth must run BEFORE schema validation so an unauthenticated request with

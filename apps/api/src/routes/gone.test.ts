@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'bun:test'
-import { app } from '../app.js'
-import { env } from '../env.js'
+import { createApp } from '../app.js'
+import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
 
 // Hardcoded on purpose, not read from gone.ts: dropping an entry from the table must fail here.
 const GONE = [
@@ -93,7 +93,8 @@ const split = (entry: string) => {
 }
 const sample = (path: string) => path.replace(/:\w+/g, 'sample')
 const specKey = (path: string) => path.replace(/:(\w+)/g, '{$1}')
-const bearer = { Authorization: `Bearer ${env.API_SECRET}` }
+const bearer = { Authorization: `Bearer ${FAKE_API_SECRET}` }
+const app = createApp(fakeDeps())
 
 type Spec = { paths: Record<string, Record<string, unknown>> }
 let spec: Spec

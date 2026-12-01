@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'bun:test'
-import { app } from '../app.js'
+import { createApp } from '../app.js'
+import { fakeDeps } from '../ports/fakes.js'
+
+const app = createApp(fakeDeps())
 
 // Public set, mirrored from `auth.public` on GET / (oauth routes are matched by prefix).
 const PUBLIC = new Set(['/', '/health'])
