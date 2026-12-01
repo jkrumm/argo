@@ -1,6 +1,6 @@
 # Paper (`/paper/*`)
 
-Read before changing `apps/api/src/routes/paper.ts`, `lib/paper.ts` or `lib/paper-schemas.ts`.
+Read before changing `apps/api/src/routes/paper.ts`, `lib/paper.ts`, `lib/paper-schemas.ts` or `ports/relays.ts` (the `PaperCli` port).
 
 `/paper/*` is the `paper` CLI (repo `~/SourceRoot/paper`, `paper schema` lists every verb and field) as an API: scanning, the scan inbox, the document index and printing. Argo keeps no copy of the index and has no table: `paper docs list` is the source. A missing verb or field is a signal to the paper repo, not a workaround here. The gate is Argo's own bearer (`authGuard`); there is no vault unlock, the notes and originals are not the encrypted vault.
 
@@ -10,7 +10,7 @@ Every verb runs as `hc exec --json --timeout N -- ~/.local/bin/paper …`, `scan
 
 - `PAPER_BIN` and `HC_BIN` (env, default `~/.local/bin/paper` and `~/.local/bin/hc`, absolute because a launchd process has a minimal PATH) let tests point at fakes.
 - **Core guard.** Any `hc` call starts a core when none answers, and a core born from Argo would be a stray (dotfiles `scripts/lib/core-up.sh`). So a bare connect to the default core socket must answer before `hc` is spawned; otherwise the call is `unavailable` (503) and nothing is spawned.
-- **Result kinds** (`PaperResult` in `lib/paper.ts`): `ok`; `refused` (exit 1 or 2 with `ok:false`) → 409, 404 on id and name lookups; `timeout` → 504; `unparseable` (not JSON, or it does not fit the zod shape) → 502; `failed` (another exit code, output cut at the cap) → 502; `unavailable` → 503. `GET /paper/doctor` and `GET /paper/scan/check` answer a refusal as 200 data: the failing rows and "no document in the feeder" are the answer.
+- **Result kinds** (`PaperResult` in `ports/relays.ts`): `ok`; `refused` (exit 1 or 2 with `ok:false`) → 409, 404 on id and name lookups; `timeout` → 504; `unparseable` (not JSON, or it does not fit the zod shape) → 502; `failed` (another exit code, output cut at the cap) → 502; `unavailable` → 503. `GET /paper/doctor` and `GET /paper/scan/check` answer a refusal as 200 data: the failing rows and "no document in the feeder" are the answer.
 - A CLI field that is not in `lib/paper-schemas.ts` is dropped; one it stops sending fails the parse. Update the schema when `paper schema` changes.
 
 ## Files
