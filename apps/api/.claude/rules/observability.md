@@ -16,13 +16,13 @@ Local dev mirrors prod: both use ClickStack's unauthed `:4319` receiver (added v
 
 ## Files
 
-| File                      | Role                                                                                                     |
-| ------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `src/telemetry.ts`        | Exports `telemetryConfig` (resource + processors), `tracer`, and `log` helper. **The OTel entry point.** |
-| `src/lib/traced-fetch.ts` | Drop-in `fetch` replacement that emits a CLIENT span + injects W3C `traceparent`.                        |
-| `src/db/index.ts`         | Drizzle client wrapped with `instrumentDrizzleClient` (`@kubiks/otel-drizzle`) → CLIENT spans per query. |
-| `src/cron/*.ts`           | Cron ticks wrapped in `tracedTick()` (`context.with(ROOT_CONTEXT, …)`) so each tick is a fresh trace.    |
-| `src/index.ts`            | Mounts `opentelemetry(...)` plugin first, then `cors(...)` with traceparent allowed, then routes.        |
+| File                      | Role                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/telemetry.ts`        | `startTelemetry(config)` (resource + processors, called once from `index.ts`), `tracer`, and `log` helper. **The OTel entry point.** |
+| `src/lib/traced-fetch.ts` | Drop-in `fetch` replacement that emits a CLIENT span + injects W3C `traceparent`.                                                    |
+| `src/db/index.ts`         | Drizzle client wrapped with `instrumentDrizzleClient` (`@kubiks/otel-drizzle`) → CLIENT spans per query.                             |
+| `src/cron/*.ts`           | Cron ticks wrapped in `tracedTick()` (`context.with(ROOT_CONTEXT, …)`) so each tick is a fresh trace.                                |
+| `src/app.ts`              | `createApp(deps)` mounts `opentelemetry(...)` first (from `deps.telemetry`), then `cors(...)` with traceparent allowed, then routes. |
 
 ## Env vars
 
@@ -39,10 +39,11 @@ The bundled `:4317` (gRPC) and `:4318` (HTTP) receivers still enforce `bearertok
 ## Plugin order in `src/app.ts`
 
 ```ts
-export const app = new Elysia()
+export function createApp(deps: AppDeps) {
+  return new Elysia()
   .wrap(captureResponseStatus) // before the plugin, so it runs inside it
   .use(opentelemetry({
-    ...telemetryConfig,
+    ...deps.telemetry,
     checkIfShouldTrace: (req) => {
       const u = new URL(req.url)
       return u.pathname !== '/'

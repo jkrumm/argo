@@ -50,11 +50,11 @@ The fast tier (every `*.test.ts` that is not `*.server.test.ts`: `src/lib`, `src
 
 ## A new route test
 
-`src/routes/my-resource.test.ts` — seed fixtures in `beforeEach`/`afterEach`, hit real Postgres:
+A route whose group has moved takes its ports from `deps`: `createApp(fakeDeps({ …fakes }))` in a `<name>.test.ts` (no database). A route that still reads the `db` singleton is a `<name>.server.test.ts` on the real Postgres of the server tier, and builds the app through `src/test/app.ts`. `src/routes/my-resource.server.test.ts` — seed fixtures in `beforeEach`/`afterEach`:
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
-import { app } from '../app.js'
+import { app } from '../test/app.js'
 import { db } from '../db/index.js'
 import { myTable } from '../db/schema.js'
 
@@ -69,7 +69,7 @@ describe('GET /my-resource', () => {
   it('returns paginated results', async () => {
     const res = await app.handle(
       new Request('http://localhost/my-resource?page=1&limit=10', {
-        headers: { Authorization: `Bearer ${process.env['API_SECRET']}` },
+        headers: { Authorization: `Bearer ${process.env['API_SECRET'] ?? ''}` },
       }),
     )
     const body = await res.json()

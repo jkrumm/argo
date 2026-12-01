@@ -11,7 +11,7 @@ import {
 } from '@opentelemetry/sdk-trace-base'
 import { BatchLogRecordProcessor, LoggerProvider } from '@opentelemetry/sdk-logs'
 import pkg from '../package.json' with { type: 'json' }
-import { env, type Config } from './env.js'
+import type { Config } from './env.js'
 import { applyResponseStatus } from './lib/server-span-status.js'
 
 // Resource attributes per the ClickStack telemetry contract (vps docs/observability.md §Telemetry contract).
@@ -206,10 +206,13 @@ export function startTelemetry(config: Config) {
 
 export type TelemetryConfig = ReturnType<typeof startTelemetry>['traces']
 
-export const tracer = trace.getTracer(env.OTEL_SERVICE_NAME, pkg.version)
+// The instrumentation scope, not the service: `service.name` is the resource's, from `config.OTEL_SERVICE_NAME`.
+const SCOPE = 'argo-api'
+
+export const tracer = trace.getTracer(SCOPE, pkg.version)
 
 // Looked up per record: the provider is registered by startTelemetry, after this module loads.
-const logger = () => logs.getLogger(env.OTEL_SERVICE_NAME, pkg.version)
+const logger = () => logs.getLogger(SCOPE, pkg.version)
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 

@@ -1,7 +1,7 @@
 # Deploy verification
 
 `GET /health` returns `{status, commit}`; behind the dashboard origin it is also `GET /api/health`. `commit` is the
-`GIT_SHA` of the build, read once at module load in `apps/api/src/routes/health.ts`. A deploy is confirmed once that
+`GIT_SHA` of the build, parsed once from the environment in `apps/api/src/index.ts` and handed to `createHealthRoute`. A deploy is confirmed once that
 value equals `git rev-parse origin/master`. Argo deploys one way, natively on the Mac mini:
 
 - `make deploy` renders `GIT_SHA=<sha>` into the LaunchAgent plist and waits until
