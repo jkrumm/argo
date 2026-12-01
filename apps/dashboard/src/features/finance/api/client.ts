@@ -30,7 +30,7 @@ function buildUrl(path: string, params: Params): string {
 
 const lockedListeners = new Set<() => void>()
 
-/** Called with every 423 a data call sees (the vault locked itself); the layout drops to the unlock screen. */
+/** Called with every 423 a data call sees (the vault locked itself); the pages switch to their locked view. */
 export function onVaultLocked(listener: () => void): () => void {
   lockedListeners.add(listener)
   return () => lockedListeners.delete(listener)

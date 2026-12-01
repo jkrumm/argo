@@ -16,7 +16,7 @@ const LOCKED_NOW: LockedStatus = { locked: true, unlock_blocked_until: null }
 
 /**
  * Everything the lock decides, in one place: decrypted rows leave the cache the moment the vault
- * locks, and the status flips to locked so the layout shows the unlock screen.
+ * locks, and the status flips to locked so every page switches to its locked view.
  */
 function useDropToLocked(): () => void {
   const queryClient = useQueryClient()
@@ -28,7 +28,7 @@ function useDropToLocked(): () => void {
 
 /**
  * The layout's one polling observer of the vault status (30 s, 5 s while a sync runs), plus the two
- * reactions to what it sees: a 423 from any data call drops to the unlock screen, and a sync that
+ * reactions to what it sees: a 423 from any data call flips the pages to their locked view, and a sync that
  * finishes (the status stops syncing, or `last_sync.finished_at` moves) invalidates the data.
  */
 export function useVaultStatus() {

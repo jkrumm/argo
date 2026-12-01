@@ -180,7 +180,7 @@ export function DepotPage() {
   const allOrders = useAllOpenOrders(tracking && view !== 'board' && !locked, chartQuotes.every)
   const tradeRead = tracking ? allTrades : trades
   const trackedTrades = (allTrades.data ?? []).filter((t) => trackedIsins.includes(t.isin))
-  // A locked vault answers the orders with 423: no data, so no line and no error on the chart.
+  // Locked, the orders are not asked for: no data, so no line and no error on the chart.
   const trackedOrders = (allOrders.data ?? []).filter((o) => trackedIsins.includes(o.isin))
   const trackerBars = useDailyBars(
     charting ? trackers.map((t) => ({ isin: t.isin, interval: '1d' })) : [],
@@ -368,6 +368,11 @@ export function DepotPage() {
     if (awaiting) return <DepotBackfillPanel symbol={isin} name={name} lists={userLists} />
     return (
       <>
+        {locked && (
+          <Text size="xs" c="dimmed">
+            Vault locked: your trades, orders, plan and drawings show after the unlock.
+          </Text>
+        )}
         <PlanCard plans={ownPlans} today={today} />
         <ChartPanel
           name={name}
