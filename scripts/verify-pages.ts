@@ -4,8 +4,8 @@
  *
  * Reads only: the pages issue GETs, nothing is clicked. The bearer comes from `secrets-run`, is seeded into
  * localStorage by an init script, and is never printed. Exit 1 on an uncaught page error, a 5xx other than 503, or a page that
- * rendered nothing. 503 is the API's own "integration not configured" answer (Google / M365 without OAuth tokens), so
- * it and 4xx/console errors are listed as findings, not failures.
+ * rendered nothing. 503 is the API's own "integration not configured" answer (M365 without OAuth tokens), so it and
+ * 4xx (Google's 401 `reauth_required`) / console errors are listed as findings, not failures.
  */
 import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'

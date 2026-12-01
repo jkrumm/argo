@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test'
 import { MutationObserver, QueryClient } from '@tanstack/react-query'
-import { calendarQueries } from '../../lib/queries/calendar'
+import { taskListKey } from './lists'
 import type { TaskItem } from './model'
-import { removeTaskOptions } from './mutations'
+import { removeTaskOptions } from './optimistic'
 
-const key = calendarQueries.ticktickProjectTasks('p1').queryKey
+const key = taskListKey('p1')
 const task = (id: string): TaskItem => ({
   id,
   listId: 'p1',

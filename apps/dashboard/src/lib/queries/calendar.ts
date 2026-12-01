@@ -7,7 +7,7 @@ import { VX } from 'basalt-ui/tokens'
 import { SERIES } from '../series'
 import { CANCELLED_PREFIX } from '../../features/calendar/derive'
 import { isReauthRequired } from '../auth'
-import { taskLists } from '../../features/tasks/lists'
+import { TASKS_KEY, taskListKey, taskLists } from '../../features/tasks/lists'
 
 export type CalendarSource = 'google' | 'm365' | 'ticktick'
 
@@ -94,7 +94,7 @@ export const calendarQueries = {
 
   ticktickProjects: () =>
     queryOptions({
-      queryKey: [...calendarQueries.all(), 'ticktick', 'projects'] as const,
+      queryKey: [...TASKS_KEY, 'projects'] as const,
       queryFn: async () => taskLists(unwrap(await api.ticktick.projects.get())),
       staleTime: 5 * 60_000,
       placeholderData: keepPreviousData,
@@ -102,7 +102,7 @@ export const calendarQueries = {
 
   ticktickProjectTasks: (projectId: string) =>
     queryOptions({
-      queryKey: [...calendarQueries.all(), 'ticktick', 'projects', projectId, 'tasks'] as const,
+      queryKey: taskListKey(projectId),
       queryFn: async () => unwrap(await api.ticktick.projects({ projectId }).data.get()),
       staleTime: 60_000,
       placeholderData: keepPreviousData,

@@ -2,7 +2,14 @@ import { Box, Card, Group, Skeleton, Stack, Text } from '@mantine/core'
 import { PageSummary, Section } from 'basalt-ui'
 import { useNow } from '../../lib/use-now'
 import { RetryButton } from '../calendar/retry-button'
-import { BUCKET_LABEL, groupTasks, tasksSentence, type BucketKey, type TaskBucket } from './model'
+import {
+  BUCKET_LABEL,
+  dayKeyOf,
+  groupTasks,
+  tasksSentence,
+  type BucketKey,
+  type TaskBucket,
+} from './model'
 import { useRemoveTask } from './mutations'
 import { QuickAdd } from './quick-add'
 import { TaskRow } from './task-row'
@@ -77,7 +84,8 @@ export function TasksPage() {
           </Group>
         )}
       </Box>
-      <QuickAdd />
+      {/* A new day remounts the form, so its default date follows the clock. */}
+      <QuickAdd key={dayKeyOf(now)} />
       <div
         className={classes.columns}
         data-shot="task-groups"

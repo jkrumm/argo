@@ -8,6 +8,11 @@ type RawProject = {
   kind?: string | null | undefined
 }
 
+/** Every TickTick read sits under this key; one list's tasks under `taskListKey`. */
+export const TASKS_KEY = ['calendar', 'ticktick'] as const
+
+export const taskListKey = (listId: string) => [...TASKS_KEY, 'projects', listId, 'tasks'] as const
+
 /** TickTick's project list leaves the inbox out; its data route takes this id. */
 export const INBOX: TaskList = { id: 'inbox', name: 'Inbox' }
 

@@ -524,6 +524,8 @@ async function fetchCalendarEvents({
         `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?${params}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )
+      // A revoked grant must not read as an empty calendar (the list above is cached for an hour).
+      if (evRes.status === 401) throw new GoogleReauthRequired('Calendar events answered 401')
       if (!evRes.ok) return
       const evData = (await evRes.json()) as { items: CalendarEvent[] }
       for (const ev of evData.items ?? []) {

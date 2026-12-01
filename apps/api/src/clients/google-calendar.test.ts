@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { tracedFetch } from '../lib/traced-fetch.js'
-import { createCalendarEventLister } from './google.js'
+import { createCalendarEventLister, GoogleReauthRequired } from './google.js'
 
 function setup() {
   const requests: string[] = []
@@ -21,6 +21,15 @@ function setup() {
 }
 
 describe('listCalendarEvents', () => {
+  test('asks for a new consent when the events answer 401, not for an empty calendar', async () => {
+    const fetchFn = (async (input) =>
+      String(input).includes('/calendarList')
+        ? Response.json({ items: [{ id: 'a', summary: 'A' }] })
+        : new Response('revoked', { status: 401 })) as typeof tracedFetch
+    const list = createCalendarEventLister({ getToken: async () => 'token', fetchFn })
+    await expect(list()).rejects.toBeInstanceOf(GoogleReauthRequired)
+  })
+
   test('asks for the calendar list once within an hour, for the events every time', async () => {
     const t = setup()
     await t.list()

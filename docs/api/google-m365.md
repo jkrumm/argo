@@ -46,9 +46,6 @@ Both `/oauth/google/*` routes are public, so two checks guard the token store:
 - **`GOOGLE_ALLOWED_EMAIL`** (comma-separated list of emails). The code exchange (`clients/google.ts`) calls the OpenID `userinfo` endpoint right after the token exchange and refuses to persist if the authenticated email is not on the list. An empty value refuses every account. Set it on prod via the standard env path (`op://vps/argo/GOOGLE_ALLOWED_EMAIL`) and redeploy.
 
 The refresh path is not gated because once a permitted token is saved, refresh only rotates the access token under the same `refresh_token` — there is no second consent step to attack.
-
-The Calendar page in the dashboard surfaces a "Re-authorize Google →" link in its error alert when `/calendar` returns 503, so the re-auth flow is one click from the UI.
-
 ## M365 (IU Microsoft 365 MCP)
 
 Wraps the IU M365 MCP server (proxy over Microsoft Graph — calendar, mail, Teams, OneDrive, OneNote, ~270 operations behind 3 meta-tools). Argo never sees the user's IU password; it holds an OAuth refresh token per environment.
