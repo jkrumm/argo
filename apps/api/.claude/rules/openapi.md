@@ -64,6 +64,10 @@ If a new route doesn't fit one of these, **expand the taxonomy in this file firs
 })
 ```
 
+### Response schemas
+
+Every JSON route has a schema for each status it answers on purpose (200 and its own error statuses; not the guard's 401 or a validation 422). A schema describes what the handler returns today and nothing stricter: it is validated at run time (`elysia-zod.md`). After any route, schema, tag or description change run `make spec` and commit `apps/api/openapi.json`; `make check` compares it by bytes (`apps/api/AGENTS.md` §The committed spec).
+
 ### Description quality bar
 
 The description is what an AI agent reads to decide whether to call this endpoint. It MUST cover:

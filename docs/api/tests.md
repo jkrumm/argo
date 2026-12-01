@@ -42,3 +42,34 @@ Tests live alongside source files as `*.test.ts`:
 - `src/routes/weight-log.summary.test.ts` — integration: weight summary endpoint
 
 The DB-free set (everything in `test:unit`: `src/lib`, `src/clients`, `src/cron`, the env/runtime tests and the route tests that stub their upstreams) runs in `make check` and CI; a test that touches the database stays out of it. It runs under `--parallel=4`: the files are spread over four worker processes, each file in its own global, so a test must not depend on state another file left behind. Integration tests seed fixtures in `beforeEach`/`afterEach` and require a live Postgres. The usage tests seed schema `usage` through `src/test/usage-seed.ts` (`seedUsageRecords` takes the records in the read model's column names and writes `usage.records`; `seedQuotaSamples`, `seedAccountPicks`, `seedIuPortal` and the `delete*` cleanups cover the other tables); `src/db/usage-source.test.ts` pins the `USAGE_ROWS` projection itself.
+
+## A new route test
+
+`src/routes/my-resource.test.ts` — seed fixtures in `beforeEach`/`afterEach`, hit real Postgres:
+
+```ts
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
+import { app } from '../app.js'
+import { db } from '../db/index.js'
+import { myTable } from '../db/schema.js'
+
+beforeEach(async () => {
+  await db.insert(myTable).values({ name: 'test' })
+})
+afterEach(async () => {
+  await db.delete(myTable)
+})
+
+describe('GET /my-resource', () => {
+  it('returns paginated results', async () => {
+    const res = await app.handle(
+      new Request('http://localhost/my-resource?page=1&limit=10', {
+        headers: { Authorization: `Bearer ${process.env['API_SECRET']}` },
+      }),
+    )
+    const body = await res.json()
+    expect(body.data).toBeArray()
+    expect(typeof body.total).toBe('number')
+  })
+})
+```

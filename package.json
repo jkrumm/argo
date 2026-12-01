@@ -22,8 +22,8 @@
     "verify:pages": "bun scripts/verify-pages.ts",
     "check:theme": "./node_modules/.bin/basalt-ui check-theme",
     "check:design": "npx -y @google/design.md@0.2.0 lint DESIGN.md",
-    "format": "oxfmt 'apps/**' 'packages/**' '!**/generated/**' '!**/dist/**' --write",
-    "format:check": "oxfmt 'apps/**' 'packages/**' '!**/generated/**' '!**/dist/**' --check"
+    "format": "oxfmt 'apps/**' 'packages/**' '!**/generated/**' '!**/dist/**' '!apps/api/openapi.json' --write",
+    "format:check": "oxfmt 'apps/**' 'packages/**' '!**/generated/**' '!**/dist/**' '!apps/api/openapi.json' --check"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",

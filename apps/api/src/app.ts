@@ -48,7 +48,7 @@ import { captureResponseStatus, noteErrorStatus } from './lib/server-span-status
  * below), then runs migrations, listens, and wires cron/uptime/signal
  * handling around it.
  */
-function buildApp() {
+export function buildApp() {
   return (
     new Elysia()
       // Before the opentelemetry plugin, so it runs inside it (see captureResponseStatus).

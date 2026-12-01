@@ -3,7 +3,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check test deploy verify rollback logs evidence design-shot db-sync verify-pages version
+.PHONY: help check spec test deploy verify rollback logs evidence design-shot db-sync verify-pages version
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -23,6 +23,9 @@ check: ## Run exactly the local validation CI runs (drift, lint, format, typeche
 	bun run typecheck:scripts
 	bun run --cwd apps/dashboard build
 	@$(MAKE) --no-print-directory test
+
+spec: ## Rewrite apps/api/openapi.json from the app (the unit tests of `make check` compare it by bytes)
+	bun run --cwd apps/api spec
 
 test: ## Unit suites: dashboard and api, DB-free (the API integration suite is test:api)
 	@$(call slot,unit) sh -c 'bun --cwd apps/dashboard test $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/dashboard.xml"} && bun run --cwd apps/api test:unit $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/api.xml"}'

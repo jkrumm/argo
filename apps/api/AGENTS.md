@@ -136,36 +136,9 @@ export function buildApp() {
 }
 ```
 
-### 4. Add tests
+### 4. Add tests, then `make spec`
 
-`src/routes/my-resource.test.ts` — seed fixtures in `beforeEach`/`afterEach`, hit real Postgres:
-
-```ts
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
-import { app } from '../app.js'
-import { db } from '../db/index.js'
-import { myTable } from '../db/schema.js'
-
-beforeEach(async () => {
-  await db.insert(myTable).values({ name: 'test' })
-})
-afterEach(async () => {
-  await db.delete(myTable)
-})
-
-describe('GET /my-resource', () => {
-  it('returns paginated results', async () => {
-    const res = await app.handle(
-      new Request('http://localhost/my-resource?page=1&limit=10', {
-        headers: { Authorization: `Bearer ${process.env['API_SECRET']}` },
-      }),
-    )
-    const body = await res.json()
-    expect(body.data).toBeArray()
-    expect(typeof body.total).toBe('number')
-  })
-})
-```
+`src/routes/<resource>.test.ts` (example: `docs/api/tests.md` §A new route test). Then run `make spec` and commit `openapi.json`.
 
 ### Cross-references
 
@@ -173,6 +146,18 @@ describe('GET /my-resource', () => {
 - `.claude/rules/openapi.md` — `detail` block requirements and tag names
 - `.claude/rules/elysia-zod.md` — Zod constraints specific to `@elysiajs/openapi`
 - `.claude/rules/weekly-aggregation.md` — "by week" = Mon–Sun via `lib/week.ts`, keyed by the Monday date; never trailing-7d
+
+## The committed spec
+
+`openapi.json` is the wire contract: `make check` fails on any byte it differs from the app, and on a listed status of a JSON route without a schema. It cannot see a status the spec does not list: add a new error status to the route's `response` map by hand. A route that answers a raw `Response` documents it in `detail.responses[…].content`. Exempt, mirrored in `EXEMPT` of `scripts/spec.ts` (the 410 routes are hidden by design):
+
+- `/openapi`, `/openapi/json`: the plugin's own UI and spec.
+- `/oauth/google/init`: a redirect.
+- `/astro/tiles/lp/{year}/{z}/{x}/{y}`: a PNG.
+- `/finance/status`, `/unlock`, `/lock`, `/sync`, `/sync-runs`, `/finance/api/*` (GET, POST): relay of `fin serve`'s own status and body.
+- `/finance/api/market/stream`: server-sent events.
+- `/models/efficiency`: relay of modelpick's own status and body.
+- `/paper/scan/pages/{part}/{page}`, `/paper/inbox/{name}/pdf` and `/thumb`, `/paper/docs/{id}/pdf` and `/text`: images, files and plain text.
 
 ## Further reference
 

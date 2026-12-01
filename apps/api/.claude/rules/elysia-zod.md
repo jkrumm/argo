@@ -40,6 +40,8 @@ app.use(openapi({
 
 ## Known degradations / rules
 
+**A response schema rewrites the body.** Elysia sends the _parsed_ value of a Zod `response`: a key the schema does not name is dropped from the wire (`z.object` strips), and a value it rejects (a `Date`, `NaN`, an unexpected `null`) turns the answer into an error. When adding one to a route that already answers, use `z.looseObject` or prove with a test that the schema names every key. A returned `Response` is never validated.
+
 **Literal unions — use `z.enum`, never `z.union([z.literal(...)])` in response schemas.**
 `@elysiajs/openapi` has a serialization bug where `z.union([z.literal('a'), z.literal('b')])` in a response schema produces invalid OpenAPI JSON. Always use `z.enum(['a', 'b'])` instead.
 
