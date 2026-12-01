@@ -458,7 +458,7 @@ function bestWorkoutPerDate(workouts: WorkoutWithSets[]): Map<string, WorkoutWit
     }
     const e = w.estimated_1rm ?? -Infinity
     const curE = cur.estimated_1rm ?? -Infinity
-    // `loadWorkoutsRange` orders by date alone, so two same-date rows arrive in whatever order
+    // `WorkoutStore.inRange` orders by date alone, so two same-date rows arrive in whatever order
     // Postgres returns them. Break an e1RM tie on `id` so the representative is the row, not the
     // query plan — the same determinism `foldWeightByDate` gets from averaging.
     if (e > curE || (e === curE && w.id > cur.id)) byDate.set(w.date, w)

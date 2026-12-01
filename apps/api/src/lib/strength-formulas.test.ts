@@ -425,7 +425,7 @@ describe('velocityAtDate — same-date fold', () => {
 
 describe('bestWorkoutPerDate — tie-break determinism', () => {
   it('resolves an identical-e1RM same-date tie by id, not by row order', () => {
-    // `loadWorkoutsRange` orders by date alone, so Postgres may return these two in either order.
+    // `WorkoutStore.inRange` orders by date alone, so Postgres may return these two in either order.
     const a = mkWorkout(7, 'bench_press', '2026-02-01', [], 100, 1000)
     const b = mkWorkout(9, 'bench_press', '2026-02-01', [], 100, 2000)
     const forward = buildOneRmSeries([a, b], flatBw)
