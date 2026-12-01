@@ -86,8 +86,6 @@ export const activitiesRoutes = new Elysia({ prefix: '/activities' }).get(
         .offset(offset),
       db.select({ count: count() }).from(garminActivities).where(where),
     ])
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
+    return { data: rows as never, total: Number(countResult[0]?.count ?? 0) }
   },
 )

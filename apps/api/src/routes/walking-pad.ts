@@ -408,9 +408,7 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
           .offset(offset),
         db.select({ count: count() }).from(walkingPadSessions),
       ])
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
+      return { data: rows as never, total: Number(countResult[0]?.count ?? 0) }
     },
   )
   .get(

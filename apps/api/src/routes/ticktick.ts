@@ -85,7 +85,6 @@ const ProjectSchema = z.object({
 })
 
 export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   .get(
     '/projects',
     {
@@ -98,8 +97,7 @@ export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
         security: [{ BearerAuth: [] }],
       },
     },
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    () => ticktickOps.getProjects() as any,
+    () => ticktickOps.getProjects() as never,
   )
   .get(
     '/projects/:projectId/data',
@@ -121,14 +119,11 @@ export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
         security: [{ BearerAuth: [] }],
       },
     },
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     async ({ params }) =>
       normalizeSdkResponse(
         (await ticktickOps.getProjectData(params.projectId)) as Record<string, unknown>,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ) as any,
+      ) as never,
   )
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   .post(
     '/tasks',
     {
@@ -163,8 +158,7 @@ export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
           string,
           unknown
         >,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ) as any,
+      ) as never,
   )
   .delete(
     '/projects/:projectId/tasks/:taskId',

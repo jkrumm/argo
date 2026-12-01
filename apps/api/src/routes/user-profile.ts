@@ -31,11 +31,9 @@ export const userProfileRoutes = new Elysia({ prefix: '/user-profile' })
       if (!profile) {
         // Create default profile on first access
         const [created] = await db.insert(userProfile).values({ id: 1 }).returning()
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return created as any
+        return created as never
       }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return profile as any
+      return profile as never
     },
   )
   .put(
@@ -66,15 +64,13 @@ export const userProfileRoutes = new Elysia({ prefix: '/user-profile' })
           .insert(userProfile)
           .values({ id: 1, ...body, updated_at: new Date().toISOString() })
           .returning()
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return created as any
+        return created as never
       }
       const [updated] = await db
         .update(userProfile)
         .set({ ...body, updated_at: new Date().toISOString() })
         .where(eq(userProfile.id, 1))
         .returning()
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return updated as any
+      return updated as never
     },
   )

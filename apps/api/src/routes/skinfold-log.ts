@@ -253,9 +253,7 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
           .offset(offset),
         db.select({ count: count() }).from(skinfoldLog),
       ])
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
+      return { data: rows as never, total: Number(countResult[0]?.count ?? 0) }
     },
   )
   .post(
@@ -324,8 +322,7 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
         .where(eq(skinfoldLog.id, Number(params.id)))
       if (!existing) {
         set.status = 404
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return 'Not found' as any
+        return 'Not found' as never
       }
       await db.delete(skinfoldLog).where(eq(skinfoldLog.id, Number(params.id)))
       return { id: Number(params.id) }

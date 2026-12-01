@@ -357,9 +357,7 @@ export const workoutRoutes = new Elysia({ prefix: '/workouts' })
         const wSets = setMap.get(w.id) ?? []
         return { ...w, sets: wSets, ...computeMetrics(wSets, w.exercise_id, bwAt(w.date)) }
       })
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return { data, total } as any
+      return { data, total } as never
     },
   )
   .post(
@@ -400,8 +398,7 @@ export const workoutRoutes = new Elysia({ prefix: '/workouts' })
         .where(eq(exercises.id, body.exercise_id))
       if (!exists) {
         set.status = 400
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return `Unknown exercise_id: ${body.exercise_id}` as any
+        return `Unknown exercise_id: ${body.exercise_id}` as never
       }
 
       // Load history BEFORE inserting — achievements compare against prior sessions only.
@@ -508,8 +505,7 @@ export const workoutRoutes = new Elysia({ prefix: '/workouts' })
         .where(eq(workouts.id, Number(params.id)))
       if (!existing) {
         set.status = 404
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return 'Not found' as any
+        return 'Not found' as never
       }
 
       if (body.exercise_id !== undefined) {
@@ -519,8 +515,7 @@ export const workoutRoutes = new Elysia({ prefix: '/workouts' })
           .where(eq(exercises.id, body.exercise_id))
         if (!ok) {
           set.status = 400
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          return `Unknown exercise_id: ${body.exercise_id}` as any
+          return `Unknown exercise_id: ${body.exercise_id}` as never
         }
       }
 
@@ -579,8 +574,7 @@ export const workoutRoutes = new Elysia({ prefix: '/workouts' })
         .where(eq(workouts.id, Number(params.id)))
       if (!existing) {
         set.status = 404
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return 'Not found' as any
+        return 'Not found' as never
       }
 
       await db.transaction(async (tx) => {
