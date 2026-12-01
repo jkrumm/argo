@@ -232,6 +232,13 @@
       "when": 1794179706411,
       "tag": "0032_drop_legacy_usage_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796091721124,
+      "tag": "0033_drop_agent_warden_tables",
+      "breakpoints": true
     }
   ]
 }

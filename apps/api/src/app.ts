@@ -72,7 +72,6 @@ function buildApp() {
           // W3C trace context headers must be allowed so distributed tracing
           // survives the browser→API hop (HyperDX injects traceparent on fetch).
           allowedHeaders: ['Authorization', 'Content-Type', 'traceparent', 'tracestate', 'baggage'],
-          exposeHeaders: ['x-total-count'],
         }),
       )
       .use(

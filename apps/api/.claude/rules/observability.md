@@ -61,7 +61,6 @@ export const app = new Elysia()
   .use(cors({
     origin: [...],
     allowedHeaders: ['Authorization', 'Content-Type', 'traceparent', 'tracestate', 'baggage'],
-    exposeHeaders: ['x-total-count'],
   }))
 ```
 

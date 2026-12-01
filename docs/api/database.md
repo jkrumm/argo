@@ -12,4 +12,4 @@ with `FORCE=1`. `SOURCE_SSH=local TARGET_DB=<scratch>` runs both sides on one ho
 
 ## Tables
 
-All tables are declared under `pgSchema('argo')` in `src/db/schema.ts`. `agent_overview_snapshots`, `agent_narratives` and `agent_review_stats_snapshots` are unused (their `/agents/*` API is gone; the factory's own pages live in the Console) and stay pending a cleanup migration. The five legacy usage tables (`usage_record`, `quota_sample`, `account_pick`, `iu_portal_cost`, `iu_portal_total`) were dropped by migration `0032`; the cutover dump and the nightly backups keep their data.
+All tables are declared under `pgSchema('argo')` in `src/db/schema.ts`. The five legacy usage tables (`usage_record`, `quota_sample`, `account_pick`, `iu_portal_cost`, `iu_portal_total`) were dropped by migration `0032`; the cutover dump and the nightly backups keep their data.

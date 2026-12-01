@@ -27,6 +27,6 @@ Argo is the frontend of Johannes's encrypted finance vault (repo `~/SourceRoot/f
 
 ## Retired surfaces
 
-Warden was switched off 2026-10-27 and its API is gone; the `warden_snapshots` and `warden_actions` tables are left in the `argo` schema, unused, pending a cleanup migration.
+Warden was switched off 2026-10-27; its API and tables are gone.
 
-The factory's own pages (needs-you, flow, chain, improve) live in the Console, not in Argo; the Today page links to it (`apps/dashboard/src/lib/console-url.ts` joins a path onto `VITE_CONSOLE_URL`, the Console's own door origin: `make deploy` bakes it from the mini-local one-line file `~/.argo/console-url`, `apps/dashboard/.env.development` points dev at the `.test` door; unset, there is no link). Argo's `/agents/*` API and the Agents and Agent performance pages are gone; the `agent_overview_snapshots`, `agent_narratives` and `agent_review_stats_snapshots` tables stay in the `argo` schema, unused, pending a cleanup migration.
+The factory's own pages (needs-you, flow, chain, improve) live in the Console, not in Argo; the Today page links to it (`apps/dashboard/src/lib/console-url.ts` joins a path onto `VITE_CONSOLE_URL`, the Console's own door origin: `make deploy` bakes it from the mini-local one-line file `~/.argo/console-url`, `apps/dashboard/.env.development` points dev at the `.test` door; unset, there is no link). Argo's `/agents/*` API, its tables and the Agents and Agent performance pages are gone.
