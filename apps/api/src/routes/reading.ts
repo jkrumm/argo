@@ -1,10 +1,7 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { desc, eq } from 'drizzle-orm'
-import { db } from '../db/index.js'
-import { book, bookSyncMap, readingStat } from '../db/schema.js'
-import { runHardcoverSync } from '../cron/hardcover-sync.js'
-import { buildReadingShelf, pullStatsForPageOpen } from '../lib/reading-store.js'
+import type { AppDeps } from '../ports/deps.js'
+import { buildReadingShelf, confirmMatch, listUnmatched } from '../lib/reading-store.js'
 
 // ── Shared Zod schemas ────────────────────────────────────────────────────────
 
@@ -58,64 +55,36 @@ const SummarySchema = z.object({
 
 // ── Route handlers ────────────────────────────────────────────────────────────
 
-export const readingRoutes = new Elysia({ prefix: '/reading' })
-  .get(
-    '',
-    async () => {
-      await pullStatsForPageOpen()
-      return buildReadingShelf()
-    },
-    {
-      response: {
-        200: z.object({
-          summary: SummarySchema,
-          shelf: z.array(ShelfItemSchema),
-        }),
+export function readingRoutes({
+  books,
+  readingLink,
+  readingJobs,
+  clock,
+}: Pick<AppDeps, 'books' | 'readingLink' | 'readingJobs' | 'clock'>) {
+  return new Elysia({ prefix: '/reading' })
+    .get(
+      '',
+      async () => {
+        await readingLink.pullForPageOpen()
+        return buildReadingShelf(books)
       },
-      detail: {
-        tags: ['Reading'],
-        summary: 'Hardcover shelf with summary',
-        description:
-          'Returns the full Hardcover.app shelf joined to book metadata, ordered by most-recently-updated. Includes a summary block with counts by status and average rating. The `stats` field on each shelf item is populated from reading-stat telemetry via confirmed book_sync_map matches; null when no confirmed match exists.',
-        security: [{ BearerAuth: [] }],
+      {
+        response: {
+          200: z.object({
+            summary: SummarySchema,
+            shelf: z.array(ShelfItemSchema),
+          }),
+        },
+        detail: {
+          tags: ['Reading'],
+          summary: 'Hardcover shelf with summary',
+          description:
+            'Returns the full Hardcover.app shelf joined to book metadata, ordered by most-recently-updated. Includes a summary block with counts by status and average rating. The `stats` field on each shelf item is populated from reading-stat telemetry via confirmed book_sync_map matches; null when no confirmed match exists.',
+          security: [{ BearerAuth: [] }],
+        },
       },
-    },
-  )
-  .get(
-    '/unmatched',
-    async () => {
-      const rows = await db
-        .select({
-          bookKey: bookSyncMap.book_key,
-          readingTitle: readingStat.title,
-          readingAuthor: readingStat.author,
-          currentPercent: readingStat.current_percent,
-          lastReadAt: readingStat.last_read_at,
-          candidateBookId: bookSyncMap.hardcover_book_id,
-          candidateTitle: book.title,
-          candidateAuthors: book.authors,
-          candidateCoverUrl: book.cover_url,
-        })
-        .from(bookSyncMap)
-        .innerJoin(readingStat, eq(bookSyncMap.book_key, readingStat.book_key))
-        .leftJoin(book, eq(bookSyncMap.hardcover_book_id, book.hardcover_book_id))
-        .where(eq(bookSyncMap.confirmed, 0))
-        .orderBy(desc(readingStat.last_read_at))
-
-      return {
-        unmatched: rows.map((r) => ({
-          bookKey: r.bookKey,
-          readingTitle: r.readingTitle ?? null,
-          readingAuthor: r.readingAuthor ?? null,
-          currentPercent: r.currentPercent,
-          candidateBookId: r.candidateBookId ?? null,
-          candidateTitle: r.candidateTitle ?? null,
-          candidateAuthors: (r.candidateAuthors as string[] | null) ?? [],
-          candidateCoverUrl: r.candidateCoverUrl ?? null,
-        })),
-      }
-    },
-    {
+    )
+    .get('/unmatched', () => listUnmatched(books), {
       response: {
         200: z.object({
           unmatched: z.array(
@@ -139,68 +108,49 @@ export const readingRoutes = new Elysia({ prefix: '/reading' })
           'Returns reading-stat rows whose book_sync_map entry has confirmed=0 — books the matcher found a Hardcover candidate for but could not auto-confirm, plus books with no candidate at all. Includes the telemetry title/author and the candidate book metadata. Use `POST /reading/match` to confirm a specific entry. Ordered by most-recently-read first.',
         security: [{ BearerAuth: [] }],
       },
-    },
-  )
-  .post('/sync', async () => runHardcoverSync(), {
-    response: {
-      200: z.object({
-        upserted: z.number().int().describe('Shelf rows pulled from Hardcover and upserted'),
-        errors: z.number().int().describe('Errors encountered during the sync run'),
-      }),
-    },
-    detail: {
-      tags: ['Reading'],
-      summary: 'Trigger a Hardcover shelf sync',
-      description:
-        'Runs the Hardcover shelf pull on demand — the same job the daily cron runs — and upserts books and shelf rows into the read-model. Idempotent and guarded against concurrent runs (a run already in progress is skipped). Returns the number of shelf rows processed and any errors. Use this to reflect Hardcover changes immediately instead of waiting for the scheduled sync.',
-      security: [{ BearerAuth: [] }],
-    },
-  })
-  .post(
-    '/match',
-    async ({ body, set }) => {
-      const existing = await db
-        .select({
-          book_key: bookSyncMap.book_key,
-          hardcover_book_id: bookSyncMap.hardcover_book_id,
-        })
-        .from(bookSyncMap)
-        .where(eq(bookSyncMap.book_key, body.bookKey))
-        .limit(1)
-
-      const row = existing[0]
-
-      if (!row || row.hardcover_book_id === null) {
-        set.status = 404
-        return {
-          confirmed: false,
-          bookKey: body.bookKey,
-          error: 'No candidate found for this bookKey',
-        }
-      }
-
-      await db
-        .update(bookSyncMap)
-        .set({
-          confirmed: 1, // 0 | 1
-          updated_at: new Date().toISOString(),
-        })
-        .where(eq(bookSyncMap.book_key, body.bookKey))
-
-      return { confirmed: true, bookKey: body.bookKey }
-    },
-    {
-      body: z.object({ bookKey: z.string() }),
+    })
+    .post('/sync', () => readingJobs.sync(), {
       response: {
-        200: z.object({ confirmed: z.boolean(), bookKey: z.string() }),
-        404: z.object({ confirmed: z.boolean(), bookKey: z.string(), error: z.string() }),
+        200: z.object({
+          upserted: z.number().int().describe('Shelf rows pulled from Hardcover and upserted'),
+          errors: z.number().int().describe('Errors encountered during the sync run'),
+        }),
       },
       detail: {
         tags: ['Reading'],
-        summary: 'Confirm a book match',
+        summary: 'Trigger a Hardcover shelf sync',
         description:
-          'Sets confirmed=1 on the book_sync_map row for the given bookKey, promoting the candidate Hardcover book to a confirmed match. The next reconcile run will then write status/date back to Hardcover. Returns 404 if the bookKey has no map entry or no candidate was found by the matcher.',
+          'Runs the Hardcover shelf pull on demand — the same job the daily cron runs — and upserts books and shelf rows into the read-model. Idempotent and guarded against concurrent runs (a run already in progress is skipped). Returns the number of shelf rows processed and any errors. Use this to reflect Hardcover changes immediately instead of waiting for the scheduled sync.',
         security: [{ BearerAuth: [] }],
       },
-    },
-  )
+    })
+    .post(
+      '/match',
+      async ({ body, set }) => {
+        if ((await confirmMatch({ books, clock }, body.bookKey)) === 'no-candidate') {
+          set.status = 404
+          return {
+            confirmed: false,
+            bookKey: body.bookKey,
+            error: 'No candidate found for this bookKey',
+          }
+        }
+
+        return { confirmed: true, bookKey: body.bookKey }
+      },
+      {
+        body: z.object({ bookKey: z.string() }),
+        response: {
+          200: z.object({ confirmed: z.boolean(), bookKey: z.string() }),
+          404: z.object({ confirmed: z.boolean(), bookKey: z.string(), error: z.string() }),
+        },
+        detail: {
+          tags: ['Reading'],
+          summary: 'Confirm a book match',
+          description:
+            'Sets confirmed=1 on the book_sync_map row for the given bookKey, promoting the candidate Hardcover book to a confirmed match. The next reconcile run will then write status/date back to Hardcover. Returns 404 if the bookKey has no map entry or no candidate was found by the matcher.',
+          security: [{ BearerAuth: [] }],
+        },
+      },
+    )
+}

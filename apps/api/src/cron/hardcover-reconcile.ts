@@ -1,19 +1,15 @@
 import { Cron } from 'croner'
-import { and as drizzleAnd, eq as drizzleEq, isNotNull as drizzleIsNotNull } from 'drizzle-orm'
-import { db } from '../db/index.js'
-import { bookSyncMap, readingStat, userBook } from '../db/schema.js'
-import {
-  hardcover,
-  type UserBookCreateInput,
-  type UserBookUpdateInput,
-} from '../clients/hardcover.js'
-import { runReadingMatch } from '../lib/reading-match.js'
-import { pushReadingShelf } from '../lib/reading-store.js'
-import { env } from '../env.js'
-import { log } from '../telemetry.js'
+import type { Logger } from '../ports/deps.js'
+import type {
+  ReadingJobs,
+  ReadingLink,
+  UserBookCreateInput,
+  UserBookUpdateInput,
+} from '../ports/reading.js'
+import { runReadingMatch, type MatchDeps } from '../lib/reading-match.js'
 import { cronOptions, fireTick } from './traced-tick.js'
 
-let inProgress = false
+export type ReconcileDeps = MatchDeps & { readingLink: ReadingLink }
 
 /**
  * The start date is only ours to set while the shelf entry has not started reading yet
@@ -23,17 +19,17 @@ export function shouldSetStartDate(currentStatus: number): boolean {
   return currentStatus < 2
 }
 
-export async function runHardcoverReconcile(): Promise<{
+/**
+ * The match scan, then every confirmed book's status pushed up to Hardcover (never downgraded) and written
+ * through to the local shelf. Never throws; a failure counts as an error. Callers go through
+ * `ReadingJobs.reconcile`, which runs it one at a time.
+ */
+export async function reconcileHardcover(deps: ReconcileDeps): Promise<{
   matched: number
   reconciled: number
   errors: number
 }> {
-  if (inProgress) {
-    log.info('[hardcover-reconcile] already in progress — skipping')
-    return { matched: 0, reconciled: 0, errors: 0 }
-  }
-  inProgress = true
-
+  const { hardcover, books, readingLink, clock, log } = deps
   log.info('[hardcover-reconcile] starting')
 
   let errors = 0
@@ -42,36 +38,14 @@ export async function runHardcoverReconcile(): Promise<{
 
   try {
     // Step 0: run the match scan first so the shelf mirror is fresh.
-    const matchResult = await runReadingMatch()
+    const matchResult = await runReadingMatch(deps)
     matched = matchResult.matched
     log.info(
       `[hardcover-reconcile] match scan done: scanned=${matchResult.scanned} matched=${matchResult.matched} autoConfirmed=${matchResult.autoConfirmed} enriched=${matchResult.enriched}`,
     )
 
     // Step 1: find confirmed maps joined with their stat and current shelf entry.
-    const rows = await db
-      .select({
-        book_key: bookSyncMap.book_key,
-        hardcover_book_id: bookSyncMap.hardcover_book_id,
-        hardcover_edition_id: bookSyncMap.hardcover_edition_id,
-        // reading telemetry
-        total_read_seconds: readingStat.total_read_seconds,
-        sessions: readingStat.sessions,
-        current_percent: readingStat.current_percent,
-        last_read_at: readingStat.last_read_at,
-        // existing shelf entry (if any)
-        hardcover_user_book_id: userBook.hardcover_user_book_id,
-        current_status_id: userBook.status_id,
-      })
-      .from(bookSyncMap)
-      .innerJoin(readingStat, drizzleEq(bookSyncMap.book_key, readingStat.book_key))
-      .leftJoin(userBook, drizzleEq(bookSyncMap.hardcover_book_id, userBook.hardcover_book_id))
-      .where(
-        drizzleAnd(
-          drizzleEq(bookSyncMap.confirmed, 1),
-          drizzleIsNotNull(bookSyncMap.hardcover_book_id),
-        ),
-      )
+    const rows = await books.reconcileCandidates()
 
     for (const row of rows) {
       const hardcoverBookId = row.hardcover_book_id
@@ -92,7 +66,7 @@ export async function runHardcoverReconcile(): Promise<{
       // Never downgrade: if Hardcover already reflects the same or a higher status, skip.
       if (desiredStatus <= currentStatus) continue
 
-      const date = ((row.last_read_at as string | null) ?? new Date().toISOString()).slice(0, 10)
+      const date = ((row.last_read_at as string | null) ?? clock().toISOString()).slice(0, 10)
       const setStartDate = shouldSetStartDate(currentStatus)
 
       try {
@@ -107,14 +81,11 @@ export async function runHardcoverReconcile(): Promise<{
           await hardcover.updateUserBook(row.hardcover_user_book_id, object)
 
           // Write-through to local DB so GET /reading reflects it immediately.
-          await db
-            .update(userBook)
-            .set({
-              status_id: desiredStatus,
-              ...(setStartDate ? { first_started_reading_date: date } : {}),
-              ...(desiredStatus === 3 ? { last_read_date: date } : {}),
-            })
-            .where(drizzleEq(userBook.hardcover_user_book_id, row.hardcover_user_book_id))
+          await books.updateShelfEntry(row.hardcover_user_book_id, {
+            status_id: desiredStatus,
+            ...(setStartDate ? { first_started_reading_date: date } : {}),
+            ...(desiredStatus === 3 ? { last_read_date: date } : {}),
+          })
         } else {
           // Not on shelf yet — insert.
           const create: UserBookCreateInput = {
@@ -128,17 +99,13 @@ export async function runHardcoverReconcile(): Promise<{
           const newId = await hardcover.insertUserBook(create)
 
           // Write-through: insert into local user_book table.
-          await db
-            .insert(userBook)
-            .values({
-              hardcover_user_book_id: newId,
-              hardcover_book_id: hardcoverBookId,
-              status_id: desiredStatus,
-              first_started_reading_date: date,
-              has_review: 0, // 0 | 1
-              ...(desiredStatus === 3 ? { last_read_date: date } : {}),
-            })
-            .onConflictDoNothing()
+          await books.insertShelfEntry({
+            hardcover_user_book_id: newId,
+            hardcover_book_id: hardcoverBookId,
+            status_id: desiredStatus,
+            first_started_reading_date: date,
+            ...(desiredStatus === 3 ? { last_read_date: date } : {}),
+          })
         }
 
         reconciled++
@@ -155,29 +122,34 @@ export async function runHardcoverReconcile(): Promise<{
     errors++
     log.error('[hardcover-reconcile] fatal error', e)
   } finally {
-    inProgress = false
     // Second shelf push after the 05:00 sync: its own push dies with a hung or restarted run.
-    pushReadingShelf()
+    readingLink.pushShelf()
   }
 
   return { matched, reconciled, errors }
 }
 
-export function registerHardcoverReconcileCron(): Cron[] {
-  if (!env.HARDCOVER_API_KEY) {
-    // eslint-disable-next-line no-console
-    console.warn('[hardcover-reconcile] HARDCOVER_API_KEY not set — cron disabled')
+export function registerHardcoverReconcileCron({
+  config,
+  log,
+  readingJobs,
+}: {
+  config: { HARDCOVER_API_KEY: string }
+  log: Logger
+  readingJobs: Pick<ReadingJobs, 'reconcile'>
+}): Cron[] {
+  if (!config.HARDCOVER_API_KEY) {
+    log.warn('[hardcover-reconcile] HARDCOVER_API_KEY not set — cron disabled')
     return []
   }
 
   // Daily at 05:30 Europe/Berlin — after the 05:00 shelf sync so the mirror is fresh.
   const job = new Cron('30 5 * * *', cronOptions('hardcover-reconcile'), () => {
     fireTick('cron.hardcover-reconcile.scheduled', { 'cron.schedule': '30 5 * * *' }, () =>
-      runHardcoverReconcile(),
+      readingJobs.reconcile(),
     )
   })
 
-  // eslint-disable-next-line no-console
-  console.log('[hardcover-reconcile] cron registered (daily at 05:30 Europe/Berlin)')
+  log.info('[hardcover-reconcile] cron registered (daily at 05:30 Europe/Berlin)')
   return [job]
 }

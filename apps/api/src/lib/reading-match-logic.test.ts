@@ -8,7 +8,7 @@ import {
   stringAutoConfirms,
   decideMatch,
 } from './reading-match-logic.js'
-import type { HardcoverSearchHit } from '../clients/hardcover.js'
+import type { HardcoverSearchHit } from '../ports/reading.js'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

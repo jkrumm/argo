@@ -1,7 +1,7 @@
 // Pure decision logic extracted from reading-match.ts — no DB, no network, no LLM.
 // All exports are deterministic and side-effect-free; safe to import in unit tests.
 
-import type { HardcoverSearchHit } from '../clients/hardcover.js'
+import type { HardcoverSearchHit } from '../ports/reading.js'
 
 // ── Normalisation helpers ────────────────────────────────────────────────────
 

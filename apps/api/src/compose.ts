@@ -12,6 +12,7 @@ import { createLiveSnapshotStore } from './lib/walking-pad-live.js'
 import { createWalkingPadStore } from './lib/walking-pad-store.js'
 import type { Config } from './env.js'
 import { createPaperFromConfig } from './lib/paper.js'
+import { composeReading } from './lib/reading-jobs.js'
 import type { AppDeps } from './ports/deps.js'
 import { log, type TelemetryConfig } from './telemetry.js'
 
@@ -29,7 +30,7 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
     password: config.UPTIME_KUMA_PASSWORD,
   })
 
-  const deps: AppDeps = {
+  const core = {
     config,
     db: database.db,
     clock: () => new Date(),
@@ -55,6 +56,7 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
     ...createProductivityPorts(config),
     ...createStrengthStores(database.db),
   }
+  const deps: AppDeps = { ...core, ...composeReading(core) }
 
   let stopCrons: (() => void) | undefined
   return {

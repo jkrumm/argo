@@ -4,6 +4,7 @@ import type { AstroPorts } from './astro.js'
 import type { ProductivityPorts } from './productivity.js'
 import type { log, TelemetryConfig } from '../telemetry.js'
 import type { OpsPorts } from './ops.js'
+import type { ReadingPorts } from './reading.js'
 import type { RelaysPorts } from './relays.js'
 import type { WalkingPadPorts } from './walking-pad.js'
 import type { StrengthPorts } from './strength.js'
@@ -27,6 +28,7 @@ export type CoreDeps = {
 export type AppDeps = CoreDeps &
   AstroPorts &
   OpsPorts &
+  ReadingPorts &
   RelaysPorts &
   WalkingPadPorts &
   ProductivityPorts &

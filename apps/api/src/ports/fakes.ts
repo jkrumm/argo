@@ -1,9 +1,18 @@
 import type { Db } from '../db/index.js'
 import { parseEnv } from '../env.js'
+import { createBookStore } from '../lib/book-store.js'
+import { createReadingJobs } from '../lib/reading-jobs.js'
 import { fakeAstroSources } from './astro-fakes.js'
 import { createLiveSnapshotStore } from '../lib/walking-pad-live.js'
 import { createOAuthStates } from '../lib/oauth-state.js'
 import type { AppDeps, Logger } from './deps.js'
+import type {
+  Hardcover,
+  MatchJudge,
+  ReadingLink,
+  UserBookCreateInput,
+  UserBookUpdateInput,
+} from './reading.js'
 import type { ChParams, ClickHouse, UptimeKumaSnapshot, UptimeSnapshot } from './ops.js'
 import type {
   FinanceService,
@@ -151,9 +160,56 @@ export function fakeUptimeSnapshot(snapshot: UptimeKumaSnapshot = warmingSnapsho
   return { getSnapshot: () => snapshot }
 }
 
+/** A Hardcover with an empty shelf that records its writes in `calls`; each method can be replaced. */
+export function fakeHardcover(overrides: Partial<Hardcover> = {}): Hardcover & {
+  calls: {
+    updateUserBook: Array<[number, UserBookUpdateInput]>
+    insertUserBook: UserBookCreateInput[]
+  }
+} {
+  const calls = {
+    updateUserBook: [] as Array<[number, UserBookUpdateInput]>,
+    insertUserBook: [] as UserBookCreateInput[],
+  }
+  let nextUserBookId = 9000
+  return {
+    searchBook: async () => [],
+    fetchBook: async () => null,
+    updateUserBook: async (id, object) => {
+      calls.updateUserBook.push([id, object])
+    },
+    insertUserBook: async (object) => {
+      calls.insertUserBook.push(object)
+      return nextUserBookId++
+    },
+    myShelf: async () => [],
+    ...overrides,
+    calls,
+  }
+}
+
+/** A homelab link with nothing to pull; `pushes` counts the shelf pushes asked for. */
+export function fakeReadingLink(
+  overrides: Partial<ReadingLink> = {},
+): ReadingLink & { pushes: number } {
+  const link = {
+    pushes: 0,
+    pullStats: async () => false,
+    pullForPageOpen: async () => {},
+    pushShelf: () => {
+      link.pushes++
+    },
+    ...overrides,
+  }
+  return link
+}
+
+/** A judge that never picks a candidate. */
+export const fakeMatchJudge = (): MatchJudge => async () => null
+
 export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
   const { calls: _calls, ...strength } = fakeStrength()
-  return {
+  const core = {
     config: fakeConfig(),
     db: noDatabase,
     clock: () => new Date('2026-01-01T00:00:00.000Z'),
@@ -174,6 +230,19 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     oauthStates: fakeOAuthStates(),
     ...strength,
     usage: fakeUsageSource(),
+    ...overrides,
+  }
+  const reading = {
+    hardcover: fakeHardcover(),
+    books: createBookStore(core.db),
+    readingLink: fakeReadingLink(),
+    matchJudge: fakeMatchJudge(),
+    ...overrides,
+  }
+  return {
+    ...reading,
+    readingJobs: createReadingJobs({ ...core, ...reading }),
+    ...core,
     ...overrides,
   }
 }

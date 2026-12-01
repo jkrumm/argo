@@ -1,117 +1,75 @@
 import { Cron } from 'croner'
-import { sql } from 'drizzle-orm'
-import { db } from '../db/index.js'
-import { userBook } from '../db/schema.js'
-import { hardcover, type HardcoverUserBook } from '../clients/hardcover.js'
-import { upsertBook } from '../lib/book-store.js'
-import { env } from '../env.js'
-import { log } from '../telemetry.js'
-import { pullReadingStatsShared, pushReadingShelf } from '../lib/reading-store.js'
+import type { Clock, Logger } from '../ports/deps.js'
+import type { BookStore, Hardcover, ReadingJobs, ReadingLink } from '../ports/reading.js'
 import { cronOptions, fireTick } from './traced-tick.js'
 
-let inProgress = false
-
-async function upsertBooks(rows: HardcoverUserBook[]): Promise<void> {
-  if (rows.length === 0) return
-
-  const now = new Date().toISOString()
-
-  for (const row of rows) {
-    await upsertBook(row, now)
-  }
-}
-
-async function upsertUserBooks(rows: HardcoverUserBook[]): Promise<void> {
-  if (rows.length === 0) return
-
-  const now = new Date().toISOString()
-
-  for (const row of rows) {
-    await db
-      .insert(userBook)
-      .values({
-        hardcover_user_book_id: row.hardcoverUserBookId,
-        hardcover_book_id: row.hardcoverBookId,
-        status_id: row.statusId,
-        rating: row.rating,
-        review_raw: row.reviewRaw,
-        has_review: row.hasReview ? 1 : 0,
-        first_started_reading_date: row.firstStartedReadingDate,
-        first_read_date: row.firstReadDate,
-        last_read_date: row.lastReadDate,
-        date_added: row.dateAdded,
-        edition_id: row.editionId,
-        hardcover_updated_at: row.hardcoverUpdatedAt,
-        synced_at: now,
-      })
-      .onConflictDoUpdate({
-        target: userBook.hardcover_user_book_id,
-        set: {
-          hardcover_book_id: sql`excluded.hardcover_book_id`,
-          status_id: sql`excluded.status_id`,
-          rating: sql`excluded.rating`,
-          review_raw: sql`excluded.review_raw`,
-          has_review: sql`excluded.has_review`,
-          first_started_reading_date: sql`excluded.first_started_reading_date`,
-          first_read_date: sql`excluded.first_read_date`,
-          last_read_date: sql`excluded.last_read_date`,
-          date_added: sql`excluded.date_added`,
-          edition_id: sql`excluded.edition_id`,
-          hardcover_updated_at: sql`excluded.hardcover_updated_at`,
-          synced_at: sql`excluded.synced_at`,
-        },
-      })
-  }
-}
-
-export async function runHardcoverSync(): Promise<{ upserted: number; errors: number }> {
-  if (inProgress) {
-    log.info('[hardcover-sync] already in progress — skipping')
-    return { upserted: 0, errors: 0 }
-  }
-  inProgress = true
-
+/**
+ * The shelf pull: stat rows from the homelab, the shelf from Hardcover, then books and shelf entries into the
+ * read-model. Never throws; a failure counts as an error. Callers go through `ReadingJobs.sync`, which runs it
+ * one at a time.
+ */
+export async function syncHardcoverShelf({
+  hardcover,
+  books,
+  readingLink,
+  clock,
+  log,
+}: {
+  hardcover: Hardcover
+  books: BookStore
+  readingLink: ReadingLink
+  clock: Clock
+  log: Logger
+}): Promise<{ upserted: number; errors: number }> {
   log.info('[hardcover-sync] starting')
   let errors = 0
   let upserted = 0
 
   try {
     // Stat rows first so the 05:30 reconcile sees them; never throws.
-    await pullReadingStatsShared()
+    await readingLink.pullStats()
 
     const rows = await hardcover.myShelf()
     upserted = rows.length
 
-    await upsertBooks(rows)
-    await upsertUserBooks(rows)
+    const now = clock().toISOString()
+    for (const row of rows) {
+      await books.upsertBook(row, now)
+    }
+    await books.upsertUserBooks(rows, now)
 
     log.info(`[hardcover-sync] done: upserted=${upserted}`)
   } catch (e) {
     errors += 1
     log.error('[hardcover-sync] failed', e)
   } finally {
-    inProgress = false
-    pushReadingShelf() // fire-and-forget: the coalescer swallows push errors
+    readingLink.pushShelf() // fire-and-forget: the coalescer swallows push errors
   }
 
   return { upserted, errors }
 }
 
-export function registerHardcoverSyncCron(): Cron[] {
-  if (!env.HARDCOVER_API_KEY) {
-    // eslint-disable-next-line no-console
-    console.warn('[hardcover-sync] HARDCOVER_API_KEY not set — cron disabled')
+export function registerHardcoverSyncCron({
+  config,
+  log,
+  readingJobs,
+}: {
+  config: { HARDCOVER_API_KEY: string }
+  log: Logger
+  readingJobs: Pick<ReadingJobs, 'sync'>
+}): Cron[] {
+  if (!config.HARDCOVER_API_KEY) {
+    log.warn('[hardcover-sync] HARDCOVER_API_KEY not set — cron disabled')
     return []
   }
 
   // Daily at 05:00 Europe/Berlin — low-traffic hour, well clear of midnight crons.
   const job = new Cron('0 5 * * *', cronOptions('hardcover-sync'), () => {
     fireTick('cron.hardcover-sync.scheduled', { 'cron.schedule': '0 5 * * *' }, () =>
-      runHardcoverSync(),
+      readingJobs.sync(),
     )
   })
 
-  // eslint-disable-next-line no-console
-  console.log('[hardcover-sync] cron registered (daily at 05:00 Europe/Berlin)')
+  log.info('[hardcover-sync] cron registered (daily at 05:00 Europe/Berlin)')
   return [job]
 }
