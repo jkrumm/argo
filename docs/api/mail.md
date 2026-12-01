@@ -27,5 +27,6 @@ The gateway must carry the same key in its env (vps `apps/email-gateway`). Both 
 
 ## Privacy
 
-Titles, senders and summaries are private: `/mail` requests get no server span (`lib/trace-filter.ts`), the
+Titles, senders and summaries are private: `/mail` requests get no server span (`lib/trace-filter.ts`, and
+the gateway call's span names the route, never a topic id), the
 browser SDK ignores `/api/mail/*` and the mail pages are blocked from session replay (`lib/hyperdx-options.ts`).

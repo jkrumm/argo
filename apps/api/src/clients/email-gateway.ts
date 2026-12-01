@@ -99,14 +99,19 @@ async function parse<T>(res: Response, schema: z.ZodType<T>): Promise<T> {
 export function createEmailGateway(config: EmailGatewayConfig): EmailGateway {
   const base = config.baseUrl.replace(/\/+$/, '')
 
-  async function read(path: string, spanName: string): Promise<Response> {
+  // `route` is the path as the span names it: no topic id, no query (mail stays out of telemetry).
+  async function read(path: string, route: string): Promise<Response> {
     if (!base || !config.apiKey) throw new EmailGatewayError('not configured')
     let res: Response
     try {
       res = await tracedFetch(
         `${base}${path}`,
         { headers: { Authorization: `Bearer ${config.apiKey}` }, redirect: 'error' },
-        { spanName, timeoutMs: config.timeoutMs ?? TIMEOUT_MS },
+        {
+          spanName: `email-gateway GET ${route}`,
+          attributes: { 'url.full': `${base}${route}` },
+          timeoutMs: config.timeoutMs ?? TIMEOUT_MS,
+        },
       )
     } catch {
       throw new EmailGatewayError('unreachable')
@@ -128,7 +133,7 @@ export function createEmailGateway(config: EmailGatewayConfig): EmailGateway {
       if (filters.state) query.set('state', filters.state)
       if (filters.limit !== undefined) query.set('limit', String(filters.limit))
       if (filters.cursor) query.set('cursor', filters.cursor)
-      const res = await read(`/api/topics?${query}`, 'email-gateway GET /api/topics')
+      const res = await read(`/api/topics?${query}`, '/api/topics')
       if (res.status === 400 && filters.cursor) return 'invalid-cursor'
       const list = await parse(res, ListSchema)
       return {
@@ -138,10 +143,7 @@ export function createEmailGateway(config: EmailGatewayConfig): EmailGateway {
     },
 
     async getTopic(id) {
-      const res = await read(
-        `/api/topics/${encodeURIComponent(id)}`,
-        'email-gateway GET /api/topics/:id',
-      )
+      const res = await read(`/api/topics/${encodeURIComponent(id)}`, '/api/topics/:id')
       if (res.status === 404) return null
       const detail = await parse(res, DetailSchema)
       return {

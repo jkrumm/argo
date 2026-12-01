@@ -3,7 +3,7 @@ rows:
   - key: be-argo-cut
     issue: 3783
   - key: be-argo-delete
-    title: 'Argo: delete the files behind 410 routes that got no request in 30 days'
+    title: "Argo: delete the files behind 410 routes that got no request in 30 days"
     after: [be-argo-cut]
     after_needs: shipped
     after_days: 30
