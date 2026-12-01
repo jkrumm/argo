@@ -7,28 +7,33 @@ on:
 permissions:
   contents: read
 
+# A newer push cancels a pull request's stale run; every master commit keeps its verdict.
 concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: true
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The shared gate: checkout, bun from package.json's packageManager, frozen install, `make check`
+  # (the same gates as local). The pin is the basalt-server master commit 2b4967d; move it only to
+  # another commit on that master.
   check:
-    runs-on: ubuntu-latest
+    uses: jkrumm/basalt-server/.github/workflows/check.yml@2b4967d2bc7930d065376ba8b0ec74fa48ddce83
+    with:
+      timeout-minutes: 20
+
+  # Report-only, and only for a tree that passed the gate.
+  fallow:
+    needs: check
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          bun-version: 1.4.3
-      - uses: actions/cache@v6
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          path: ~/.bun/install/cache
-          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-          restore-keys: bun-${{ runner.os }}-
+          bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      # basalt drift (local bin, never `bunx`: it can answer for a cached, different version),
-      # lint, theme guard, format, typechecks, dashboard build and unit tests: the same gates as local `make check`.
-      - run: make check
       - name: fallow analysis (report-only)
         continue-on-error: true
         run: bunx fallow --json | tee fallow-report.json
