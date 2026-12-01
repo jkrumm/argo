@@ -3,7 +3,7 @@
 # (PORT, DATA_DIR, GIT_SHA, CRONS_ENABLED, ...) lives in deploy/com.jkrumm.argo.plist.template.
 #
 # DOCKER_VPS_URL stays unset on purpose: the VPS socket-proxy only listens on the VPS's Docker network, so
-# /docker/vps/* and the VPS half of /summary answer with an error object. The homelab half reads
+# only the homelab proxy is configured (the /docker/* routes answer 410). The homelab socket is
 # http://<HOMELAB_TAILSCALE_IP>:2376 (the API derives it; tailnet grant tag:devhost -> tag:homelab tcp:2376).
 #
 # Assembled by launch.sh after resolution: DATABASE_URL (from ARGO_DB_PASSWORD) and

@@ -45,7 +45,7 @@ If a new route doesn't fit one of these, **expand the taxonomy in this file firs
 - **Path params: camelCase.** `{exerciseId}`, `{channelId}`, `{projectId}` — never `{exercise_id}`.
 - **Query params: camelCase.** `dateFrom`, `dateTo`, `displayOrder`, `sortDir`, `workoutId` — never `date_from`.
 - **Collections plural.** `/workouts`, `/exercises`, `/ticktick/projects`, `/ticktick/tasks` — never `/ticktick/project/{id}` for a nested resource.
-- **Action subroutes are fine** (`/daily-metrics/refresh`, `/ticktick/projects/{id}/tasks/{tid}/complete`) — a personal API isn't strict REST.
+- **Action subroutes are fine** (`/daily-metrics/refresh`, `/reading/sync`) — a personal API isn't strict REST.
 - **Cross-domain analytics live at the top level**, not nested. `/recovery`, `/training-load`, `/fitness-direction` — not `/daily-metrics/recovery`. Daily metrics are the _input_ to recovery, but recovery is its own domain.
 
 ## Required fields on every `detail` block

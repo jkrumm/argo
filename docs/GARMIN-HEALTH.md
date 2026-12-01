@@ -34,7 +34,7 @@ graph LR
     DB[(Postgres · schema argo)]
   end
   subgraph Compute
-    API[Elysia API<br/>GET /daily-metrics]
+    API[Elysia API<br/>GET /daily-metrics/series]
     CLIENT[Dashboard<br/>client-side analytics]
   end
   GC --> GS --> DB

@@ -121,7 +121,7 @@ const RowSchema = z.object({
 })
 
 export interface DemandParams {
-  /** The window to read; the insights reader passes the previous equal period too. */
+  /** The window to read, as ISO bounds. */
   fromIso: string
   toIso: string
   by: (typeof BY)[number]
@@ -131,7 +131,7 @@ export interface DemandParams {
   payer?: readonly z.infer<typeof PayerEnum>[] | undefined
 }
 
-/** `/usage/demand` over one window, shared with the insights reader. */
+/** `/usage/demand` over one window. */
 export async function loadDemand(query: DemandParams) {
   const { fromIso, toIso } = query
   const purposes = query.purpose

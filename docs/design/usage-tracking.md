@@ -184,7 +184,7 @@ an "all".
 
 The "What stands out" strip on Explore is gone: on real data most of it repeated the Quotas cards (the two key caps) or a
 fixed routing policy ("me carries every eval, iu every production call"), and its links left Explore for a tab the reader
-had just come from. `GET /usage/insights` stays for API consumers: fired detectors with their facts, rank and target node, by rules, never by a model.
+had just come from. `GET /usage/insights` (fired detectors, by rules, never by a model) answers 410 since 2026-12-01.
 
 ## Endpoints
 

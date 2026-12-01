@@ -74,7 +74,7 @@ export const myQueries = {
 }
 ```
 
-Eden Treaty maps hyphenated path segments with bracket notation (`api['my-resource']`). Nested paths use chaining: `api.docker.homelab.containers.get()`.
+Eden Treaty maps hyphenated path segments with bracket notation (`api['my-resource']`). Nested paths use chaining: `api.workouts.summary.strength.get()`.
 
 **Nav entry:** see `.claude/rules/basalt-state.md`.
 

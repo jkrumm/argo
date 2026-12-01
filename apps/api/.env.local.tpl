@@ -33,7 +33,7 @@ PORT=4040
 # stray deps). The marginal value of `bun dev` calling Google directly does
 # not justify the extra attack surface.
 #
-# For Google-backed features (calendar, gmail, /summary), use `bun dev:prod-api`
+# For Google-backed features (calendar), use `bun dev:prod-api`
 # instead — the local dashboard proxies /api/* to argo.jkrumm.com which holds
 # the prod tokens. The local /calendar endpoint will return 503 under `bun dev`
 # and the dashboard alert prompts re-auth (intentional behavior).

@@ -70,7 +70,7 @@ graph LR
     API[Elysia API<br/>raw CRUD + per-workout aggregates]
     CLIENT[Dashboard<br/>all analytics client-side]
   end
-  UI -->|POST /workouts + /workout-sets| DB
+  UI -->|POST /workouts with sets| DB
   GC -->|POST /daily-metrics| DB
   WL -->|POST /weight-log| DB
   DB --> API --> CLIENT

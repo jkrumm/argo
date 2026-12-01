@@ -1,8 +1,8 @@
-# API usage page data: IU portal, flow, movers
+# API usage page data: IU portal, flow
 
-Moved from `apps/api/AGENTS.md`. Read before changing `/usage/iu-budget`, `/usage/iu-reconcile`, `flow` or `movers`.
+Moved from `apps/api/AGENTS.md`. Read before changing `/usage/iu-budget`, `/usage/iu-reconcile` or `flow`.
 
-## Usage page data: IU portal, flow, movers
+## Usage page data: IU portal, flow
 
 **IU keys.** IU spend is split per API key, each with its own rolling 30-day $500 cap. The registry is `src/lib/iu-keys.ts` (`IU_KEYS` = `personal`, `athena-team`; labels, per-key `IU_KEY_LIMIT_USD`, `DEFAULT_IU_KEY`, `IuKeyEnum`, `parseIuKey`); adding a key is one entry there (plus the payer CASE and the dashboard registry). `iu_key` is the projected `usage.records.api_key` of IU API rows only (NULL for every other billing); it is not the Claude Max `account` dimension. A NULL `iu_key` on an iu row means "unknown key". Argo's own `aiComplete` calls are logged (`lib/ai-usage.ts`), not written to `usage`: Argo only reads that schema. `iuKey[]` (scalar or array, `IuKeyEnum`) filters `/usage/{timeseries,rhythm,split,flow}` via `buildFilterSql`; `iu_key` is a `groupBy` / `dimension` value (NULL reads `(unset)`). Source `athena-teamchat` (billing iu, key athena-team) reports cost with `cost_source='reported'` and usually no model: `cost_usd` is stored as-is, and a null `model_norm` reads `(unknown model)` in `flow`, `split?by=model_norm` (never folded into `(other)`) and `iu-reconcile` (where it stays one-sided against the portal's model labels). Portal total exceeding tracked for `athena-team` is a known fact (build-phase spend predates the rows), not a bug.
 
