@@ -6,10 +6,10 @@ import { walkingPadQueries } from '../../lib/queries/walking-pad'
 import { ACHIEVEMENT_LAST_SEEN_ID_KEY, ACHIEVEMENT_WATERMARK_KEY } from './constants'
 
 function fireConfetti() {
-  confetti({ particleCount: 80, spread: 70, origin: { y: 0.6, x: 0.5 } })
+  void confetti({ particleCount: 80, spread: 70, origin: { y: 0.6, x: 0.5 } })
   setTimeout(() => {
-    confetti({ particleCount: 40, angle: 60, spread: 55, origin: { x: 0, y: 0.65 } })
-    confetti({ particleCount: 40, angle: 120, spread: 55, origin: { x: 1, y: 0.65 } })
+    void confetti({ particleCount: 40, angle: 60, spread: 55, origin: { x: 0, y: 0.65 } })
+    void confetti({ particleCount: 40, angle: 120, spread: 55, origin: { x: 1, y: 0.65 } })
   }, 200)
 }
 

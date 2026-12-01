@@ -131,10 +131,12 @@ async function main(argument: string | undefined): Promise<number> {
   }
   if (argument === '--check') {
     const difference = specDifference(await Bun.file(SPEC_PATH).text(), built)
+    // oxlint-disable-next-line eslint/no-console -- CLI output is the interface
     if (difference) console.error(difference)
     return difference ? 1 : 0
   }
   if (argument) {
+    // oxlint-disable-next-line eslint/no-console -- CLI output is the interface
     console.error(`unknown argument: ${argument}`)
     return 2
   }

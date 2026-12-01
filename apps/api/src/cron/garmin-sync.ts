@@ -285,9 +285,7 @@ export function createGarminSync({
 
     // Activities — wider window if table is empty.
     try {
-      const [{ total = 0 } = { total: 0 }] = await db
-        .select({ total: count() })
-        .from(garminActivities)
+      const [{ total } = { total: 0 }] = await db.select({ total: count() }).from(garminActivities)
       const windowDays = total === 0 ? ACTIVITIES_INITIAL_BACKFILL_DAYS : BACKFILL_DAYS
       const records = await garmin.activities({
         from: addDays(today, -windowDays),

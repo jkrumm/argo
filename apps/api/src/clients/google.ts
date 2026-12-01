@@ -40,7 +40,7 @@ export function getAuthUrl(state: string, app: GoogleOAuthApp): string {
     access_type: 'offline',
     prompt: 'consent',
   })
-  return `https://accounts.google.com/o/oauth2/v2/auth?${params}`
+  return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
 }
 
 const parseAllowedEmails = (list: string) =>
@@ -575,7 +575,7 @@ async function fetchCalendarEvents({
         maxResults: '250',
       })
       const evRes = await fetchFn(
-        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?${params}`,
+        `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal.id)}/events?${params.toString()}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )
       // A revoked grant must not read as an empty calendar (the list above is cached for an hour).
@@ -609,5 +609,5 @@ async function fetchCalendarEvents({
     }),
   )
 
-  return allEvents.sort((a, b) => a.start.localeCompare(b.start))
+  return allEvents.toSorted((a, b) => a.start.localeCompare(b.start))
 }

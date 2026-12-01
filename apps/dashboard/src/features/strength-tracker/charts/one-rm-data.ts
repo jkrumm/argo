@@ -44,7 +44,7 @@ export function buildMergedPoints(
   const runningMax: Record<string, number | null> = {}
   for (const ex of activeExercises) runningMax[ex] = null
 
-  return [...dateSet].sort().map((date) => {
+  return [...dateSet].toSorted().map((date) => {
     const e1rm: Record<string, number | null> = {}
     const ma: Record<string, number | null> = {}
     const bestSets: Record<string, BestSet> = {}

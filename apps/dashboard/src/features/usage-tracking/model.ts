@@ -174,8 +174,8 @@ export function dropPartialBucket<T extends { date: Date }>(
  * the last point. Null when the newest bucket has ended or nothing precedes it. Same UTC clock as
  * `dropPartialBucket`.
  */
-export function partialSpan<T extends { date: Date }>(
-  points: readonly T[],
+export function partialSpan(
+  points: readonly { date: Date }[],
   now: number,
   grain: 'hour' | 'day' | 'week',
 ): { from: Date; to: Date } | null {

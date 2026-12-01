@@ -27,7 +27,9 @@ type TxPatch = Partial<TxRow>
 function patchRows<T extends TxList | TxRow[] | undefined>(data: T, id: string, patch: TxPatch): T {
   if (data === undefined) return data
   const apply = (rows: TxRow[]) => rows.map((r) => (r.id === id ? { ...r, ...patch } : r))
-  return (Array.isArray(data) ? apply(data) : { ...data, rows: apply((data as TxList).rows) }) as T
+  return (
+    Array.isArray(data) ? apply(data) : { ...(data as TxList), rows: apply((data as TxList).rows) }
+  ) as T
 }
 
 /** The row `id` as any cached list holds it, for the rollback. */

@@ -59,7 +59,7 @@ const isControlChar = (c: string): boolean => {
 export function safeRedirect(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
   if (!raw.startsWith('/') || raw.startsWith('//')) return undefined
-  if (raw.includes('\\') || [...raw].some(isControlChar)) return undefined
+  if (raw.includes('\\') || Array.from(raw).some(isControlChar)) return undefined
   const probe = new URL(raw, 'http://redirect.invalid')
   if (probe.origin !== 'http://redirect.invalid') return undefined
   // Dot segments can normalise to `//host`; judge, and return, the normalised form.

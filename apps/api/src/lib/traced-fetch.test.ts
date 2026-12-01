@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import type { Span } from '@opentelemetry/api'
+import { type Span, SpanStatusCode } from '@opentelemetry/api'
 import {
   BasicTracerProvider,
   InMemorySpanExporter,
@@ -203,7 +203,7 @@ describe('tracedFetch', () => {
     expect(endSpy.calls()).toBe(1)
     const exported = findExported(captured!)
     expect(exported?.attributes['argo.stream.outcome']).toBe('error')
-    expect(exported?.status.code).toBe(2 /* SpanStatusCode.ERROR */)
+    expect(exported?.status.code).toBe(SpanStatusCode.ERROR)
     expect(exported?.events.some((e) => e.name === 'exception')).toBe(true)
   })
 
@@ -222,7 +222,7 @@ describe('tracedFetch', () => {
 
     expect(captured?.isRecording()).toBe(false)
     const exported = findExported(captured!)
-    expect(exported?.status.code).toBe(2 /* SpanStatusCode.ERROR */)
+    expect(exported?.status.code).toBe(SpanStatusCode.ERROR)
     expect(exported?.events.some((e) => e.name === 'exception')).toBe(true)
   })
 

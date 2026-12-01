@@ -9,7 +9,7 @@ export type WeightEntry = { date: string; weight_kg: number }
  * one true value, so averaging is the reading; insertion order is preserved so callers may pass
  * rows ascending or descending.
  */
-export function foldWeightByDate<T extends WeightEntry>(rows: T[]): WeightEntry[] {
+export function foldWeightByDate(rows: WeightEntry[]): WeightEntry[] {
   const byDate = new Map<string, number[]>()
   for (const r of rows) {
     const existing = byDate.get(r.date)

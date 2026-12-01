@@ -28,7 +28,10 @@ let calls: Call[] = []
 function stubFetch(respond: () => Response | Promise<Response>) {
   calls = []
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls.push({ url: String(input), init: init ?? {} })
+    calls.push({
+      url: input instanceof Request ? input.url : String(input),
+      init: init ?? {},
+    })
     return respond()
   }) as typeof fetch
 }
@@ -97,7 +100,7 @@ describe('unlockVault', () => {
   })
 
   it('never puts the key into a thrown error or a returned outcome', async () => {
-    stubFetch(() => Promise.reject(new TypeError(`failed for ${'x'}`)))
+    stubFetch(() => Promise.reject(new TypeError('failed for x')))
     const outcome = await mod.unlockVault(VAULT_KEY)
     expect(JSON.stringify(outcome)).not.toContain(VAULT_KEY)
   })

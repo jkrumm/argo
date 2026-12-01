@@ -32,6 +32,7 @@ export function createDraftWriter<T>(
       .catch(() => undefined)
       .then(() => {
         inFlight -= 1
+        return undefined
       })
   }
 

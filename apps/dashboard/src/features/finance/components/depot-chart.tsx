@@ -286,7 +286,7 @@ function createLineLabels(series: ISeriesApi<'Candlestick'> | ISeriesApi<'Line'>
       },
     }),
   }
-  const primitive: ISeriesPrimitive<Time> = {
+  const primitive: ISeriesPrimitive = {
     attached: ({ requestUpdate }) => {
       update = requestUpdate
     },

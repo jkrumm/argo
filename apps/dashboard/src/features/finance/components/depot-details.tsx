@@ -3,14 +3,7 @@ import { EmptyState, Section, StatGroup } from 'basalt-ui'
 import type { StatStripCell } from 'basalt-ui'
 import { BasaltDataTable, createColumnHelper } from 'basalt-ui/table'
 import { reportWriteError, useOrderWrites } from '../api/mutations'
-import type {
-  useAllOpenOrders,
-  useAllTrades,
-  useDepotStats,
-  useDepotTrades,
-  useOpenOrders,
-  usePlans,
-} from '../api/queries'
+import type { useDepotStats, useDepotTrades, useOpenOrders, usePlans } from '../api/queries'
 import { FinanceApiError } from '../api/client'
 import type { DepotOrder, DepotPlan, DepotPosition, DepotStats, DepotTrade } from '../api/types'
 import { isLikelyFilled, LIKELY_FILLED, priceText, signedPercent } from '../lib/depot-chart'
@@ -189,8 +182,8 @@ function statsCells(
 /** One instrument the view is about: the row itself, or an ETF that tracks the index. */
 export type Holding = { isin: string; name: string; position: DepotPosition | undefined }
 
-type TradesQuery = ReturnType<typeof useDepotTrades> | ReturnType<typeof useAllTrades>
-type OrdersQuery = ReturnType<typeof useOpenOrders> | ReturnType<typeof useAllOpenOrders>
+type TradesQuery = ReturnType<typeof useDepotTrades>
+type OrdersQuery = ReturnType<typeof useOpenOrders>
 
 /** What the statistics of one instrument say, or that there are none to total yet. */
 function Statistics({ stats }: { stats: StatsQuery }) {

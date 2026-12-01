@@ -73,7 +73,7 @@ describe('aiComplete()', () => {
     expect(out).toBe('Hallo aus der EU')
 
     const call = calls.find((c) => c.url.endsWith('/chat/completions'))
-    const sent = JSON.parse(String(call?.body)) as {
+    const sent = JSON.parse(call?.body as string) as {
       stream: boolean
       messages: Array<{ role: string; content: string }>
     }
@@ -228,8 +228,8 @@ describe('aiComplete()', () => {
     const out = await aiComplete('Make a title', { deps: buildDeps(fetchImpl) })
     expect(out).toBe('Second attempt content')
     expect(calls).toHaveLength(2)
-    const firstBody = JSON.parse(String(calls[0]?.body)) as { max_completion_tokens: number }
-    const secondBody = JSON.parse(String(calls[1]?.body)) as { max_completion_tokens: number }
+    const firstBody = JSON.parse(calls[0]?.body as string) as { max_completion_tokens: number }
+    const secondBody = JSON.parse(calls[1]?.body as string) as { max_completion_tokens: number }
     expect(firstBody.max_completion_tokens).toBe(AI_DEFAULT_MAX_COMPLETION_TOKENS)
     expect(secondBody.max_completion_tokens).toBe(AI_DEFAULT_MAX_COMPLETION_TOKENS * 2)
   })

@@ -33,7 +33,7 @@ interface CycleRow extends CycleInput {
 /** An instant from SQL's ISO text; null when absent or not a date (never an Invalid Date). */
 function parseInstant(value: unknown): Date | null {
   if (value === null || value === undefined) return null
-  const date = new Date(String(value))
+  const date = new Date(String(value as unknown))
   return Number.isNaN(date.getTime()) ? null : date
 }
 

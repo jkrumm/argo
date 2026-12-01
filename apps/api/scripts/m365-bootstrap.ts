@@ -58,7 +58,7 @@ function parseArgs(): CliArgs {
   const targetArg = raw.find((a) => a.startsWith('--target='))?.split('=')[1]
   const target = (targetArg ?? 'local') as CliArgs['target']
   if (target !== 'local' && target !== 'prod') {
-    console.error(`--target must be "local" or "prod", got "${target}"`)
+    console.error(`--target must be "local" or "prod", got "${String(target)}"`)
     process.exit(1)
   }
   return { target }

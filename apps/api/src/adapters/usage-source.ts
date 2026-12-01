@@ -519,10 +519,10 @@ export function createUsageSource(db: Db): UsageSource {
       )
       return rows.map((r): CreditCycleRow => ({
         account: String(r['account']),
-        cycleStart: r['cycle_start'] === null ? null : String(r['cycle_start']),
-        cycleEnd: r['cycle_end'] === null ? null : String(r['cycle_end']),
+        cycleStart: r['cycle_start'] === null ? null : String(r['cycle_start'] as unknown),
+        cycleEnd: r['cycle_end'] === null ? null : String(r['cycle_end'] as unknown),
         grantUsd: Number(r['grant_usd']),
-        closedAt: r['closed_at'] === null ? null : String(r['closed_at']),
+        closedAt: r['closed_at'] === null ? null : String(r['closed_at'] as unknown),
         reconciledUsd: numberOrNull(r['reconciled_usd']),
         unspentUsd: numberOrNull(r['unspent_usd']),
       }))
@@ -562,7 +562,8 @@ export function createUsageSource(db: Db): UsageSource {
           day: String(r['day']),
           usd: Number(r['usd']),
         })),
-        refreshedAt: refreshedAt === null || refreshedAt === undefined ? null : String(refreshedAt),
+        refreshedAt:
+          refreshedAt === null || refreshedAt === undefined ? null : String(refreshedAt as unknown),
       }
     },
 
@@ -573,7 +574,7 @@ export function createUsageSource(db: Db): UsageSource {
         ),
       )
       const first = row?.['first_ts']
-      return first === null || first === undefined ? null : String(first)
+      return first === null || first === undefined ? null : String(first as unknown)
     },
 
     async creditDemand({ now, windowMs, picksReadable }) {

@@ -346,7 +346,7 @@ function normRelease(raw: RawRelease): Release {
     description: raw.description ?? null,
     createdAt: raw.created_at,
     releasedAt: raw.released_at ?? null,
-    webUrl: raw._links?.self ?? null,
+    webUrl: raw['_links']?.self ?? null,
   }
 }
 

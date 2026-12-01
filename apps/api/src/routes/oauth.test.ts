@@ -15,7 +15,8 @@ afterAll(() => {
 
 // Google's two endpoints: the token exchange succeeds, so only the guards stand between a callback and the store.
 const google = (async (input) => {
-  if (String(input).includes('userinfo')) return Response.json({ email: 'Owner@example.com' })
+  if (String(input as unknown).includes('userinfo'))
+    return Response.json({ email: 'Owner@example.com' })
   return Response.json({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600 })
 }) satisfies typeof tracedFetch
 

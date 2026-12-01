@@ -4,7 +4,6 @@ import type {
   ISeriesPrimitive,
   Logical,
   SeriesType,
-  Time,
 } from 'lightweight-charts'
 
 /**
@@ -64,7 +63,7 @@ export function createNextExecutionLine(series: ISeriesApi<SeriesType>) {
     }),
   }
 
-  const primitive: ISeriesPrimitive<Time> = {
+  const primitive: ISeriesPrimitive = {
     attached: (params) => {
       chart = params.chart
       update = params.requestUpdate

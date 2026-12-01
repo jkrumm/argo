@@ -92,7 +92,7 @@ export default function MomentumChart({ params }: { params: StrengthQueryParams 
     },
   ]
 
-  const latestVel = [...chartData].reverse().find((d) => d.velocity !== null)?.velocity ?? null
+  const latestVel = chartData.toReversed().find((d) => d.velocity !== null)?.velocity ?? null
   const dir = directionFromVelocity(latestVel)
   // With no session in the window the last velocity describes an older window: say so instead.
   // Freshness reads the full record (the table's query, prefetched by the loader): a page window

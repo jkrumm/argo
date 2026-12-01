@@ -3,7 +3,6 @@ import type {
   ISeriesApi,
   ISeriesPrimitive,
   SeriesType,
-  Time,
   UTCTimestamp,
 } from 'lightweight-charts'
 
@@ -118,7 +117,7 @@ export function createHollowMarkers(series: ISeriesApi<SeriesType>) {
     }),
   }
 
-  const primitive: ISeriesPrimitive<Time> = {
+  const primitive: ISeriesPrimitive = {
     attached: (params) => {
       chart = params.chart
       update = params.requestUpdate

@@ -78,7 +78,7 @@ export function exerciseLabel(id: string): string {
   return EXERCISES.find((e) => e.value === (id as ExerciseKey))?.label ?? id
 }
 
-export function metricLabel(metric: MetricKey | string): string {
+export function metricLabel(metric: string): string {
   return METRICS.find((m) => m.value === (metric as MetricKey))?.label ?? metric
 }
 

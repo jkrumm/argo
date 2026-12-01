@@ -48,7 +48,7 @@ export function createApp(deps: AppDeps) {
         const span = trace.getActiveSpan()
         if (span) {
           span.recordException(error as Error)
-          span.setStatus({ code: SpanStatusCode.ERROR, message: String(error) })
+          span.setStatus({ code: SpanStatusCode.ERROR, message: String(error as unknown) })
         }
       })
       .use(

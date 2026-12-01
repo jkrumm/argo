@@ -565,7 +565,7 @@ async function resolveSprintId(ref: SprintRef, boardId: number): Promise<number 
   }
   // Future sprints come back in chronological order; pick the earliest.
   if (ref === 'next') {
-    return [...list].sort((a, b) => {
+    return list.toSorted((a, b) => {
       const aT = a.startDate ? Date.parse(a.startDate) : Number.MAX_SAFE_INTEGER
       const bT = b.startDate ? Date.parse(b.startDate) : Number.MAX_SAFE_INTEGER
       return aT - bT
@@ -886,4 +886,5 @@ export async function addComment(key: string, input: AddCommentInput): Promise<{
 }
 
 // Export for tests
+// oxlint-disable-next-line eslint/no-underscore-dangle -- the tests import this external name
 export const __test = { textToAdf, normalizeLink }

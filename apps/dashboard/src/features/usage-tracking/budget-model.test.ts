@@ -300,6 +300,7 @@ describe('token accounting', () => {
   })
 })
 
+// oxlint-disable-next-line typescript/no-redundant-type-constituents -- the Pick keeps subTool and model required in this helper
 const flow = (over: Partial<FlowRow> & Pick<FlowRow, 'subTool' | 'model'>): FlowRow => ({
   source: 'agent-gateway-iu',
   cost: 0,

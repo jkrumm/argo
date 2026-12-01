@@ -57,7 +57,10 @@ export const paperQueries = {
   documentText: (id: string) =>
     queryOptions({
       queryKey: [...paperQueries.all(), 'document-text', id] as const,
-      queryFn: async () => String(unwrap(await api.paper.docs({ id }).text.get())),
+      queryFn: async () => {
+        const text = unwrap(await api.paper.docs({ id }).text.get())
+        return typeof text === 'string' ? text : JSON.stringify(text)
+      },
       staleTime: 10 * 60_000,
       retry: 1,
     }),

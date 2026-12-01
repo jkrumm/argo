@@ -198,6 +198,7 @@ export function startTelemetry(config: Config) {
         // Console only: the log pipeline is what is closing.
         // eslint-disable-next-line no-console
         if (result.status === 'rejected')
+          // oxlint-disable-next-line eslint/no-console -- the telemetry sink failed; stderr is the last channel
           console.warn('telemetry flush failed', String(result.reason))
       }
     },
@@ -262,7 +263,7 @@ export const log = {
             'exception.stacktrace': err.stack ?? '',
           }
         : err !== undefined
-          ? { 'exception.message': String(err) }
+          ? { 'exception.message': String(err as unknown) }
           : {}
     // eslint-disable-next-line no-console
     console.error(message, err ?? '', attributes ?? '')

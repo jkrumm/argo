@@ -9,6 +9,7 @@ const call = (deps: ReturnType<typeof fakeDeps>, path: string, init: RequestInit
   createApp(deps).handle(
     new Request(`http://localhost${path}`, {
       ...init,
+      // oxlint-disable-next-line typescript/no-misused-spread -- init.headers is a plain record in these calls; the spread is intended
       headers: { ...AUTH, 'content-type': 'application/json', ...init.headers },
     }),
   )
@@ -63,6 +64,7 @@ describe('reading routes (no database)', () => {
     })
     const deps = fakeDeps({ hardcover })
     const first = call(deps, '/reading/sync', { method: 'POST' })
+    // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- pulls is advanced by the fake's myShelf on another tick
     while (pulls === 0) await Bun.sleep(5)
     const second = await call(deps, '/reading/sync', { method: 'POST' })
     expect(await second.json()).toEqual({ upserted: 0, errors: 0 })

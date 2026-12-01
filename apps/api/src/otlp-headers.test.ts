@@ -29,7 +29,7 @@ beforeAll(() => {
 })
 
 afterAll(() => {
-  upstream.stop(true)
+  void upstream.stop(true)
   if (previousHeaders === undefined) delete process.env['OTEL_EXPORTER_OTLP_HEADERS']
   else process.env['OTEL_EXPORTER_OTLP_HEADERS'] = previousHeaders
 })

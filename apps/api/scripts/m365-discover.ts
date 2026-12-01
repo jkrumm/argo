@@ -139,6 +139,7 @@ interface ToolCallResult {
 
 // MCP server wraps responses as { content: [{type:'text', text: JSON-string}] }
 // where JSON-string carries the actual payload (search results OR a schema).
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- callers name the payload shape with an explicit type argument
 function unwrap<T>(r: unknown): T {
   const tc = r as ToolCallResult
   if (tc.structuredContent !== undefined) return tc.structuredContent as T

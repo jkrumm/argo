@@ -44,6 +44,7 @@ export const fakeConfig = () =>
   parseEnv({ DATABASE_URL: 'postgres://fake.invalid/argo', API_SECRET: FAKE_API_SECRET })
 
 // A store has no fake: a test that needs the database is a `*.server.test.ts` on a real Postgres.
+// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a Proxy stand-in: any access throws, no real Db is built
 const noDatabase = new Proxy({} as Db, {
   get: (_, key) => {
     throw new Error(`fake deps have no database (read ${String(key)})`)

@@ -64,6 +64,7 @@ if (typeof window !== 'undefined') {
 
     // Document titles and issuers in the page address never reach the exporter.
     if (!installDocumentPrivacy(trace.getTracerProvider())) {
+      // oxlint-disable-next-line eslint/no-console -- a missing scrubber is only reported here, nothing else signals it
       console.warn('argo: the document address scrubber could not be installed')
     }
 

@@ -163,6 +163,7 @@ describe('uptime-kuma client: start and stop', () => {
     const calls: string[] = []
     const client = new UptimeKumaClient(
       { ...config, url: '' },
+      // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- a stub socket: only the connect call is observed
       { connect: () => (calls.push('connect'), {} as Socket) },
     )
     client.start()

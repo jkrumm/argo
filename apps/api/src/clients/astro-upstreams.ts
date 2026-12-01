@@ -114,6 +114,7 @@ function cacheKey(source: UpstreamSource, lat: number, lon: number, days: number
   return `${source}:${lat.toFixed(2)}:${lon.toFixed(2)}:${days}`
 }
 
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- callers name the cached shape with an explicit type argument
 function getCached<T extends CacheValue>(key: string): T | undefined {
   const entry = cache.get(key)
   if (entry === undefined) return undefined

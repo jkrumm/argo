@@ -58,7 +58,7 @@ export async function geocodeCity(city: string): Promise<ResolvedLocation | null
     language: 'en',
     format: 'json',
   })
-  const res = await tracedFetch(`${OPEN_METEO_GEOCODING}?${params}`, undefined, {
+  const res = await tracedFetch(`${OPEN_METEO_GEOCODING}?${params.toString()}`, undefined, {
     timeoutMs: 10_000,
   })
   if (!res.ok) throw new Error(`Open-Meteo geocoding error: ${res.status}`)

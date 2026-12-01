@@ -103,7 +103,7 @@ export default function AlignmentMatrixChart({ params }: { params: StrengthQuery
               const bg = cellBg(cell.verdictType)
               const tooltipLabel =
                 cell.dates.length > 0
-                  ? cell.dates.slice().sort().reverse().slice(0, 8).join(', ')
+                  ? cell.dates.toSorted().toReversed().slice(0, 8).join(', ')
                   : 'No sessions'
 
               return (

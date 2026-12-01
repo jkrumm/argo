@@ -19,6 +19,7 @@ class Catch extends Component<Props, State> {
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     // The query layer already reports the failure; this keeps the component stack beside it.
+    // oxlint-disable-next-line eslint/no-console -- the error boundary alone holds the component stack
     console.warn(`flow: ${this.props.noun} failed to load`, error.message, info.componentStack)
   }
 

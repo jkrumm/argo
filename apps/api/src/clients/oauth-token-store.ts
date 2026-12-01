@@ -36,6 +36,7 @@ export function createTokenStore(dataDir: string) {
     return run
   }
 
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- callers name the provider's shape with an explicit type argument
   function read<T>(provider: string): T | undefined {
     return readAll()[provider] as T | undefined
   }

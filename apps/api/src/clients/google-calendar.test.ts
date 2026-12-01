@@ -6,7 +6,7 @@ function setup() {
   const requests: string[] = []
   let clock = 0
   const fetchFn = (async (input) => {
-    const url = String(input)
+    const url = String(input as unknown)
     requests.push(url.includes('/calendarList') ? 'list' : 'events')
     const items = url.includes('/calendarList') ? [{ id: 'a', summary: 'A' }] : []
     return Response.json({ items })
@@ -23,7 +23,7 @@ function setup() {
 describe('listCalendarEvents', () => {
   test('asks for a new consent when the events answer 401, not for an empty calendar', async () => {
     const fetchFn = (async (input) =>
-      String(input).includes('/calendarList')
+      String(input as unknown).includes('/calendarList')
         ? Response.json({ items: [{ id: 'a', summary: 'A' }] })
         : new Response('revoked', { status: 401 })) as typeof tracedFetch
     const list = createCalendarEventLister({ getToken: async () => 'token', fetchFn })

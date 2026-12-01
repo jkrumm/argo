@@ -51,7 +51,7 @@ export const metaOptions = queryOptions({
 export const useMeta = () => useQuery(metaOptions)
 
 /** `month` `''` asks for the service's current budget month. */
-export const useMonthStatus = (month: Month | '') =>
+export const useMonthStatus = (month: Month) =>
   useQuery({
     queryKey: [...FINANCE_DATA, 'month-status', month],
     queryFn: () => financeGet<MonthStatus>('/month-status', { month }),

@@ -99,7 +99,7 @@ describe('/workouts/summary/* over the fake stores', () => {
       await call(`/workouts/summary/weekly-volume?${WINDOW}&exercises=bench_press`),
     )
     expect(body.byExercise[0].exercise_name).toBe('Bench Press')
-    expect(Object.keys(body.byExercise[0].landmarks).sort()).toEqual(['mav', 'mev', 'mrv'])
+    expect(Object.keys(body.byExercise[0].landmarks).toSorted()).toEqual(['mav', 'mev', 'mrv'])
   })
 
   it('readiness: is empty with fewer than 7 days of Garmin data', async () => {

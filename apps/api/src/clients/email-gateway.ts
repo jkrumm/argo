@@ -144,7 +144,7 @@ export function createEmailGateway(config: EmailGatewayConfig): EmailGateway {
       if (filters.state) query.set('state', filters.state)
       if (filters.limit !== undefined) query.set('limit', String(filters.limit))
       if (filters.cursor) query.set('cursor', filters.cursor)
-      const res = await read(`/api/topics?${query}`, '/api/topics')
+      const res = await read(`/api/topics?${query.toString()}`, '/api/topics')
       if (res.status === 400 && filters.cursor) return 'invalid-cursor'
       const list = await parse(res, ListSchema)
       return {

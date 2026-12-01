@@ -7,7 +7,7 @@ type Call = { query: string; variables: Record<string, unknown>; authorization: 
 function graphql(answer: (call: Call) => unknown, status = 200) {
   const calls: Call[] = []
   const fetchImpl = async (_url: string, init?: RequestInit) => {
-    const body = JSON.parse(String(init?.body)) as {
+    const body = JSON.parse(init?.body as string) as {
       query: string
       variables: Record<string, unknown>
     }

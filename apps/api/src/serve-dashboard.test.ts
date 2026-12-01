@@ -81,7 +81,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  upstream.stop(true)
+  void upstream.stop(true)
   if (sandbox?.startsWith(join(tmpdir(), 'argo-dashboard-'))) {
     await rm(sandbox, { recursive: true, force: true })
   }
@@ -415,7 +415,7 @@ describe('OTLP relay', () => {
   it('answers 502 and logs one throttled stderr line per path on a network failure', async () => {
     const dead = Bun.serve({ port: 0, fetch: () => new Response() })
     const port = dead.port
-    dead.stop(true)
+    void dead.stop(true)
     const unreachable = createDashboardHandler(app, {
       dir: sandbox,
       otlpEndpoint: `http://127.0.0.1:${port}/`,
@@ -509,7 +509,7 @@ describe('OTLP relay', () => {
       expect(String(warn.mock.calls[0]?.[0])).toContain('TimeoutError')
     } finally {
       warn.mockRestore()
-      slowUpstream.stop(true)
+      void slowUpstream.stop(true)
     }
   })
 
@@ -529,7 +529,7 @@ describe('OTLP relay', () => {
       expect(String(warn.mock.calls[0]?.[0])).toContain('TimeoutError')
     } finally {
       warn.mockRestore()
-      hanging.stop(true)
+      void hanging.stop(true)
     }
   })
 })
