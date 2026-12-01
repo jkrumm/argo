@@ -6,7 +6,8 @@ Lookup material moved out of the root AGENTS.md. Nothing here is loaded by defau
 
 ```bash
 ./node_modules/.bin/basalt-ui sync --check    # managed files match the installed basalt-ui
-bun run lint                                  # oxlint + basalt-ui check-theme
+bun node_modules/basalt-config/src/pins.ts   # the four tool pins match basalt-config
+bun run lint                                  # type-aware oxlint --deny-warnings + basalt-ui check-theme
 bun run format:check                          # oxfmt
 bun run --cwd apps/api typecheck
 bun run --cwd apps/dashboard typecheck        # route tree, app, node and test files (tsconfig.test.json)

@@ -16,8 +16,8 @@
     "m365:auth:prod": "op run --account tkrumm --env-file=apps/api/.env.local.tpl -- bun run --cwd apps/api m365:auth:prod",
     "google:auth": "printf 'http://localhost:4040/oauth/google/init' | pbcopy && echo 'http://localhost:4040/oauth/google/init' && echo 'Copied to clipboard — paste into a browser to authorize.'",
     "google:auth:prod": "printf 'https://argo.jkrumm.com/api/oauth/google/init' | pbcopy && echo 'https://argo.jkrumm.com/api/oauth/google/init' && echo 'Copied to clipboard — paste into a browser to authorize.'",
-    "lint": "oxlint . && ./node_modules/.bin/basalt-ui check-theme",
-    "lint:fix": "oxlint --fix .",
+    "lint": "oxlint --type-aware --deny-warnings . && ./node_modules/.bin/basalt-ui check-theme",
+    "lint:fix": "oxlint --type-aware --fix .",
     "typecheck:scripts": "tsc -p scripts/tsconfig.json",
     "verify:pages": "bun scripts/verify-pages.ts",
     "check:theme": "./node_modules/.bin/basalt-ui check-theme",
@@ -27,15 +27,17 @@
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",
+    "basalt-config": "1.0.0",
     "basalt-ui": "2.29.0",
     "chrome-launcher": "1.2.3",
     "concurrently": "^10.0.7",
     "lefthook": "^2.2.2",
     "lighthouse": "13.6.0",
-    "oxfmt": "^0.78.0",
-    "oxlint": "^1.93.0",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2008",
     "playwright-core": "1.65.0",
-    "typescript": "^7.0.2"
+    "typescript": "7.0.2"
   },
   "overrides": {
     "maplibre-gl": "6.10.0",

@@ -10,4 +10,4 @@
 # supply-chain compromise (hijacked maintainer accounts, typosquats); that threat
 # model doesn't apply to a package we cut ourselves. Every other dependency keeps
 # the full 3-day cooldown.
-minimumReleaseAgeExcludes = ["basalt-ui"]
+minimumReleaseAgeExcludes = ["basalt-ui", "basalt-config"]
