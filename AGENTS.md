@@ -38,6 +38,8 @@ Dev needs the shared Postgres and ClickStack cluster from `~/SourceRoot/vps` (fi
 a dashboard `vite build`, the dashboard tests and both API test tiers (`*.test.ts` DB-free, `*.server.test.ts` on a private Postgres 18; `apps/api/AGENTS.md` §Test tiers). Non-zero on the first
 failure; writes only the gitignored `apps/dashboard/dist`.
 
+`basalt-ui sync` (basalt-ui 2.29) re-seeds `.oxfmtrc.json`, which oxfmt refuses beside `oxfmt.config.mts`: delete it again after a sync.
+
 The individual gates and the server tier's launcher: `docs/reference.md` §Validate commands.
 
 ## Deploy
