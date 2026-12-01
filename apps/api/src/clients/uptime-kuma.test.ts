@@ -107,6 +107,7 @@ function started() {
   const handlers = new Map<string, Handler>()
   const emitted: string[] = []
   let connected: { url: string } | null = null
+  let connects = 0
   let disconnected = false
   const socket = {
     on: (event: string, fn: Handler) => handlers.set(event, fn),
@@ -123,6 +124,7 @@ function started() {
   const runtime: UptimeKumaRuntime = {
     connect: (url) => {
       connected = { url }
+      connects += 1
       return socket as unknown as Socket
     },
     now: () => nowMs,
@@ -143,6 +145,7 @@ function started() {
       for (const tick of timers.values()) tick()
     },
     connected: () => connected,
+    connects: () => connects,
     disconnected: () => disconnected,
   }
 }
@@ -202,5 +205,8 @@ describe('uptime-kuma client: start and stop', () => {
     await run.client.stop()
     expect(run.timers.size).toBe(0)
     expect(run.disconnected()).toBe(true)
+    run.client.start()
+    expect(run.connects()).toBe(2)
+    expect(run.timers.size).toBe(1)
   })
 })
