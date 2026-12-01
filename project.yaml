@@ -12,10 +12,14 @@ signals:
   github:
     author: jkrumm
     since: 2026-11-07T06:30:00Z
-# The unit suites (Makefile `test`) may run on the factory's Linux step host when the mini's test line would make a lead
-# wait longer (`$(call slot,unit)`). Checked by reading the suites: no database (test:api, the DB run, stays home), no
-# browser, no shell tool beyond bun, and the generated clients they import are committed (apps/api/src/generated).
+# Two steps, each run by a Makefile target through `$(call slot,<step>)`. `unit` (`make test`, the fast tier) may run on
+# the factory's Linux step host: it needs no database, no browser and no shell tool beyond bun, and the generated clients
+# it imports are committed (apps/api/src/generated). `server` (`make test-server`, the `*.server.test.ts` files) starts a
+# private PostgreSQL 18 (scripts/lib/private-pg.sh); the step host has 16, so it stays home. CI runs both tiers
+# (`make check`, with Postgres 18 installed by the workflow's setup).
 steps:
   unit:
     make: test
     remote: true
+  server:
+    make: test-server

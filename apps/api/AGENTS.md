@@ -21,7 +21,7 @@ bun dev
 
 ### Migrations
 
-Generated SQL files live in `apps/api/drizzle/`, committed to git, and applied automatically on boot via `runMigrations()` in `src/db/index.ts`. **There is no manual prod migrate step** — `make deploy` (root `AGENTS.md` §Deploy) boots the new release, which migrates before serving traffic. Boot migrations hold a Postgres advisory lock, so overlapping boots serialise.
+Generated SQL files live in `apps/api/drizzle/`, committed to git, and applied automatically on boot via `runMigrations()` in `src/db/index.ts` (before `compose.ts` builds the pool). **There is no manual prod migrate step** — `make deploy` (root `AGENTS.md` §Deploy) boots the new release, which migrates before serving traffic. Boot migrations hold a Postgres advisory lock, so overlapping boots serialise.
 
 The migration journal lives in `argo.__drizzle_migrations` (argo's own schema), not the default shared `drizzle` schema — set via `migrations.schema` in `drizzle.config.ts` and `migrationsSchema` in `runMigrations()`. See `~/SourceRoot/vps/AGENTS.md` → "Postgres Schema Model" for the cluster-wide convention.
 
@@ -43,109 +43,39 @@ bun db:migrate
 git add apps/api/drizzle apps/api/src/db/schema.ts
 ```
 
-**Sync ordering gotcha.** `bun db:sync` uses `pg_dump --clean --if-exists`, so it **wipes** whatever's in your local `argo` schema and replaces it with prod's. Run `db:sync` _before_ generating a new migration (so you test against prod-shaped data), never _after_ — otherwise your unreleased migration gets wiped from the local DB. The SQL files in git are untouched either way; just re-run `bun db:migrate` to re-apply.
-
 ## Adding a Route
 
-### 1. Schema changes (if needed)
-
-Add columns or a new table to `src/db/schema.ts` under the `argo` pgSchema:
+The API is `createApp(deps)` (`src/app.ts`): it reads no environment variable and no module-level `db`. `src/index.ts` parses the environment once and builds the real deps in `src/compose.ts`. A route is a factory over the ports it needs; its test calls `createApp` with fakes. Schema change first, if any: `src/db/schema.ts`, then `bun run --cwd apps/api db:generate` and `bun db:migrate`.
 
 ```ts
-import { pgSchema, serial, text } from 'drizzle-orm/pg-core'
-
-const argo = pgSchema('argo')
-
-export const myTable = argo.table('my_table', {
-  id: serial('id').primaryKey(),
-  name: text('name').notNull(),
-})
-```
-
-Then generate and apply:
-
-```bash
-bun run --cwd apps/api db:generate
-bun db:migrate
-```
-
-### 2. Create the route file
-
-`src/routes/<resource>.ts`:
-
-```ts
-import { Elysia } from 'elysia'
-import { z } from 'zod'
-import { count } from 'drizzle-orm'
-import { db } from '../db/index.js'
-import { myTable } from '../db/schema.js'
-
-const QuerySchema = z.object({
-  page: z.number().int().min(1).default(1).optional(),
-  limit: z.number().int().min(1).max(200).default(50).optional(),
-  sort: z.enum(['name', 'id']).default('id').optional(),
-  order: z.enum(['asc', 'desc']).default('desc').optional(),
-})
-
-const ItemSchema = z.object({
-  id: z.number().int(),
-  name: z.string(),
-})
-
-export const myResourceRoutes = new Elysia({ prefix: '/my-resource' }).get(
-  '',
-  async ({ query }) => {
-    const { page = 1, limit = 50 } = query
-    const [rows, [countRow]] = await Promise.all([
-      db
-        .select()
-        .from(myTable)
-        .limit(limit)
-        .offset((page - 1) * limit),
-      db.select({ count: count() }).from(myTable),
-    ])
-    return { data: rows, total: Number(countRow?.count ?? 0) }
-  },
-  {
-    query: QuerySchema,
-    response: z.object({ data: z.array(ItemSchema), total: z.number().int() }),
-    detail: {
-      tags: ['Strength'], // MUST be from the enum in .claude/rules/openapi.md
-      summary: 'List my resources',
-      description:
-        'Returns a paginated list of my resources, newest first. page is 1-indexed; limit caps at 200. Use ?sort=name to alphabetize. For a single resource use GET /my-resource/{id}.',
-      security: [{ BearerAuth: [] }],
-    },
-  },
-)
-```
-
-### 3. Mount in `src/app.ts`
-
-Inside `buildApp()`, after the `authGuard` `.use()` (`src/index.ts` only boots the listener — it imports the built `app` from `app.ts`):
-
-```ts
-import { myResourceRoutes } from './routes/my-resource.js'
-
-export function buildApp() {
-  return (
-    new Elysia()
-      // ...existing plugins and auth guard...
-      .use(myResourceRoutes)
-  )
+// src/routes/gym.ts
+export function createGymRoutes({ db }: Pick<AppDeps, 'db'>) {
+  return new Elysia({ prefix: '/gym' }).get('', async () => loadGym(db), {
+    response: GymSchema,
+    detail: { tags: ['Strength'], summary: '…', description: '…', security: [{ BearerAuth: [] }] },
+  })
 }
 ```
 
-### 4. Add tests, then `make spec`
+`detail` needs a tag from `.claude/rules/openapi.md` and a description that says when to call the route. Pagination, naming, transactions: `.claude/rules/routes.md`.
 
-`src/routes/<resource>.test.ts` (example: `docs/api/tests.md` §A new route test). Then run `make spec` and commit `openapi.json`.
+**A group adds a port and mounts its routes** (each step touches a different file, so groups rarely conflict):
 
-### Cross-references
+1. `src/ports/<group>.ts`: the dependency as a type with one method per thing the routes ask (`Garmin`, not the client class), and its fake in `src/ports/fakes.ts`.
+2. `src/ports/deps.ts`: `AppDeps = CoreDeps & <Group>Ports`.
+3. `src/compose.ts`: one line in `deps` that builds the real adapter from `config`; a poller or job goes into `jobs`, a pool or socket into `release`.
+4. `src/app.ts`: replace the group's `.use(...)` lines with `.use(createXRoutes(deps))`, below `createAuthGuard`. Above it a route is public; the public paths are `GET /`, `GET /health` and `GET /oauth/google/{init,callback}`.
+5. Test: `createApp(fakeDeps({ garmin: fakeGarmin() })).handle(new Request('http://localhost/…'))`. A test that needs a real Postgres is `<name>.server.test.ts` and takes `db` from the run's `DATABASE_URL`.
+6. `make spec`, commit `openapi.json`. Also read `.claude/rules/elysia-zod.md` (Zod limits) and `weekly-aggregation.md`.
 
-- `.claude/rules/routes.md` — pagination shape, summary endpoints, naming, transactions
-- `.claude/rules/openapi.md` — `detail` block requirements and tag names
-- `.claude/rules/elysia-zod.md` — Zod constraints specific to `@elysiajs/openapi`
-- `.claude/rules/weekly-aggregation.md` — "by week" = Mon–Sun via `lib/week.ts`, keyed by the Monday date; never trailing-7d
+Until a group has moved, its files still import `env`, `db`, `client` and `authGuard`: they read on first use, so the root builds with no variable set. The last group row deletes them, and `src/test/app.ts`.
+
+## Test tiers
+
+- `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.
+- `*.server.test.ts` needs Postgres: `bun test:api` (`scripts/test.sh`) starts a private PostgreSQL 18 in a temp directory (unix socket, no port; `initdb` from `postgresql@18` or `PG_BIN_DIR`), loads schema `usage` from the committed `src/test/fixtures/usage-schema.sql`, runs the tier and deletes the cluster. It touches no shared database. `scripts/gen-usage-fixture.sh` rebuilds the fixture from a usage-tracker checkout when one of its migrations changes the schema.
+- `make check` and CI run both tiers; the workflow installs Postgres 18 for the second. `basalt-server/test` is not on npm, so the launcher stays this script.
+- Measured, the mini: fast tier (dashboard and API) 12 s, server tier 9 s. CI: **CI**
 
 ## The committed spec
 
@@ -164,7 +94,7 @@ export function buildApp() {
 Before changing anything below, Read the doc first: these sections moved out of this file verbatim.
 
 - `bun db:sync` internals, a dropped or unused table: `docs/api/database.md`
-- Running or adding API tests (run them with `bun test:api`; a bare `bun test` fails the integration tests): `docs/api/tests.md`
+- Running or adding API tests (`bun test:api` is the server tier; a bare `bun test` fails the `*.server.test.ts` files): `docs/api/tests.md`
 - OTel env vars, the native mini runtime, the production LaunchAgent: `docs/api/runtime.md`
 - Usage quota, picker decisions, the models relay: `docs/api/usage-quota.md`
 - Usage page: IU portal, flow: `docs/api/usage-iu-portal.md`

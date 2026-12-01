@@ -3,7 +3,7 @@
 
 .DEFAULT_GOAL := help
 
-.PHONY: help check spec test deploy verify rollback logs evidence design-shot db-sync verify-pages version
+.PHONY: help check spec test test-server deploy verify rollback logs evidence design-shot db-sync verify-pages version
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -14,7 +14,7 @@ help: ## List available targets
 SLOT_PROJECT = argo
 slot = $(if $(FACTORY_STEP_CORES),,$(if $(shell command -v factory 2>/dev/null),factory slot run --name "$(SLOT_PROJECT) $(1)" --,))
 
-check: ## Run exactly the local validation CI runs (drift, lint, format, typecheck incl. scripts/ and dashboard tests, dashboard build, unit tests)
+check: ## Run exactly the local validation CI runs (drift, lint, format, typechecks, dashboard build, the fast test tier and the server tier)
 	./node_modules/.bin/basalt-ui sync --check
 	bun run lint
 	bun run format:check
@@ -23,12 +23,16 @@ check: ## Run exactly the local validation CI runs (drift, lint, format, typeche
 	bun run typecheck:scripts
 	bun run --cwd apps/dashboard build
 	@$(MAKE) --no-print-directory test
+	@$(MAKE) --no-print-directory test-server
 
 spec: ## Rewrite apps/api/openapi.json from the app (the unit tests of `make check` compare it by bytes)
 	bun run --cwd apps/api spec
 
-test: ## Unit suites: dashboard and api, DB-free (the API integration suite is test:api)
+test: ## Fast tier: dashboard and API tests that need no database (every API *.test.ts but *.server.test.ts)
 	@$(call slot,unit) sh -c 'bun --cwd apps/dashboard test $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/dashboard.xml"} && bun run --cwd apps/api test:unit $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/api.xml"}'
+
+test-server: ## Server tier: every *.server.test.ts on a private PostgreSQL 18 that the run starts and deletes (scripts/test.sh)
+	@$(call slot,server) sh -c 'scripts/test.sh $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/server.xml"}'
 
 deploy: ## Deploy origin/master to the mini: release, LaunchAgent, health wait, rollback on failure (DRY_RUN=1 = plan only)
 	@zsh scripts/deploy.sh

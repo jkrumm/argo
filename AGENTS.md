@@ -35,10 +35,10 @@ Dev needs the shared Postgres and ClickStack cluster from `~/SourceRoot/vps` (fi
 `make check` runs exactly the gates CI runs on every PR and on push to `master`
 (`.github/workflows/check.yml`): basalt managed-file drift, then `oxlint` + `check-theme`, then
 `oxfmt --check`, then the typechecks (API, dashboard incl. its test files via `tsconfig.test.json`, and `scripts/`),
-a dashboard `vite build`, the dashboard tests, and the DB-free API unit tests. Non-zero on the first
+a dashboard `vite build`, the dashboard tests and both API test tiers (`*.test.ts` DB-free, `*.server.test.ts` on a private Postgres 18; `apps/api/AGENTS.md` §Test tiers). Non-zero on the first
 failure; writes only the gitignored `apps/dashboard/dist`.
 
-The individual gates, the API unit and integration split, and the `test:api` scratch database: `docs/reference.md` §Validate commands.
+The individual gates and the server tier's launcher: `docs/reference.md` §Validate commands.
 
 ## Deploy
 

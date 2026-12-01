@@ -13,18 +13,15 @@ bun run --cwd apps/dashboard typecheck        # route tree, app, node and test f
 bun run typecheck:scripts                     # scripts/
 bun run --cwd apps/dashboard build            # vite build
 bun run --cwd apps/dashboard test             # bun test src
-# `make test` runs the two test lines of this block as one target (the factory's `steps.unit`, see project.yaml).
+# `make test` runs the dashboard and the API fast tier as one target (the factory's `steps.unit`), `make test-server` the server tier (`steps.server`, see project.yaml).
 
-# API unit tests (no DB connection): the DB-free set is listed once, in apps/api/package.json `test:unit`
-# (placeholder DATABASE_URL / API_SECRET included). A new DB-free test file goes into that list.
+# Fast tier: every API *.test.ts but *.server.test.ts, no DB (placeholder DATABASE_URL / API_SECRET included)
 bun run --cwd apps/api test:unit
 
-# Integration tests (src/routes/*.test.ts, src/db/*.test.ts) need the mini's Postgres up; NOT part of CI.
-# `bun test:api` creates a scratch database argo_test_<hex> as the Postgres superuser over the unix socket in /tmp (OS user, no password),
-# applies usage-tracker's migrations/pg for schema `usage` (USAGE_MIGRATIONS_DIR overrides the path),
-# runs the suite there and drops it:
+# Server tier (*.server.test.ts), in `make check` and CI too: scripts/test.sh starts a private PostgreSQL 18, loads schema
+# `usage` from the committed fixture (apps/api/src/test/fixtures/usage-schema.sql), runs the files and deletes the cluster:
 bun test:api
-bun test:api src/routes/workouts.summary.test.ts  # pass-through filter
+bun test:api src/routes/workouts.summary.server.test.ts  # pass-through filter
 ```
 
 ## Design System (basalt-ui)
