@@ -130,6 +130,13 @@ const ProjectSchema = z.object({
   kind: z.string().nullable().optional(),
 })
 
+/** What the write routes answer when `upstreamError` speaks: TickTick's own text, not Argo's. */
+const UpstreamErrorSchema = z
+  .string()
+  .describe(
+    "TickTick refused the call: its own body. 502 is Argo's answer for TickTick's 401 / 403 or no status; any other TickTick status passes through unchanged.",
+  )
+
 export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof ticktickOps } = {}) {
   return (
     new Elysia({ prefix: '/ticktick' })
@@ -196,7 +203,7 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
               isAllDay: z.boolean().optional(),
             })
             .passthrough(),
-          response: z.object({ data: TaskSchema }),
+          response: { 200: z.object({ data: TaskSchema }), 502: UpstreamErrorSchema },
           detail: {
             tags: ['Productivity'],
             summary: 'Create a TickTick task',
@@ -229,7 +236,7 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
               status: z.number().describe('0=active, 2=completed').optional(),
             })
             .passthrough(),
-          response: TaskSchema,
+          response: { 200: TaskSchema, 502: UpstreamErrorSchema },
           detail: {
             tags: ['Productivity'],
             summary: 'Update a TickTick task',
@@ -248,7 +255,7 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
         },
         {
           params: z.object({ projectId: z.string(), taskId: z.string() }),
-          response: z.object({ data: z.unknown() }),
+          response: { 200: z.object({ data: z.unknown() }), 502: UpstreamErrorSchema },
           detail: {
             tags: ['Productivity'],
             summary: 'Mark a TickTick task complete',
@@ -267,7 +274,7 @@ export function createTicktickRoutes({ ops = ticktickOps }: { ops?: typeof tickt
         },
         {
           params: z.object({ projectId: z.string(), taskId: z.string() }),
-          response: z.object({ data: z.unknown() }),
+          response: { 200: z.object({ data: z.unknown() }), 502: UpstreamErrorSchema },
           detail: {
             tags: ['Productivity'],
             summary: 'Delete a TickTick task',

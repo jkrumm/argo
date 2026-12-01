@@ -541,7 +541,7 @@ const HorizonPointSchema = z.object({
     ),
 })
 
-const HorizonResponseSchema = z.object({
+export const HorizonResponseSchema = z.object({
   lat: z.number(),
   lon: z.number(),
   elevationM: z.number().describe('DEM elevation of the coordinate itself, metres'),
@@ -617,7 +617,7 @@ const VisibilityGateSchema = z.object({
     .describe('Minutes per calendar UTC month, index 0 = January'),
 })
 
-const VisibilityResponseSchema = z.object({
+export const VisibilityResponseSchema = z.object({
   lat: z.number(),
   lon: z.number(),
   siteId: z
@@ -741,6 +741,18 @@ const HORIZON_CACHE_CONTROL = 'private, max-age=2592000, stale-while-revalidate=
  * missing DEM tiles; a browser-side copy would defeat that.
  */
 const HORIZON_PARTIAL_CACHE_CONTROL = 'no-store'
+
+/**
+ * A JSON body of a route that answers with a raw `Response`, documented in `detail.responses` and
+ * not in `response:`: the plugin lets a `response:` map replace those, which would drop the 304.
+ * Nothing validates it at run time; the serializer's return type keeps it true.
+ */
+const jsonContent = (schema: z.ZodType) => ({
+  'application/json': { schema: z.toJSONSchema(schema) as object },
+})
+
+/** The body of a `status(code, message)` answer. */
+const textContent = { 'text/plain': { schema: { type: 'string' as const } } }
 
 /** Same derivation as `lpTileEtag` in `../clients/lorenz-atlas.ts` — hash the body once, not per hit. */
 function horizonEtag(body: string): string {
@@ -1646,7 +1658,7 @@ export function createAstroRoutes(overrides: Partial<AstroRouteDeps> = {}) {
         query: HorizonQuerySchema,
         // No `response` schema: this handler returns a raw `Response` so it can
         // set Cache-Control/ETag and answer a bodiless 304, the same pattern the
-        // tile route below uses. The OpenAPI contract is declared by hand instead.
+        // tile route below uses. The OpenAPI contract is declared in `detail.responses`.
         detail: {
           tags: ['Astro & Marine'],
           summary: 'Terrain horizon profile for an arbitrary coordinate, from the terrarium DEM',
@@ -1654,16 +1666,19 @@ export function createAstroRoutes(overrides: Partial<AstroRouteDeps> = {}) {
             "Returns a per-azimuth terrain skyline for an ARBITRARY coordinate, from the same AWS terrarium ray-march that produces the four committed sites' `southHorizonDeg` in GET /astro/sites — this route answers the identical question for any point the map is scouting, at request time rather than as a committed constant. `profile[]` carries 72 rays, 5° apart: `altitudeDeg` is the skyline BEYOND 500 m and the only band anything should score against (compare it to the flat 8° atmospheric floor GET /astro/window gates on); `nearAltitudeDeg` is the highest ground WITHIN 500 m, shipped for a panorama chart to draw but never scored — inside 500 m a DEM sample is your own hillside plus vertical noise, not a skyline (`docs/ASTRO-HORIZON-RESEARCH.md` §3). `south` reduces `profile` to `southArc`, the bearing range the galactic core actually crosses — the same reduction the committed site constants use. `demZoom`/`rangeM`/`stepM`/`nearFieldM`/`refractionK`/`azimuthStepDeg` echo the model constants so a caller can render the profile honestly instead of assuming them. `complete: false` means at least one DEM tile failed to resolve and the profile is a partial measurement; such a response is `no-store`. A complete one caches hard for 30 days as `private` — terrain does not move, and the route is bearer-guarded so no shared cache may keep it — with a strong ETag, so `If-None-Match` gets a 304. Returns 422 when `lat`/`lon` are out of range or missing — both are required, there is no `site` fallback here — and 502 when the DEM is unreachable, or the coordinate's own tile could not be read, in which case there is no elevation to measure every other altitude against.",
           security: [{ BearerAuth: [] }],
           responses: {
-            // No `content` schema here: unlike the binary tile route below,
-            // this body IS JSON, but wiring a hand-written OpenAPI SchemaObject
-            // for it duplicates `HorizonResponseSchema` in a shape the openapi
-            // types package rejects when built from `z.toJSONSchema` directly.
-            // The `description` above already documents every field.
-            200: { description: 'Horizon profile, JSON — see the description for the field shape' },
+            200: {
+              description: 'Horizon profile, JSON — see the description for the field shape',
+              content: jsonContent(HorizonResponseSchema),
+            },
             304: { description: 'Not modified — the ETag matched' },
-            422: { description: 'lat or lon out of range, or one of them is missing' },
+            422: {
+              description:
+                'lat or lon out of range or missing (the validation error body), or too close to the pole (plain text)',
+              content: textContent,
+            },
             502: {
               description: 'Terrarium DEM unavailable, or the coordinate’s own tile is missing',
+              content: textContent,
             },
           },
         },
@@ -1764,24 +1779,22 @@ export function createAstroRoutes(overrides: Partial<AstroRouteDeps> = {}) {
             'Answers a different, more durable question than GET /astro/window: not "is tonight worth going out for" but "is this spot worth driving to at all". Deterministic and weather-free — depends only on latitude, an optional skyline and a calendar year — so unlike `/astro/window` it never touches a weather upstream or the model. Integrates the whole `year` (UTC, default the current one) on a 10-minute grid under three progressively honest gates, each a `{ minutes, byMonth }` pair (`byMonth` is UTC-month, index 0 = January): `flat` gates the core on the flat `atmosphericFloorDeg` alone (the same floor GET /astro/window uses); `terrain` additionally requires the core above `max(atmosphericFloorDeg, skyline at the core’s azimuth + framingMarginDeg)` — equal to `flat` whenever `horizonSource` is `none`; `terrainMoon` is `terrain` plus the moon counting as down when it sits behind that same skyline, not just below 0°, which recovers real usable time (a 34° northern wall gains one committed site 22% more usable minutes by blocking moonlight, not core exposure). `peakClearanceDeg`/`peakClearanceDate` name the single best night’s margin over the ridge; `terrainBindsFraction` says how often the skyline, not the atmosphere, was the tighter floor — 0 at the four committed sites on the pre-alpine plain, 41–100% once a scouted valley or summit is walled in (`docs/ASTRO-HORIZON-RESEARCH.md` §4.1). Location resolves `site` (wins, uses that site’s committed lat/lon/horizonDeg directly, lat/lon and `horizon` are ignored) or `lat`+`lon` together — there is no third fallback, a confidently wrong place being worse than a 422 here. For a raw lat/lon, `horizon` picks how the skyline resolves: `site` (default) inherits a committed site’s skyline ONLY when the coordinate lands on one exactly — never the nearest one, which would silently hand a scouted valley a distant summit’s mountains — `measure` fetches a live profile for this exact coordinate via the same door as GET /astro/horizon (`horizonSource` reports `measured` and `horizonComplete` says whether every DEM tile resolved), and `none` scores flat only with no DEM fetch at all. `stepMinutes`/`atmosphericFloorDeg`/`framingMarginDeg`/`maxMoonIllumination` echo the model constants so a caller renders the budget honestly rather than assuming them. A complete answer is deterministic in (lat, lon, year, horizon source) forever, so it caches hard for 30 days as `private` with a strong ETag and a bodiless 304 on a matching `If-None-Match` — a `measure`d-but-incomplete profile is `no-store` instead, the same rule GET /astro/horizon and the light-pollution tiles use for a provisional measurement. Returns 404 for an unknown `site` id, 422 when lat/lon are incomplete or out of range, neither `site` nor a full lat/lon pair was given, or `year` is outside 1900..2100, and 502 when `horizon=measure` and the DEM is unreachable.',
           security: [{ BearerAuth: [] }],
           responses: {
-            // No `content` schema — same reasoning as GET /astro/horizon: a
-            // hand-written OpenAPI SchemaObject would duplicate
-            // `VisibilityResponseSchema` in a shape the openapi types package
-            // rejects when built straight from `z.toJSONSchema`. The
-            // `description` above documents every field.
             200: {
               description:
                 'Annual visibility budget, JSON — see the description for the field shape',
+              content: jsonContent(VisibilityResponseSchema),
             },
             304: { description: 'Not modified — the ETag matched' },
-            404: { description: 'Unknown `site` id' },
+            404: { description: 'Unknown `site` id', content: textContent },
             422: {
               description:
-                'lat/lon incomplete or out of range, neither site nor lat+lon was given, or year is outside 1900..2100',
+                'lat/lon incomplete, or neither site nor lat+lon was given (plain text); lat, lon out of range or year outside 1900..2100 (the validation error body)',
+              content: textContent,
             },
             502: {
               description:
                 'horizon=measure and the terrarium DEM is unreachable, or the coordinate’s own tile could not be read',
+              content: textContent,
             },
           },
         },

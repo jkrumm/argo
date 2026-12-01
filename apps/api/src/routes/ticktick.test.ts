@@ -95,6 +95,28 @@ describe('create and delete failures', () => {
   })
 })
 
+describe('the documented 502', () => {
+  it('carries TickTick’s own text through all four write routes', async () => {
+    const refused = (async () => sdk(403, { error: 'forbidden key' })) as never
+    const t = setup({
+      createTask: refused,
+      completeTask: refused,
+      deleteTask: refused,
+      updateTask: async () => new Response('forbidden key', { status: 403 }),
+    })
+    for (const [method, path, body] of [
+      ['POST', '/tasks', { title: 'x' }],
+      ['POST', '/tasks/t1', { title: 'x' }],
+      ['POST', '/projects/p1/tasks/t1/complete', undefined],
+      ['DELETE', '/projects/p1/tasks/t1', undefined],
+    ] as const) {
+      const res = await t.send(method, path, body)
+      expect(res.status).toBe(502)
+      expect(await res.text()).toBe('forbidden key')
+    }
+  })
+})
+
 describe('task dates', () => {
   it('reads the calendar day in the task’s own zone and keeps a due time', async () => {
     const tasks = [

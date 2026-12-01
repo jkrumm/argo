@@ -22,7 +22,9 @@ import { MAX_HORIZON_TILES } from '../clients/terrarium-dem.js'
 import {
   clearAstroSummaryCache,
   createAstroRoutes,
+  HorizonResponseSchema,
   KillerSchema,
+  VisibilityResponseSchema,
   type AstroRouteDeps,
 } from './astro.js'
 
@@ -904,6 +906,28 @@ describe('GET /astro/horizon', () => {
     expect((await get(app, '/astro/horizon?lat=48.1374&lon=11.5755')).status).toBe(502)
   })
 
+  it('answers exactly the body openapi.json documents, with or without a summit', async () => {
+    // The route sends a raw `Response`, so nothing validates it at run time: parsing strips unknown
+    // keys at every depth, and equality then proves the documented schema is the whole body.
+    const measured = horizonResult()
+    const noFarData = {
+      ...measured,
+      complete: false,
+      profile: {
+        ...measured.profile,
+        points: measured.profile.points.map((point) => ({
+          ...point,
+          summitM: Number.NEGATIVE_INFINITY,
+        })),
+      },
+    }
+    for (const result of [measured, noFarData]) {
+      const { app } = build({ horizon: async () => result })
+      const { body } = await get(app, '/astro/horizon?lat=48.1374&lon=11.5755')
+      expect(HorizonResponseSchema.parse(body)).toEqual(body)
+    }
+  })
+
   it('caches a complete profile hard and PRIVATELY, with a strong ETag', async () => {
     const { app } = build()
     const res = await rawHeaders(app, '/astro/horizon?lat=48.1374&lon=11.5755')
@@ -1034,6 +1058,19 @@ describe('GET /astro/visibility', () => {
     expect(calls.horizon).toEqual([{ lat: 48.1374, lon: 11.5755 }])
     expect(body.horizonSource).toBe('measured')
     expect(body.horizonComplete).toBe(true)
+  })
+
+  it('answers exactly the body openapi.json documents, from every skyline source', async () => {
+    const { app } = build()
+    for (const query of [
+      'site=walchensee',
+      'lat=48.1&lon=11.5&horizon=none',
+      'lat=48.1374&lon=11.5755&horizon=measure',
+    ]) {
+      const { status, body } = await get(app, `/astro/visibility?${query}`)
+      expect(status).toBe(200)
+      expect(VisibilityResponseSchema.parse(body)).toEqual(body)
+    }
   })
 
   it('502s when horizon=measure and the DEM is unreachable', async () => {
