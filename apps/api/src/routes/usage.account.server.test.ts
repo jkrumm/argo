@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { Elysia } from 'elysia'
-import { usageRoutes } from './usage.js'
-import { runMigrations } from '../db/index.js'
+import { runMigrations, usageApp } from '../test/usage-db.js'
 import {
   deleteUsageBySource,
   grandTotal,
@@ -15,7 +13,7 @@ beforeAll(async () => {
   await runMigrations()
 })
 
-const app = new Elysia().use(usageRoutes)
+const app = usageApp()
 
 // Everything this file writes carries this source and the two accounts below, so cleanup and
 // assertions stay scoped to it.

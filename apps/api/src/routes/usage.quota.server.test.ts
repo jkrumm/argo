@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { Elysia } from 'elysia'
-import { usageRoutes } from './usage.js'
-import { quotaBucketMinutes } from './usage-quota.js'
-import { runMigrations } from '../db/index.js'
+import { quotaBucketMinutes } from '../app/usage-quota.js'
+import { runMigrations, usageApp } from '../test/usage-db.js'
 import {
   deleteAccountPicksByLane,
   deleteQuotaSamples,
@@ -14,7 +12,7 @@ beforeAll(async () => {
   await runMigrations()
 })
 
-const app = new Elysia().use(usageRoutes)
+const app = usageApp()
 
 // Everything here uses these accounts / this lane prefix, so cleanup and assertions stay scoped to them.
 const A = 'zz-quota-a'

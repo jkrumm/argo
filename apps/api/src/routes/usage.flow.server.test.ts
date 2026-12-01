@@ -1,14 +1,12 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { Elysia } from 'elysia'
-import { usageRoutes } from './usage.js'
-import { runMigrations } from '../db/index.js'
+import { runMigrations, usageApp } from '../test/usage-db.js'
 import { deleteAllUsageRecords, seedUsageRecords, type SeedRecord } from '../test/usage-seed.js'
 
 beforeAll(async () => {
   await runMigrations()
 })
 
-const app = new Elysia().use(usageRoutes)
+const app = usageApp()
 const get = async <T>(path: string) =>
   (await (await app.handle(new Request(`http://localhost/usage${path}`))).json()) as T
 

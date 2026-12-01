@@ -1,5 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm'
-import { db } from '../db/index.js'
+import { db } from './usage-db.js'
 
 /**
  * Seeding for the usage route tests. The usage pages read schema `usage` (owned by usage-tracker, DDL

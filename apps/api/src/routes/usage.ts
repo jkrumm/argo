@@ -21,11 +21,12 @@ import {
   payerFilter,
   buildFilterSql,
 } from '../lib/usage-filters.js'
-import { usageQuotaRoutes } from './usage-quota.js'
-import { usagePortalRoutes } from './usage-portal.js'
+import type { AppDeps } from '../ports/deps.js'
+import { createUsageQuotaRoutes } from './usage-quota.js'
+import { createUsagePortalRoutes } from './usage-portal.js'
 import { usageAnalyticsRoutes } from './usage-analytics.js'
 import { usageSplitRoutes } from './usage-split.js'
-import { usagePaceRoutes } from './usage-pace.js'
+import { createUsagePaceRoutes } from './usage-pace.js'
 import { usageDemandRoutes } from './usage-demand.js'
 import { usageRouterRoutes } from './usage-router.js'
 import { USAGE_ROWS } from '../lib/usage-source.js'
@@ -95,78 +96,81 @@ function metricExpr(metric: string) {
   }
 }
 
-export const usageRoutes = new Elysia({ prefix: '/usage' })
-  .get(
-    '/summary',
-    async () => {
-      const [bySourceRows, totalRows] = await Promise.all([
-        db.execute(sql`
+export function createUsageRoutes(deps: Pick<AppDeps, 'usage' | 'clock' | 'log'>) {
+  return new Elysia({ prefix: '/usage' })
+    .get(
+      '/summary',
+      async () => {
+        const [bySourceRows, totalRows] = await Promise.all([
+          db.execute(sql`
           SELECT source, COUNT(*)::int AS count FROM ${USAGE_ROWS} GROUP BY source
         `),
-        db.execute(sql`
+          db.execute(sql`
           SELECT COUNT(*)::int AS count, MAX(ts)::text AS max_ts FROM ${USAGE_ROWS}
         `),
-      ])
-      const totalRow = (totalRows as unknown as Array<{ count: number; max_ts: string | null }>)[0]
+        ])
+        const totalRow = (
+          totalRows as unknown as Array<{ count: number; max_ts: string | null }>
+        )[0]
 
-      return {
-        total: Number(totalRow?.count ?? 0),
-        bySource: (bySourceRows as unknown as Array<{ source: string; count: number }>).map(
-          (r) => ({ source: r.source, count: Number(r.count) }),
-        ),
-        maxTs: totalRow?.max_ts ?? null,
-      }
-    },
-    {
-      response: {
-        200: z.object({
-          total: z.number().int(),
-          bySource: z.array(z.object({ source: z.string(), count: z.number().int() })),
-          maxTs: z.string().nullable(),
-        }),
+        return {
+          total: Number(totalRow?.count ?? 0),
+          bySource: (bySourceRows as unknown as Array<{ source: string; count: number }>).map(
+            (r) => ({ source: r.source, count: Number(r.count) }),
+          ),
+          maxTs: totalRow?.max_ts ?? null,
+        }
       },
-      detail: {
-        tags: ['Usage Tracking'],
-        summary: 'Usage record summary',
-        description:
-          'High-level stats read from the `usage` schema: total row count of `usage.records_unique`, breakdown per source, and the newest timestamp.',
-        security: [{ BearerAuth: [] }],
+      {
+        response: {
+          200: z.object({
+            total: z.number().int(),
+            bySource: z.array(z.object({ source: z.string(), count: z.number().int() })),
+            maxTs: z.string().nullable(),
+          }),
+        },
+        detail: {
+          tags: ['Usage Tracking'],
+          summary: 'Usage record summary',
+          description:
+            'High-level stats read from the `usage` schema: total row count of `usage.records_unique`, breakdown per source, and the newest timestamp.',
+          security: [{ BearerAuth: [] }],
+        },
       },
-    },
-  )
-  .get(
-    '/timeseries',
-    async ({ query }) => {
-      const range = query.range
-      const grain = query.grain
-      const metric = query.metric
-      const groupBy = query.groupBy
-      // Hour grain reads at most 30 days: a 90 d or all-time hourly series is thousands of buckets.
-      const { fromIso, toIso } = resolveRange(
-        grain === 'hour' && (range === '90d' || range === 'all') ? '30d' : range,
-      )
+    )
+    .get(
+      '/timeseries',
+      async ({ query }) => {
+        const range = query.range
+        const grain = query.grain
+        const metric = query.metric
+        const groupBy = query.groupBy
+        // Hour grain reads at most 30 days: a 90 d or all-time hourly series is thousands of buckets.
+        const { fromIso, toIso } = resolveRange(
+          grain === 'hour' && (range === '90d' || range === 'all') ? '30d' : range,
+        )
 
-      const interval = sql.raw(`interval '1 ${grain}'`)
-      // Day and week buckets are dates (`2026-10-21`); hour buckets are UTC instants (`2026-10-21T14:00:00Z`).
-      const bucketType = sql.raw(grain === 'hour' ? 'timestamp' : 'date')
-      const bucketText =
-        grain === 'hour'
-          ? sql.raw(`to_char(b.bucket, 'YYYY-MM-DD"T"HH24":00:00Z"')`)
-          : sql.raw('b.bucket::text')
-      const filterSql = buildFilterSql({
-        sources: toArray(query.sources),
-        machines: toArray(query.machines),
-        billing: toArray(query.billing),
-        workspace: toArray(query.workspace),
-        account: toArray(query.account),
-        iuKey: toArray(query.iuKey),
-        payer: toArray(query.payer),
-        project: toArray(query.project),
-      })
-      const mExpr = metricExpr(metric)
+        const interval = sql.raw(`interval '1 ${grain}'`)
+        // Day and week buckets are dates (`2026-10-21`); hour buckets are UTC instants (`2026-10-21T14:00:00Z`).
+        const bucketType = sql.raw(grain === 'hour' ? 'timestamp' : 'date')
+        const bucketText =
+          grain === 'hour'
+            ? sql.raw(`to_char(b.bucket, 'YYYY-MM-DD"T"HH24":00:00Z"')`)
+            : sql.raw('b.bucket::text')
+        const filterSql = buildFilterSql({
+          sources: toArray(query.sources),
+          machines: toArray(query.machines),
+          billing: toArray(query.billing),
+          workspace: toArray(query.workspace),
+          account: toArray(query.account),
+          iuKey: toArray(query.iuKey),
+          payer: toArray(query.payer),
+          project: toArray(query.project),
+        })
+        const mExpr = metricExpr(metric)
 
-      if (groupBy === 'none') {
-        const rows = await db.execute(sql`
+        if (groupBy === 'none') {
+          const rows = await db.execute(sql`
           WITH buckets AS (
             SELECT generate_series(
               ${utcBucket(grain, sql`${fromIso}::timestamptz`)},
@@ -189,25 +193,27 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
           ORDER BY b.bucket
         `)
 
-        const defaultsToZero =
-          metric !== 'latency_p95' && metric !== 'cache_ratio' && metric !== 'error_rate'
-        const buckets = (rows as unknown as Array<{ bucket: string; value: unknown }>).map((r) => ({
-          bucket: r.bucket,
-          groups: {
-            value:
-              r.value !== null && r.value !== undefined
-                ? Number(r.value)
-                : defaultsToZero
-                  ? 0
-                  : null,
-          } as Record<string, number | null>,
-        }))
+          const defaultsToZero =
+            metric !== 'latency_p95' && metric !== 'cache_ratio' && metric !== 'error_rate'
+          const buckets = (rows as unknown as Array<{ bucket: string; value: unknown }>).map(
+            (r) => ({
+              bucket: r.bucket,
+              groups: {
+                value:
+                  r.value !== null && r.value !== undefined
+                    ? Number(r.value)
+                    : defaultsToZero
+                      ? 0
+                      : null,
+              } as Record<string, number | null>,
+            }),
+          )
 
-        return { buckets, groupKeys: ['value'] as string[] }
-      }
+          return { buckets, groupKeys: ['value'] as string[] }
+        }
 
-      const col = groupColumnSql(groupBy)
-      const rows = await db.execute(sql`
+        const col = groupColumnSql(groupBy)
+        const rows = await db.execute(sql`
         WITH buckets AS (
           SELECT generate_series(
             ${utcBucket(grain, sql`${fromIso}::timestamptz`)},
@@ -231,113 +237,114 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
         ORDER BY b.bucket, d.group_key
       `)
 
-      const defaultsToZero =
-        metric !== 'latency_p95' && metric !== 'cache_ratio' && metric !== 'error_rate'
-      const bucketMap = new Map<string, Map<string, number | null>>()
-      const groupKeyTotals = new Map<string, number>()
-      const allGroupKeys = new Set<string>()
+        const defaultsToZero =
+          metric !== 'latency_p95' && metric !== 'cache_ratio' && metric !== 'error_rate'
+        const bucketMap = new Map<string, Map<string, number | null>>()
+        const groupKeyTotals = new Map<string, number>()
+        const allGroupKeys = new Set<string>()
 
-      for (const r of rows as unknown as Array<{
-        bucket: string
-        group_key: string | null
-        value: unknown
-      }>) {
-        const bucket = r.bucket
-        const groupKey = r.group_key ?? '(unset)'
+        for (const r of rows as unknown as Array<{
+          bucket: string
+          group_key: string | null
+          value: unknown
+        }>) {
+          const bucket = r.bucket
+          const groupKey = r.group_key ?? '(unset)'
 
-        if (!bucketMap.has(bucket)) {
-          bucketMap.set(bucket, new Map())
-        }
-        const groups = bucketMap.get(bucket)!
-
-        if (
-          (r.group_key === null || r.group_key === undefined) &&
-          (r.value === null || r.value === undefined)
-        ) {
-          continue
-        }
-
-        const value =
-          r.value !== null && r.value !== undefined ? Number(r.value) : defaultsToZero ? 0 : null
-        groups.set(groupKey, value)
-        allGroupKeys.add(groupKey)
-        groupKeyTotals.set(groupKey, (groupKeyTotals.get(groupKey) ?? 0) + (value ?? 0))
-      }
-
-      let sortedGroupKeys = Array.from(allGroupKeys).toSorted(
-        (a, b) => (groupKeyTotals.get(b) ?? 0) - (groupKeyTotals.get(a) ?? 0),
-      )
-
-      // Server-side fold: keep the top N keys by range total, sum the rest into `other`. Only for
-      // additive metrics; a ratio or percentile cannot be summed.
-      const top = query.top
-      if (top !== undefined && defaultsToZero && sortedGroupKeys.length > top) {
-        const kept = new Set(sortedGroupKeys.slice(0, top))
-        for (const groups of bucketMap.values()) {
-          let rest = 0
-          for (const [key, value] of groups) {
-            if (kept.has(key)) continue
-            rest += value ?? 0
-            groups.delete(key)
+          if (!bucketMap.has(bucket)) {
+            bucketMap.set(bucket, new Map())
           }
-          groups.set(FOLD_KEY, (groups.get(FOLD_KEY) ?? 0) + rest)
-        }
-        sortedGroupKeys = [...kept, FOLD_KEY]
-      }
-
-      const buckets = Array.from(bucketMap.keys())
-        .toSorted()
-        .map((bucket) => {
           const groups = bucketMap.get(bucket)!
-          const filled: Record<string, number | null> = {}
-          for (const gk of sortedGroupKeys) {
-            filled[gk] = groups.has(gk) ? groups.get(gk)! : defaultsToZero ? 0 : null
-          }
-          return { bucket, groups: filled }
-        })
 
-      return { buckets, groupKeys: sortedGroupKeys }
-    },
-    {
-      query: z.object({
-        range: RangeEnum.default('30d'),
-        grain: GrainEnum.default('day'),
-        metric: MetricEnum,
-        groupBy: TimeseriesGroupByEnum.default('none'),
-        top: z.coerce.number().int().min(1).max(50).optional(),
-        sources: stringFilter,
-        machines: stringFilter,
-        billing: billingFilter,
-        workspace: workspaceFilter,
-        account: accountFilter,
-        iuKey: iuKeyFilter,
-        payer: payerFilter,
-        project: stringFilter,
-      }),
-      response: {
-        200: z.object({
-          buckets: z.array(
-            z.object({
-              bucket: z.string(),
-              groups: z.record(z.string(), z.number().nullable()),
-            }),
-          ),
-          groupKeys: z.array(z.string()),
+          if (
+            (r.group_key === null || r.group_key === undefined) &&
+            (r.value === null || r.value === undefined)
+          ) {
+            continue
+          }
+
+          const value =
+            r.value !== null && r.value !== undefined ? Number(r.value) : defaultsToZero ? 0 : null
+          groups.set(groupKey, value)
+          allGroupKeys.add(groupKey)
+          groupKeyTotals.set(groupKey, (groupKeyTotals.get(groupKey) ?? 0) + (value ?? 0))
+        }
+
+        let sortedGroupKeys = Array.from(allGroupKeys).toSorted(
+          (a, b) => (groupKeyTotals.get(b) ?? 0) - (groupKeyTotals.get(a) ?? 0),
+        )
+
+        // Server-side fold: keep the top N keys by range total, sum the rest into `other`. Only for
+        // additive metrics; a ratio or percentile cannot be summed.
+        const top = query.top
+        if (top !== undefined && defaultsToZero && sortedGroupKeys.length > top) {
+          const kept = new Set(sortedGroupKeys.slice(0, top))
+          for (const groups of bucketMap.values()) {
+            let rest = 0
+            for (const [key, value] of groups) {
+              if (kept.has(key)) continue
+              rest += value ?? 0
+              groups.delete(key)
+            }
+            groups.set(FOLD_KEY, (groups.get(FOLD_KEY) ?? 0) + rest)
+          }
+          sortedGroupKeys = [...kept, FOLD_KEY]
+        }
+
+        const buckets = Array.from(bucketMap.keys())
+          .toSorted()
+          .map((bucket) => {
+            const groups = bucketMap.get(bucket)!
+            const filled: Record<string, number | null> = {}
+            for (const gk of sortedGroupKeys) {
+              filled[gk] = groups.has(gk) ? groups.get(gk)! : defaultsToZero ? 0 : null
+            }
+            return { bucket, groups: filled }
+          })
+
+        return { buckets, groupKeys: sortedGroupKeys }
+      },
+      {
+        query: z.object({
+          range: RangeEnum.default('30d'),
+          grain: GrainEnum.default('day'),
+          metric: MetricEnum,
+          groupBy: TimeseriesGroupByEnum.default('none'),
+          top: z.coerce.number().int().min(1).max(50).optional(),
+          sources: stringFilter,
+          machines: stringFilter,
+          billing: billingFilter,
+          workspace: workspaceFilter,
+          account: accountFilter,
+          iuKey: iuKeyFilter,
+          payer: payerFilter,
+          project: stringFilter,
         }),
+        response: {
+          200: z.object({
+            buckets: z.array(
+              z.object({
+                bucket: z.string(),
+                groups: z.record(z.string(), z.number().nullable()),
+              }),
+            ),
+            groupKeys: z.array(z.string()),
+          }),
+        },
+        detail: {
+          tags: ['Usage Tracking'],
+          summary: 'Usage timeseries',
+          description:
+            'Bucketed usage timeseries. ?range=7d|30d|90d|all, ?grain=hour|day|week (hour reads at most 30 d; buckets are UTC instants `YYYY-MM-DDTHH:00:00Z`), ?metric=cost|tokens|tokens_input|tokens_output|tokens_cache_read|tokens_cache_write|errors|error_rate|latency_p95|cache_ratio (tokens excludes cache-read and is kept for old callers; tokens_output includes reasoning), ?groupBy=source|machine|model_norm|sub_tool|project|billing|account|iu_key|payer|outcome|none. Filter via sources[]/machines[]/billing[]/workspace[]/account[]/iuKey[]/payer[]/project[] (iuKey = the IU API key, personal|athena-team; groupBy=iu_key reads "(unset)" for non-IU rows and for an IU row of unknown key; payer = iu-sub|me-sub|me2-sub|iu-credit|me-credit|me2-credit|iu-api|iu-team-api|me-api|unknown, derived from billing + account + iu_key; project = normalized names, a <repo>-wt spelling folds to <repo>). Empty buckets are emitted as 0 (or null for error_rate/latency_p95/cache_ratio where there is no data; error_rate is errors / calls per bucket). NULL group keys bucket as the literal "(unset)". groupKeys is sorted by descending total over the window. ?top=N (additive metrics only) keeps the N largest keys and folds the rest into a trailing "other" key.',
+          security: [{ BearerAuth: [] }],
+        },
       },
-      detail: {
-        tags: ['Usage Tracking'],
-        summary: 'Usage timeseries',
-        description:
-          'Bucketed usage timeseries. ?range=7d|30d|90d|all, ?grain=hour|day|week (hour reads at most 30 d; buckets are UTC instants `YYYY-MM-DDTHH:00:00Z`), ?metric=cost|tokens|tokens_input|tokens_output|tokens_cache_read|tokens_cache_write|errors|error_rate|latency_p95|cache_ratio (tokens excludes cache-read and is kept for old callers; tokens_output includes reasoning), ?groupBy=source|machine|model_norm|sub_tool|project|billing|account|iu_key|payer|outcome|none. Filter via sources[]/machines[]/billing[]/workspace[]/account[]/iuKey[]/payer[]/project[] (iuKey = the IU API key, personal|athena-team; groupBy=iu_key reads "(unset)" for non-IU rows and for an IU row of unknown key; payer = iu-sub|me-sub|me2-sub|iu-credit|me-credit|me2-credit|iu-api|iu-team-api|me-api|unknown, derived from billing + account + iu_key; project = normalized names, a <repo>-wt spelling folds to <repo>). Empty buckets are emitted as 0 (or null for error_rate/latency_p95/cache_ratio where there is no data; error_rate is errors / calls per bucket). NULL group keys bucket as the literal "(unset)". groupKeys is sorted by descending total over the window. ?top=N (additive metrics only) keeps the N largest keys and folds the rest into a trailing "other" key.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
-  .use(usageQuotaRoutes)
-  .use(usagePortalRoutes)
-  .use(usageAnalyticsRoutes)
-  .use(usageSplitRoutes)
-  .use(usagePaceRoutes)
-  .use(usageRouterRoutes)
-  .use(usageDemandRoutes)
+    )
+    .use(createUsageQuotaRoutes(deps))
+    .use(createUsagePortalRoutes(deps))
+    .use(usageAnalyticsRoutes)
+    .use(usageSplitRoutes)
+    .use(createUsagePaceRoutes(deps))
+    .use(usageRouterRoutes)
+    .use(usageDemandRoutes)
+}

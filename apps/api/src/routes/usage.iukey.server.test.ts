@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { Elysia } from 'elysia'
-import { usageRoutes } from './usage.js'
-import { runMigrations } from '../db/index.js'
+import { runMigrations, usageApp } from '../test/usage-db.js'
 import {
   deleteAllUsageRecords,
   deleteIuPortal,
@@ -17,7 +15,7 @@ beforeAll(async () => {
   await runMigrations()
 })
 
-const app = new Elysia().use(usageRoutes)
+const app = usageApp()
 const SOURCE = 'iukey-test'
 const TEAMCHAT = 'athena-teamchat'
 const FETCHED = '2026-10-26T12:00:00.000Z'

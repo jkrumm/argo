@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { Elysia } from 'elysia'
 import { sql } from 'drizzle-orm'
-import { usageRoutes } from './usage.js'
-import { loadPace } from './usage-pace.js'
-import { db, runMigrations } from '../db/index.js'
+import { loadPace as loadPaceAt } from '../app/usage-pace.js'
+import { db, runMigrations, usageApp, usageSource } from '../test/usage-db.js'
 import {
   deleteAllUsageRecords,
   deleteCreditFixtures,
@@ -23,7 +21,9 @@ beforeAll(async () => {
   await runMigrations()
 })
 
-const app = new Elysia().use(usageRoutes)
+const app = usageApp()
+const silent = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
+const loadPace = (now: Date) => loadPaceAt({ source: usageSource, clock: () => now, log: silent })
 // The spec's headline instant: 2 Nov 2026, 16:00 UTC, the gateway's first day.
 const NOW = new Date('2026-11-02T16:00:00Z')
 

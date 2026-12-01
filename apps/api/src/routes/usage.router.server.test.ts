@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { Elysia } from 'elysia'
 import { sql } from 'drizzle-orm'
-import { usageRoutes } from './usage.js'
 import { iuCause } from './usage-router.js'
-import { db, runMigrations } from '../db/index.js'
+import { db, runMigrations, usageApp } from '../test/usage-db.js'
 import {
   deleteGatewayPicksByMachine,
   deleteUsageBySource,
@@ -19,7 +17,7 @@ beforeAll(async () => {
   await runMigrations()
 })
 
-const app = new Elysia().use(usageRoutes)
+const app = usageApp()
 const get = async <T>(path: string) => {
   const res = await app.handle(new Request(`http://localhost/usage${path}`))
   expect(res.status).toBe(200)

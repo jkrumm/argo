@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { Elysia } from 'elysia'
-import { usageRoutes } from './usage.js'
-import { runMigrations } from '../db/index.js'
+import { runMigrations, usageApp } from '../test/usage-db.js'
 import { deleteUsageBySource, seedUsageRecords, type SeedRecord } from '../test/usage-seed.js'
 
 // Integration tests for GET /usage/demand. They need the scratch Postgres of `bun test:api`.
@@ -10,7 +8,7 @@ beforeAll(async () => {
   await runMigrations()
 })
 
-const app = new Elysia().use(usageRoutes)
+const app = usageApp()
 const get = async <T>(path: string) => {
   const res = await app.handle(new Request(`http://localhost/usage${path}`))
   expect(res.status).toBe(200)

@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { Elysia } from 'elysia'
 import { sql } from 'drizzle-orm'
-import { usageRoutes } from './usage.js'
 import { utcBucket } from '../lib/usage-query.js'
-import { db, runMigrations } from '../db/index.js'
+import { db, runMigrations, usageApp } from '../test/usage-db.js'
 import {
   deleteUsageBySource,
   grandTotal,
@@ -17,7 +15,7 @@ beforeAll(async () => {
   await runMigrations()
 })
 
-const app = new Elysia().use(usageRoutes)
+const app = usageApp()
 const SOURCE = 'payer-test'
 
 // An iu row without an explicit key is the personal key; pass null for a row of unknown key.

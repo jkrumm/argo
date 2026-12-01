@@ -1,7 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { Elysia } from 'elysia'
-import { usageRoutes } from './usage.js'
-import { runMigrations } from '../db/index.js'
+import { runMigrations, usageApp } from '../test/usage-db.js'
 import { deleteAllUsageRecords, seedUsageRecords } from '../test/usage-seed.js'
 
 beforeAll(async () => {
@@ -14,7 +12,7 @@ describe('GET /usage/timeseries', () => {
   })
 
   it('returns zero-filled buckets for empty window metric=cost groupBy=none', async () => {
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request('http://localhost/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=none'),
     )
@@ -59,7 +57,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: t2,
     })
 
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request('http://localhost/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=none'),
     )
@@ -96,7 +94,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=source',
@@ -131,7 +129,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=source&sources=foo',
@@ -161,7 +159,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=tokens&groupBy=none',
@@ -190,7 +188,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=cache_ratio&groupBy=none',
@@ -224,7 +222,7 @@ describe('GET /usage/timeseries', () => {
       },
     ])
 
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=error_rate&groupBy=none',
@@ -251,7 +249,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request('http://localhost/usage/timeseries?range=7d&metric=cost&groupBy=project'),
     )
@@ -295,7 +293,7 @@ describe('GET /usage/timeseries', () => {
       },
     ])
 
-    const app = new Elysia().use(usageRoutes)
+    const app = usageApp()
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=errors&groupBy=none',
