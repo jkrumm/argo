@@ -661,7 +661,8 @@ export function createUsageSource(db: Db): UsageSource {
         claude: r['claude'] === true,
         evalPurpose: r['eval_purpose'] === true,
         routeFallback: r['route_fallback'] === true,
-        reason: r['reason'] === null || r['reason'] === undefined ? null : String(r['reason']),
+        reason:
+          r['reason'] === null || r['reason'] === undefined ? null : String(r['reason'] as unknown),
         usd: Number(r['usd']),
         requests: Number(r['requests']),
       }))
