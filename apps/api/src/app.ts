@@ -33,6 +33,7 @@ import { modelsRoutes } from './routes/models.js'
 import { lineRoutes } from './routes/line.js'
 import { machinesRoutes } from './routes/machines.js'
 import { paperRoutes } from './routes/paper.js'
+import { mailRoutes } from './routes/mail.js'
 import { goneRoutes } from './routes/gone.js'
 import { authGuard } from './lib/auth-guard.js'
 import { shouldTraceRequest } from './lib/trace-filter.js'
@@ -164,6 +165,11 @@ function buildApp() {
                   "Scanning, the scan inbox, the document index and printing, over the `paper` CLI on the mini (nothing is stored in Argo). `/paper/scan/*`: status with progress and the pending scan's page thumbnails, a pre-flight check, start (only when a person asked for a scan), submit and discard. `/paper/inbox`: files waiting and held for review with the pipeline's reason and proposal, and `POST /paper/inbox/{name}/decide` (single, split, kind, issuer, date, title, object). `/paper/docs`: the filed-document index with filters, one document, its original PDF and its extracted text. `/paper/*/print`, `/paper/print/*`: print a document or an inbox file (only when a person asked), printer state, one job, cancel. Document contents are private. Errors: 404 unknown id, 409 the CLI refused (message says why), 502 unreadable answer, 503 paper or its host core unavailable, 504 no answer in time.",
               },
               {
+                name: 'Mail',
+                description:
+                  "The owner's mail as ranked topics (one matter across subjects and senders), relayed read-only from email-gateway: `GET /mail/topics` (importance 1 and above unless `minImportance=0`, `needsMe`, `state`) and `GET /mail/topics/{id}` (the messages oldest first, each with a one-line summary and a link to the original; no bodies). Mail is private. 503 with a short `reason` when the gateway cannot be read.",
+              },
+              {
                 name: 'System',
                 description:
                   'Discovery, health and auth plumbing: `/` (API discovery), `/health` (liveness), `/oauth/google/*` (Google auth dance for Calendar). M365 tokens are installed via the laptop bootstrap script — see POST /m365/seed.',
@@ -208,6 +214,7 @@ function buildApp() {
             'Line',
             'Machines',
             'Paper',
+            'Mail',
             'System',
           ],
         }),
@@ -270,6 +277,7 @@ function buildApp() {
       .use(lineRoutes)
       .use(machinesRoutes)
       .use(paperRoutes)
+      .use(mailRoutes)
   )
 }
 

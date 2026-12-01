@@ -71,6 +71,11 @@ HARDCOVER_API_KEY=op://vps/argo/HARDCOVER_API_KEY
 DEEPSEEK_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
 DEEPSEEK_API_KEY=op://common/anthropic/API_KEY
 
+# email-gateway topics (/mail/*): the read-only key and the gateway's origin (the tailnet mail host, or
+# a local gateway). Unset, those routes answer 503.
+# EMAIL_GATEWAY_URL=https://mail.example.com
+# EMAIL_GATEWAY_API_KEY=op://vps/email-gateway/ARGO_READ_KEY
+
 # Finance vault service (`fin serve`, loopback :4581 by default). Only needed to exercise /finance/*;
 # without it those routes answer 503 {error:"finance service unavailable"}.
 FIN_SERVICE_TOKEN=op://mini/finances-service/credential

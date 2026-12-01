@@ -8,8 +8,10 @@
  * `/paper/*` for the same reason: the plugin also records request and response bodies, which there
  * are the document index (titles, issuers, summaries), and the document id (date, issuer, title) is
  * in the path. `lib/paper.ts` logs each call's verb, outcome and duration instead.
+ *
+ * `/mail/*` too: the response bodies are the owner's mail (titles, senders, summaries).
  */
-const UNTRACED_PREFIXES = ['/health', '/openapi', '/finance', '/paper'] as const
+const UNTRACED_PREFIXES = ['/health', '/openapi', '/finance', '/paper', '/mail'] as const
 
 export function shouldTraceRequest(request: { url: string }): boolean {
   const { pathname } = new URL(request.url)

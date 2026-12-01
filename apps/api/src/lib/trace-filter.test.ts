@@ -3,6 +3,13 @@ import { shouldTraceRequest } from './trace-filter.js'
 
 const traced = (path: string) => shouldTraceRequest({ url: `http://localhost${path}` })
 
+describe('mail', () => {
+  it('is never traced: the bodies are the owner’s mail', () => {
+    expect(traced('/mail/topics')).toBe(false)
+    expect(traced('/mail/topics/t-1')).toBe(false)
+  })
+})
+
 describe('shouldTraceRequest', () => {
   it('never opens a server span for /finance, whatever the query or sub-path', () => {
     for (const path of [

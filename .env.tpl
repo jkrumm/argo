@@ -6,8 +6,9 @@
 # only the homelab proxy is configured (the /docker/* routes answer 410). The homelab socket is
 # http://<HOMELAB_TAILSCALE_IP>:2376 (the API derives it; tailnet grant tag:devhost -> tag:homelab tcp:2376).
 #
-# Assembled by launch.sh after resolution: DATABASE_URL (from ARGO_DB_PASSWORD) and
-# OTEL_EXPORTER_OTLP_HEADERS (from OTEL_EXPORTER_OTLP_AUTHORIZATION).
+# Assembled by launch.sh after resolution: DATABASE_URL (from ARGO_DB_PASSWORD),
+# OTEL_EXPORTER_OTLP_HEADERS (from OTEL_EXPORTER_OTLP_AUTHORIZATION) and EMAIL_GATEWAY_URL
+# (from EMAIL_GATEWAY_DOMAIN).
 ARGO_DB_PASSWORD=op://vps/argo/DB_PASSWORD
 API_SECRET=op://common/api/SECRET
 OTEL_EXPORTER_OTLP_ENDPOINT=op://mini/agent-workflows/OTEL_EXPORTER_OTLP_ENDPOINT
@@ -32,3 +33,7 @@ GARMIN_HEARTBEAT_URL=op://common/garmin-collector/PUSH_URL
 HOMELAB_TAILSCALE_IP=op://common/config/HOMELAB_TAILSCALE_IP
 FIN_SERVICE_TOKEN=op://mini/finances-service/credential
 CLICKHOUSE_PASSWORD=op://vps/clickstack/ARGO_RO_PASSWORD
+# email-gateway's read-only key for its topic routes, and the domain its tailnet mail host sits under
+# (launch.sh builds EMAIL_GATEWAY_URL from it).
+EMAIL_GATEWAY_API_KEY=op://vps/email-gateway/ARGO_READ_KEY
+EMAIL_GATEWAY_DOMAIN=op://vps/config/DOMAIN
