@@ -56,8 +56,6 @@ export const GONE_ROUTES = [
   ['POST', '/reading/reconcile'],
   ['POST', '/reading/want-to-read'],
   ['GET', '/summary'],
-  ['POST', '/ticktick/tasks/:taskId'],
-  ['POST', '/ticktick/projects/:projectId/tasks/:taskId/complete'],
   ['GET', '/uptime-kuma/status'],
   ['GET', '/usage/movers'],
   ['GET', '/usage/insights'],

@@ -106,7 +106,7 @@ function buildApp() {
               {
                 name: 'Productivity',
                 description:
-                  'TickTick projects and project data, task create and delete, and Google Calendar events.',
+                  'TickTick projects and project data, task create, update, complete and delete, and Google Calendar events.',
               },
               {
                 name: 'M365',

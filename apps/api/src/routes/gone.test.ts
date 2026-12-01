@@ -51,8 +51,6 @@ const GONE = [
   'POST /reading/reconcile',
   'POST /reading/want-to-read',
   'GET /summary',
-  'POST /ticktick/tasks/:taskId',
-  'POST /ticktick/projects/:projectId/tasks/:taskId/complete',
   'GET /uptime-kuma/status',
   'GET /usage/movers',
   'GET /usage/insights',
@@ -83,6 +81,8 @@ const KEPT = [
   'GET /daily-metrics/series',
   'GET /usage/summary',
   'POST /ticktick/tasks',
+  'POST /ticktick/tasks/:taskId',
+  'POST /ticktick/projects/:projectId/tasks/:taskId/complete',
   'GET /uptime-kuma/monitors',
   'GET /m365/important',
 ]
@@ -109,8 +109,8 @@ const operationOf = (entry: string) => {
 }
 
 describe('gone routes', () => {
-  it('hardcodes the 58 routes removed from the API', () => {
-    expect(GONE).toHaveLength(58)
+  it('hardcodes the 56 routes removed from the API', () => {
+    expect(GONE).toHaveLength(56)
     expect(REMOVED).toHaveLength(7)
   })
 
