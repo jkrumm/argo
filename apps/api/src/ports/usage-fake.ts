@@ -6,6 +6,8 @@ import type { UsageSource } from './usage.js'
  */
 export function fakeUsageSource(overrides: Partial<UsageSource> = {}): UsageSource {
   return {
+    summary: async () => ({ total: 0, bySource: [], maxTs: null }),
+    timeseries: async () => [],
     quotaSeries: async () => ({ points: [], resets: [] }),
     latestQuota: async () => [],
     pickSummary: async () => ({ counts: [], series: [] }),

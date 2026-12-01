@@ -3,15 +3,23 @@
 # (tables, views, functions and the seed rows they insert), without owners, grants or comments.
 # Run it when usage-tracker adds a migration the usage tests need, and commit the result.
 #
-#   scripts/gen-usage-fixture.sh [<usage-tracker migrations/pg directory>]
+#   scripts/gen-usage-fixture.sh [--check] [<usage-tracker migrations/pg directory>]
+#
+# --check rebuilds the schema into a temporary file and exits 1, printing the diff, when it differs from the
+# committed fixture: the proof that the schema the tests run on is the one the migrations produce.
 #
 # The default directory is the checkout at ~/SourceRoot/usage-tracker. Only this script reads it; the gate does not.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+CHECK=false
+if [[ "${1:-}" == "--check" ]]; then CHECK=true; shift; fi
+
 MIGRATIONS_DIR="${1:-$HOME/SourceRoot/usage-tracker/migrations/pg}"
-OUT=apps/api/src/test/fixtures/usage-schema.sql
+COMMITTED=apps/api/src/test/fixtures/usage-schema.sql
+OUT=$COMMITTED
+if $CHECK; then OUT="$(mktemp -t usage-schema.XXXXXX)"; fi
 
 compgen -G "$MIGRATIONS_DIR/[0-9][0-9][0-9][0-9]_*.sql" >/dev/null \
   || { echo "gen-usage-fixture: no migrations in $MIGRATIONS_DIR" >&2; exit 1; }
@@ -35,4 +43,17 @@ mkdir -p "$(dirname "$OUT")"
   # \restrict lines carry a random token per dump.
   "$PG_BIN/pg_dump" -d usage_source --schema=usage --no-owner --no-privileges --no-comments | grep -v -e '^\\\(un\)\{0,1\}restrict ' -e '^-- Dumped '
 } >"$OUT"
-echo "wrote $OUT ($(wc -l <"$OUT" | tr -d ' ') lines)"
+if $CHECK; then
+  # Seed rows carry the instant the migrations ran in a trailing created_at: the same schema dumps different timestamps.
+  strip_ts() { sed -E 's/\t[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:.]+\+00$/\t<created_at>/' "$1"; }
+  if diff -u <(strip_ts "$COMMITTED") <(strip_ts "$OUT"); then
+    echo "gen-usage-fixture: $COMMITTED equals the schema the migrations produce"
+    rm -f "$OUT"
+  else
+    rm -f "$OUT"
+    echo "gen-usage-fixture: $COMMITTED differs from the migrations; run scripts/gen-usage-fixture.sh" >&2
+    exit 1
+  fi
+else
+  echo "wrote $OUT ($(wc -l <"$OUT" | tr -d ' ') lines)"
+fi

@@ -169,6 +169,68 @@ const RHYTHM_METRIC: Record<RhythmMetric, SQL> = {
 const windowSql = ({ fromIso, toIso }: UsageWindow): SQL =>
   sql`ts >= ${fromIso}::timestamptz AND ts <= ${toIso}::timestamptz`
 
+function groupColumnSql(groupBy: string) {
+  switch (groupBy) {
+    case 'source':
+      return sql.raw('source')
+    case 'machine':
+      return sql.raw('machine')
+    case 'model_norm':
+      return sql.raw('model_norm')
+    case 'sub_tool':
+      return sql.raw('sub_tool')
+    case 'project':
+      return sql.raw('project')
+    case 'workspace':
+      return sql.raw('workspace')
+    case 'billing':
+      return sql.raw('billing')
+    case 'account':
+      return sql.raw('account')
+    case 'iu_key':
+      return sql.raw('iu_key')
+    case 'payer':
+      return PAYER_EXPR
+    case 'outcome':
+      return sql.raw('outcome')
+    default:
+      return sql.raw('source')
+  }
+}
+
+function metricExpr(metric: string) {
+  switch (metric) {
+    case 'cost':
+      return sql`COALESCE(SUM(cost_usd), 0)`
+    case 'tokens':
+      // cache_read_tokens excluded: Anthropic reports it as the full accumulated
+      // prior context re-read from cache on *every* turn, not a delta, so summing
+      // it across rows re-counts the same underlying tokens repeatedly. Only
+      // input/output/cache_write/reasoning are genuinely incremental per row.
+      return sql`COALESCE(SUM(input_tokens::bigint + output_tokens::bigint + cache_write_tokens::bigint + reasoning_tokens::bigint), 0)`
+    // The four token classes are additive and billed separately (see docs/design/usage-tracking.md
+    // §Token accounting). Output includes reasoning; cache-read is summed on purpose, each call re-reads.
+    case 'tokens_input':
+      return sql`COALESCE(SUM(input_tokens::bigint), 0)`
+    case 'tokens_output':
+      return sql`COALESCE(SUM(output_tokens::bigint + reasoning_tokens::bigint), 0)`
+    case 'tokens_cache_read':
+      return sql`COALESCE(SUM(cache_read_tokens::bigint), 0)`
+    case 'tokens_cache_write':
+      return sql`COALESCE(SUM(cache_write_tokens::bigint), 0)`
+    case 'errors':
+      return sql`COALESCE(SUM(CASE WHEN outcome = 'error' THEN 1 ELSE 0 END), 0)`
+    case 'error_rate':
+      return sql`SUM(CASE WHEN outcome = 'error' THEN 1 ELSE 0 END)::float / NULLIF(COUNT(*), 0)`
+    case 'latency_p95':
+      return sql`percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE duration_ms IS NOT NULL)`
+    case 'cache_ratio':
+      return sql`SUM(cache_read_tokens::bigint)::float / NULLIF(SUM(cache_read_tokens::bigint + input_tokens::bigint), 0)`
+    default:
+      return sql`COALESCE(SUM(cost_usd), 0)`
+  }
+}
+
 /** The real `UsageSource`: SELECTs over schema `usage` on the API's pool, nothing else. */
 export function createUsageSource(db: Db): UsageSource {
   return {
@@ -795,6 +857,101 @@ export function createUsageSource(db: Db): UsageSource {
         reasoning: Number(r['reasoning']),
         calls: Number(r['calls']),
       }))
+    },
+
+    async summary() {
+      const [bySourceRows, totalRows] = await Promise.all([
+        db.execute(sql`
+          SELECT source, COUNT(*)::int AS count FROM ${USAGE_ROWS} GROUP BY source
+        `),
+        db.execute(sql`
+          SELECT COUNT(*)::int AS count, MAX(ts)::text AS max_ts FROM ${USAGE_ROWS}
+        `),
+      ])
+      const totalRow = rowsOf<{ count: number; max_ts: string | null }>(totalRows)[0]
+      return {
+        total: Number(totalRow?.count ?? 0),
+        bySource: rowsOf<{ source: string; count: number }>(bySourceRows).map((r) => ({
+          source: r.source,
+          count: Number(r.count),
+        })),
+        maxTs: totalRow?.max_ts ?? null,
+      }
+    },
+
+    async timeseries({ fromIso, toIso, grain, metric, groupBy, filters }) {
+      const interval = sql.raw(`interval '1 ${grain}'`)
+      // Day and week buckets are dates (`2026-10-21`); hour buckets are UTC instants (`2026-10-21T14:00:00Z`).
+      const bucketType = sql.raw(grain === 'hour' ? 'timestamp' : 'date')
+      const bucketText =
+        grain === 'hour'
+          ? sql.raw(`to_char(b.bucket, 'YYYY-MM-DD"T"HH24":00:00Z"')`)
+          : sql.raw('b.bucket::text')
+      const filterSql = buildFilterSql(filters)
+      const mExpr = metricExpr(metric)
+
+      if (groupBy === 'none') {
+        const rows = await db.execute(sql`
+        WITH buckets AS (
+          SELECT generate_series(
+            ${utcBucket(grain, sql`${fromIso}::timestamptz`)},
+            ${utcBucket(grain, sql`${toIso}::timestamptz`)},
+            ${interval}
+          )::${bucketType} AS bucket
+        ),
+        data AS (
+          SELECT
+            ${utcBucket(grain, sql`ts`)}::${bucketType} AS bucket,
+            ${mExpr} AS value
+          FROM ${USAGE_ROWS}
+          WHERE ts >= ${fromIso} AND ts <= ${toIso}
+            ${filterSql}
+          GROUP BY 1
+        )
+        SELECT ${bucketText} AS bucket, d.value
+        FROM buckets b
+        LEFT JOIN data d ON d.bucket = b.bucket
+        ORDER BY b.bucket
+        `)
+
+        return rowsOf<{ bucket: string; value: unknown }>(rows).map((r) => ({
+          bucket: r.bucket,
+          groupKey: null,
+          value: r.value,
+        }))
+      }
+
+      const col = groupColumnSql(groupBy)
+      const rows = await db.execute(sql`
+        WITH buckets AS (
+          SELECT generate_series(
+            ${utcBucket(grain, sql`${fromIso}::timestamptz`)},
+            ${utcBucket(grain, sql`${toIso}::timestamptz`)},
+            ${interval}
+          )::${bucketType} AS bucket
+        ),
+        data AS (
+          SELECT
+            ${utcBucket(grain, sql`ts`)}::${bucketType} AS bucket,
+            COALESCE(${col}, '(unset)') AS group_key,
+            ${mExpr} AS value
+          FROM ${USAGE_ROWS}
+          WHERE ts >= ${fromIso} AND ts <= ${toIso}
+            ${filterSql}
+          GROUP BY 1, 2
+        )
+        SELECT ${bucketText} AS bucket, d.group_key, d.value
+        FROM buckets b
+        LEFT JOIN data d ON d.bucket = b.bucket
+        ORDER BY b.bucket, d.group_key
+      `)
+      return rowsOf<{ bucket: string; group_key: string | null; value: unknown }>(rows).map(
+        (r) => ({
+          bucket: r.bucket,
+          groupKey: r.group_key,
+          value: r.value,
+        }),
+      )
     },
   }
 }

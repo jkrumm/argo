@@ -98,6 +98,10 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 - `routes/garmin-health.server.test.ts`, `routes/{daily-metrics.summary,recovery,training-load,fitness-direction,weight-log.series,weight-log.summary,skinfold-log.summary}.server.test.ts`: the routes over Postgres through `serverApp()` (`src/test/server-app.ts`: real `db`, the bearer header added).
 - `routes/daily-metrics.refresh.server.test.ts`, `cron/garmin-sync.server.test.ts`: a refresh and a sync driven by `fakeGarmin()`, no network.
 
+## Usage group (/usage/*)
+
+`createUsageRoutes(deps)` mounts `/usage`; its sub-factories (`routes/usage-*.ts`) only parse, call and map. The port is `UsageSource` (`ports/usage.ts`): one read-only method per read of schema `usage` (the role has SELECT only; no method takes a statement), SQL in `adapters/usage-source.ts`, use cases in `app/usage-*.ts`. `fakeUsageSource({ method })` (`ports/usage-fake.ts`) answers empty. DB-free tests: `routes/usage.<resource>.test.ts` via `test/handle.ts`; Postgres tests: `usage.*.server.test.ts` via `test/usage-db.ts`, and `usage.readonly.server.test.ts` runs every read under a SELECT-only role. `scripts/gen-usage-fixture.sh --check` proves the fixture equals usage-tracker's migrations. Details: `docs/api/usage-*.md`.
+
 ## Test tiers
 
 - `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.

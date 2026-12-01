@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
 import { sql } from 'drizzle-orm'
-import { db, runMigrations } from './index.js'
+import { db, runMigrations } from '../test/usage-db.js'
 import { USAGE_ROWS } from '../lib/usage-source.js'
 import {
   deleteUsageBySource,

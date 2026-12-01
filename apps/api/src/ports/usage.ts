@@ -211,7 +211,48 @@ export interface FlowRow {
   calls: number
 }
 
+// ── Totals and the timeseries ─────────────────────────────────────────────────────────────────
+
+export interface UsageSummaryRows {
+  total: number
+  bySource: Array<{ source: string; count: number }>
+  maxTs: string | null
+}
+
+/** The filters of `/usage/timeseries`; an absent or empty list filters nothing. */
+export interface UsageFilters {
+  sources?: string[] | undefined
+  machines?: string[] | undefined
+  billing?: string[] | undefined
+  workspace?: string[] | undefined
+  account?: string[] | undefined
+  iuKey?: string[] | undefined
+  payer?: string[] | undefined
+  project?: string[] | undefined
+}
+
+export interface TimeseriesQuery {
+  fromIso: string
+  toIso: string
+  grain: 'hour' | 'day' | 'week'
+  metric: string
+  /** A column name of the closed list the route validates, or `none`. */
+  groupBy: string
+  filters: UsageFilters
+}
+
+/** One cell of the zero-filled bucket grid; `groupKey` is null for `groupBy: none` and for an empty bucket. */
+export interface TimeseriesRow {
+  bucket: string
+  groupKey: string | null
+  value: unknown
+}
+
 export type UsageSource = {
+  /** Row count of the unique usage records, the count per source and the newest timestamp. */
+  summary(): Promise<UsageSummaryRows>
+  /** The metric per bucket (and group) over a window, every bucket of the window present. */
+  timeseries(query: TimeseriesQuery): Promise<TimeseriesRow[]>
   /** Last sample per account and bucket over the window, and the reset instants that fell inside it. */
   quotaSeries(query: {
     fromIso: string
