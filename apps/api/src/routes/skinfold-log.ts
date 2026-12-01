@@ -1,5 +1,4 @@
-import { Elysia } from 'elysia'
-import { z } from 'zod'
+import { Elysia, t, type TSchema } from 'elysia'
 import { asc, desc, eq, count, and, gte, lte } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { skinfoldLog } from '../db/schema.js'
@@ -10,65 +9,60 @@ import {
   classifySkinfoldDirection,
 } from '../lib/skinfold-formulas.js'
 import { SKINFOLD_SITES, type SkinfoldSite } from '../lib/skinfold-sites.js'
-import { WindowQuerySchema, parseDateWindow } from '../lib/window.js'
+import { WindowQueryT, parseDateWindow } from '../lib/window.js'
 
-const SkinfoldSiteEnum = z.enum(SKINFOLD_SITES)
+const SkinfoldSiteEnum = t.UnionEnum(SKINFOLD_SITES, { default: undefined })
 
-const SkinfoldLogSchema = z.object({
-  id: z.number(),
-  date: z.string(),
-  site: z.string(),
-  value_mm: z.number(),
-  created_at: z.string().nullable(),
+const nullable = <T extends TSchema>(schema: T, description?: string) =>
+  t.Union([schema, t.Null()], description === undefined ? {} : { description })
+
+const SkinfoldLogSchema = t.Object({
+  id: t.Number(),
+  date: t.String(),
+  site: t.String(),
+  value_mm: t.Number(),
+  created_at: nullable(t.String()),
 })
 
-const SkinfoldSummarySchema = z.object({
-  current: z
-    .number()
-    .nullable()
-    .describe('Most recent date-average skinfold thickness (mm) in window'),
-  ma7: z
-    .number()
-    .nullable()
-    .describe('Average of up to 7 most-recent date-averages; fewer when window < 7 dates'),
-  ma30: z
-    .number()
-    .nullable()
-    .describe('Average of up to 30 most-recent date-averages; fewer when window < 30 dates'),
-  trend: z
-    .enum(['up', 'down', 'flat'])
-    .describe(
+const SkinfoldSummarySchema = t.Object({
+  current: nullable(t.Number(), 'Most recent date-average skinfold thickness (mm) in window'),
+  ma7: nullable(
+    t.Number(),
+    'Average of up to 7 most-recent date-averages; fewer when window < 7 dates',
+  ),
+  ma30: nullable(
+    t.Number(),
+    'Average of up to 30 most-recent date-averages; fewer when window < 30 dates',
+  ),
+  trend: t.UnionEnum(['up', 'down', 'flat'], {
+    default: undefined,
+    description:
       'up = ma7 > ma30 by >0.5% (thicker/fatter); down = ma7 < ma30 by >0.5% (leaner, the good direction); flat = otherwise',
-    ),
-  weeklyDelta: z
-    .number()
-    .nullable()
-    .describe(
-      'Skinfold change (mm) between most recent and oldest date-average in last 7 dated averages. Positive = increasing.',
-    ),
-  monthlyDelta: z
-    .number()
-    .nullable()
-    .describe(
-      'Skinfold change (mm) between most recent and oldest date-average in last 30 dated averages. Positive = increasing.',
-    ),
-  mmPerWeek: z
-    .number()
-    .nullable()
-    .describe('Trailing 28-day linear-regression rate of skinfold change (mm/week).'),
-  direction: z
-    .enum(['reducing', 'increasing', 'stable'])
-    .describe(
+  }),
+  weeklyDelta: nullable(
+    t.Number(),
+    'Skinfold change (mm) between most recent and oldest date-average in last 7 dated averages. Positive = increasing.',
+  ),
+  monthlyDelta: nullable(
+    t.Number(),
+    'Skinfold change (mm) between most recent and oldest date-average in last 30 dated averages. Positive = increasing.',
+  ),
+  mmPerWeek: nullable(
+    t.Number(),
+    'Trailing 28-day linear-regression rate of skinfold change (mm/week).',
+  ),
+  direction: t.UnionEnum(['reducing', 'increasing', 'stable'], {
+    default: undefined,
+    description:
       'Classification of |mmPerWeek|: <0.1 stable, negative (reducing body fat) is the good direction, positive is increasing.',
-    ),
-  perSite: z
-    .array(
-      z.object({
-        site: SkinfoldSiteEnum,
-        current: z.number().nullable().describe('Latest reading (mm) for this site in window'),
-      }),
-    )
-    .describe('Latest reading per site within the window, one entry per registered site.'),
+  }),
+  perSite: t.Array(
+    t.Object({
+      site: SkinfoldSiteEnum,
+      current: nullable(t.Number(), 'Latest reading (mm) for this site in window'),
+    }),
+    { description: 'Latest reading per site within the window, one entry per registered site.' },
+  ),
 })
 
 export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
@@ -141,7 +135,7 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
       return { ...stats, weeklyDelta, monthlyDelta, mmPerWeek, direction, perSite }
     },
     {
-      query: WindowQuerySchema,
+      query: WindowQueryT,
       response: SkinfoldSummarySchema,
       detail: {
         tags: ['Garmin Health'],
@@ -189,18 +183,15 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
       return { points }
     },
     {
-      query: WindowQuerySchema,
-      response: z.object({
-        points: z.array(
-          z.object({
-            date: z.string().describe('YYYY-MM-DD'),
-            average: z.number().describe('Session average across all sites recorded that date'),
-            readings: z.array(
-              z.object({
-                site: SkinfoldSiteEnum,
-                valueMm: z.number(),
-              }),
-            ),
+      query: WindowQueryT,
+      response: t.Object({
+        points: t.Array(
+          t.Object({
+            date: t.String({ description: 'YYYY-MM-DD' }),
+            average: t.Number({
+              description: 'Session average across all sites recorded that date',
+            }),
+            readings: t.Array(t.Object({ site: SkinfoldSiteEnum, valueMm: t.Number() })),
           }),
         ),
       }),
@@ -246,15 +237,16 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
       return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
     },
     {
-      query: z.object({
-        page: z.coerce.number().int().min(1).default(1).optional(),
-        limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
-        sort: z.enum(['date', 'site', 'value_mm']).optional(),
-        order: z.enum(['asc', 'desc']).default('desc').optional(),
+      query: t.Object({
+        page: t.Optional(t.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, default: 1 })),
+        limit: t.Optional(t.Integer({ minimum: 1, maximum: 200, default: 50 })),
+        sort: t.Optional(t.UnionEnum(['date', 'site', 'value_mm'], { default: undefined })),
+        order: t.Optional(t.UnionEnum(['asc', 'desc'], { default: 'desc' })),
       }),
-      response: z.object({
-        data: z.array(SkinfoldLogSchema),
-        total: z.number().int(),
+      response: t.Object({
+        data: t.Array(SkinfoldLogSchema),
+        // Not `t.Integer()`: on 1.4 it is a coercing union that also accepts the string "1".
+        total: t.Number({ multipleOf: 1 }),
       }),
       detail: {
         tags: ['Garmin Health'],
@@ -284,18 +276,17 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
       return { date: body.date, upserted: body.readings.length }
     },
     {
-      body: z.object({
-        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        readings: z
-          .array(
-            z.object({
-              site: SkinfoldSiteEnum,
-              value_mm: z.number().min(1).max(100),
-            }),
-          )
-          .min(1),
+      body: t.Object({
+        date: t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
+        readings: t.Array(
+          t.Object({
+            site: SkinfoldSiteEnum,
+            value_mm: t.Number({ minimum: 1, maximum: 100 }),
+          }),
+          { minItems: 1 },
+        ),
       }),
-      response: { 201: z.object({ date: z.string(), upserted: z.number() }) },
+      response: { 201: t.Object({ date: t.String(), upserted: t.Number() }) },
       detail: {
         tags: ['Garmin Health'],
         summary: 'Add or replace a skinfold caliper session',
@@ -323,10 +314,12 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
       return { id: Number(params.id) }
     },
     {
-      params: z.object({ id: z.coerce.number().int().positive() }),
+      params: t.Object({
+        id: t.Integer({ exclusiveMinimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+      }),
       response: {
-        200: z.object({ id: z.number() }),
-        404: z.string(),
+        200: t.Object({ id: t.Number() }),
+        404: t.String(),
       },
       detail: {
         tags: ['Garmin Health'],

@@ -1,3 +1,5 @@
+import { t } from 'elysia'
+import { FormatRegistry } from 'elysia/type-system'
 import { z } from 'zod'
 import { DATE_RE, addDays, isCalendarDate, localDate } from './local-date.js'
 
@@ -21,6 +23,24 @@ export const WindowQuerySchema = z.object({
   to: DateParam(
     'Window end, YYYY-MM-DD inclusive. Without `from` the window is `window` days ending at `to`.',
   ).optional(),
+})
+
+// Spike S2: the same query on Elysia's `t`, beside the Zod one the other routes keep.
+FormatRegistry.Set('calendar-date', isCalendarDate)
+
+const DateParamT = (what: string) =>
+  t.String({ pattern: DATE_RE.source, format: 'calendar-date', description: what })
+
+export const WindowQueryT = t.Object({
+  window: t.Optional(
+    // `default: undefined`: UnionEnum otherwise defaults to its first value.
+    t.UnionEnum(['7d', '30d', '90d', 'all'], {
+      default: undefined,
+      description: WindowQuerySchema.shape.window.description!,
+    }),
+  ),
+  from: t.Optional(DateParamT(WindowQuerySchema.shape.from.description!)),
+  to: t.Optional(DateParamT(WindowQuerySchema.shape.to.description!)),
 })
 
 type WindowInput = z.infer<typeof WindowQuerySchema>
