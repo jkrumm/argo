@@ -1,12 +1,21 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { app } from '../test/app.js'
-import { db, runMigrations } from '../db/index.js'
-import { env } from '../env.js'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { createApp } from '../app.js'
+import { createDb, runMigrations } from '../db/index.js'
 import { walkingPadAchievements, walkingPadSessions } from '../db/schema.js'
+import { createWalkingPadStore } from '../lib/walking-pad-store.js'
+import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
+
+// The run's own Postgres (scripts/test.sh); the real session store, the clock of the machine.
+const url = Bun.env['DATABASE_URL'] ?? ''
+const { client, db } = createDb(url)
+const app = createApp(
+  fakeDeps({ db, walkingPad: createWalkingPadStore(db), clock: () => new Date() }),
+)
 
 beforeAll(async () => {
-  await runMigrations()
+  await runMigrations(url)
 })
+afterAll(() => client.end({ timeout: 3 }))
 
 const clean = async () => {
   await db.delete(walkingPadAchievements)
@@ -40,7 +49,7 @@ const call = (
   method: string,
   path: string,
   body?: unknown,
-  token: string | null = env.API_SECRET,
+  token: string | null = FAKE_API_SECRET,
 ) =>
   app.handle(
     new Request(`http://localhost/walking-pad${path}`, {

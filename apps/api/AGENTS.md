@@ -74,6 +74,10 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 
 `opsRoutes(deps)` (`routes/ops.ts`) mounts `/uptime-kuma`, `/line` and `/machines`. Ports in `ports/ops.ts`: `ClickHouse` (one `query`; adapter `clients/clickhouse.ts`) and `UptimeSnapshot` (`getSnapshot()`; adapter `UptimeKumaClient`, which `compose.ts` starts in `jobs.start()` and stops in `jobs.stopUptimeKuma`). Fakes in `ports/fakes.ts`: `fakeClickHouse({ answer, fail, configured })` records its calls, `fakeUptimeSnapshot(snapshot)` fixes the body. The routes read the clock from `deps.clock`. The client takes its socket, clock and stale-check timer as an optional runtime (`clients/uptime-kuma.test.ts` advances them by hand). Tests: `routes/{line,machines,uptime-kuma}.test.ts` call `createApp(fakeDeps(…)).handle(…)`; the query modules keep their own tests in `lib/`.
 
+## WalkingPad group
+
+`walkingPadRoutes(deps)` (`routes/walking-pad.ts`) mounts `/walking-pad`. Ports in `ports/walking-pad.ts` (`WalkingPadStore`: SQL, adapter `lib/walking-pad-store.ts`, no fake; `LiveSnapshotStore`: one in-memory slot, `lib/walking-pad-live.ts`, which `fakeDeps` uses too). Use cases are plain functions over the ports in `lib/walking-pad-service.ts`; the formulas stay pure in `lib/walking-pad-formulas.ts`. `routes/walking-pad.test.ts` runs `createApp(fakeDeps({ walkingPad: stub }))` with a stub store written in the test; `routes/walking-pad.server.test.ts` runs the same app on the real store and pins the SQL.
+
 ## Test tiers
 
 - `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.

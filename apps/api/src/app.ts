@@ -260,7 +260,7 @@ export function createApp(deps: AppDeps) {
       .use(userProfileRoutes)
       .use(gymRoutes)
       .use(workoutDraftRoutes)
-      .use(walkingPadRoutes)
+      .use(walkingPadRoutes(deps))
       .use(usageRoutes)
       .use(readingRoutes)
       .use(relaysRoutes(deps))

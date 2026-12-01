@@ -1,5 +1,6 @@
 import type { Db } from '../db/index.js'
 import { parseEnv } from '../env.js'
+import { createLiveSnapshotStore } from '../lib/walking-pad-live.js'
 import type { AppDeps, Logger } from './deps.js'
 import type { ChParams, ClickHouse, UptimeKumaSnapshot, UptimeSnapshot } from './ops.js'
 import type {
@@ -10,6 +11,7 @@ import type {
   PaperDirs,
   PaperResult,
 } from './relays.js'
+import type { WalkingPadStore } from './walking-pad.js'
 
 export const FAKE_API_SECRET = 'fake-secret'
 
@@ -85,6 +87,13 @@ export function fakePaperCli(
   }
 }
 
+// Same for the walking pad's session store: a test of its routes passes a stub with the answers it needs.
+const noWalkingPadStore = new Proxy({} as WalkingPadStore, {
+  get: (_, key) => {
+    throw new Error(`fake deps have no walking pad store (read ${String(key)})`)
+  },
+})
+
 export type FakeClickHouse = ClickHouse & {
   calls: { name: string; sql: string; params: ChParams }[]
 }
@@ -138,6 +147,9 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     finance: fakeFinance(),
     modelpick: fakeModelPick(),
     paper: fakePaperCli(),
+    walkingPad: noWalkingPadStore,
+    // In memory in production too, so the real one is the fake.
+    walkingPadLive: createLiveSnapshotStore(),
     ...overrides,
   }
 }
