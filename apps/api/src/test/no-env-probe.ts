@@ -1,5 +1,6 @@
 // fallow-ignore-file unused-file
 // Spawned by app.test.ts with no variable but PATH: proves the root imports and builds without an environment.
+import { buildSpec, SPEC_PATH, specDifference } from '../../scripts/spec.js'
 import { createApp } from '../app.js'
 import { FAKE_API_SECRET, fakeConfig, fakeDeps } from '../ports/fakes.js'
 
@@ -17,7 +18,8 @@ const result = {
   health: await health.json(),
   withoutToken: (await get('/uptime-kuma/monitors')).status,
   withToken: (await get('/uptime-kuma/monitors', FAKE_API_SECRET)).status,
-  spec: await (await get('/openapi/json')).json(),
+  // The spec stays in this process: it is 0.8 MB, and a pipe is not drained when the process exits.
+  specDifference: specDifference(await Bun.file(SPEC_PATH).text(), await buildSpec()),
 }
-process.stdout.write(`RESULT ${JSON.stringify(result)}\n`)
+await Bun.write(Bun.stdout, `RESULT ${JSON.stringify(result)}\n`)
 process.exit(0)

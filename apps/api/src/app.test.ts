@@ -1,13 +1,12 @@
 import { beforeAll, describe, expect, it } from 'bun:test'
 import { join } from 'node:path'
-import { SPEC_PATH } from '../scripts/spec.js'
 
 type Probe = {
   variables: string[]
   health: unknown
   withoutToken: number
   withToken: number
-  spec: unknown
+  specDifference: string | null
 }
 let probe: Probe
 
@@ -39,7 +38,7 @@ describe('createApp on fake deps, with no environment variable set', () => {
     expect(probe.withToken).toBe(200)
   })
 
-  it('serves the committed spec', async () => {
-    expect(probe.spec).toEqual(await Bun.file(SPEC_PATH).json())
+  it('builds the committed spec, byte for byte', () => {
+    expect(probe.specDifference).toBeNull()
   })
 })
