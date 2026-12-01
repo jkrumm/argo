@@ -30,7 +30,7 @@ Under `bun dev`, `/calendar` answers 401 `reauth_required` and the dashboard sho
 
 ### When to re-auth
 
-A refresh Google refuses with `invalid_grant` (or no stored grant) makes `/calendar` answer 401 `{"error": "reauth_required", "provider": "google"}`; Today and the calendar page show one banner with the `/oauth/google/init` link. Any other Google failure stays a 503.
+A refresh Google refuses with `invalid_grant`, no stored grant, or a 401 from the calendar-list or events read makes `/calendar` answer 401 `{"error": "reauth_required", "provider": "google"}`; Today and the calendar page show one banner with the `/oauth/google/init` link. Any other Google failure stays a 503.
 
 - The consent screen is in **"Testing"** publishing status → refresh tokens expire after **7 days**. Owner step, once: Google Cloud console → OAuth consent screen → **Publish app** (to "In production"), then re-consent once at `/oauth/google/init` (`https://argo.jkrumm.com/api/oauth/google/init`). Whether Google asks for verification of an app with only `calendar.readonly` was not confirmed.
 - The Google account password changed, or the user revoked the grant at https://myaccount.google.com/permissions.
