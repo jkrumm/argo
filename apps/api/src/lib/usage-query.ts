@@ -106,6 +106,10 @@ END)`)
 export const utcBucket = (grain: string, instant: SQL): SQL =>
   sql`date_trunc(${grain}, ${instant} AT TIME ZONE 'UTC')`
 
+/** The `?by` keys of /usage/demand, and the purpose buckets its cost splits into. */
+export const DEMAND_BY = ['workflow', 'step', 'model', 'origin', 'caller', 'repo'] as const
+export const DEMAND_PURPOSES = ['prod', 'eval', 'verify', 'other'] as const
+
 export const WorkspaceEnum = z.enum(['work', 'private'])
 
 /**
@@ -121,11 +125,15 @@ export function toArray<T>(v: T | T[] | undefined): T[] | undefined {
   return Array.isArray(v) ? v : [v]
 }
 
-export function resolveRange(range: '7d' | '30d' | '90d' | 'all'): {
+export type UsageRange = z.infer<typeof RangeEnum>
+
+export function resolveRange(
+  range: UsageRange,
+  now: Date = new Date(),
+): {
   fromIso: string
   toIso: string
 } {
-  const now = new Date()
   const toIso = now.toISOString()
   const floor = USAGE_DATA_FLOOR_ISO
   if (range === 'all') {

@@ -24,11 +24,11 @@ import {
 import type { AppDeps } from '../ports/deps.js'
 import { createUsageQuotaRoutes } from './usage-quota.js'
 import { createUsagePortalRoutes } from './usage-portal.js'
-import { usageAnalyticsRoutes } from './usage-analytics.js'
-import { usageSplitRoutes } from './usage-split.js'
+import { createUsageAnalyticsRoutes } from './usage-analytics.js'
+import { createUsageSplitRoutes } from './usage-split.js'
 import { createUsagePaceRoutes } from './usage-pace.js'
-import { usageDemandRoutes } from './usage-demand.js'
-import { usageRouterRoutes } from './usage-router.js'
+import { createUsageDemandRoutes } from './usage-demand.js'
+import { createUsageRouterRoutes } from './usage-router.js'
 import { USAGE_ROWS } from '../lib/usage-source.js'
 
 function groupColumnSql(groupBy: string) {
@@ -342,9 +342,9 @@ export function createUsageRoutes(deps: Pick<AppDeps, 'usage' | 'clock' | 'log'>
     )
     .use(createUsageQuotaRoutes(deps))
     .use(createUsagePortalRoutes(deps))
-    .use(usageAnalyticsRoutes)
-    .use(usageSplitRoutes)
+    .use(createUsageAnalyticsRoutes(deps))
+    .use(createUsageSplitRoutes(deps))
     .use(createUsagePaceRoutes(deps))
-    .use(usageRouterRoutes)
-    .use(usageDemandRoutes)
+    .use(createUsageRouterRoutes(deps))
+    .use(createUsageDemandRoutes(deps))
 }

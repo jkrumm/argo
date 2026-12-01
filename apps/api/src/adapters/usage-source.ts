@@ -1,9 +1,21 @@
 import { sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../db/index.js'
 import type { PortalCell } from '../lib/iu-budget.js'
+import { buildFilterSql } from '../lib/usage-filters.js'
 import { USAGE_ROWS } from '../lib/usage-source.js'
-import { utcBucket } from '../lib/usage-query.js'
-import type { CreditCycleRow, CreditTable, KeyedUsd, UsageSource } from '../ports/usage.js'
+import { DEMAND_PURPOSES, PAYERS, PAYER_EXPR, utcBucket } from '../lib/usage-query.js'
+import { SPLIT_UNKNOWN_MODEL_KEY, SPLIT_UNSET_KEY } from '../lib/usage-split.js'
+import type {
+  CreditCycleRow,
+  CreditTable,
+  DemandBy,
+  DemandPurpose,
+  DemandQuery,
+  KeyedUsd,
+  RhythmMetric,
+  UsageSource,
+  UsageWindow,
+} from '../ports/usage.js'
 
 const rowsOf = <T>(result: unknown) => result as unknown as T[]
 
@@ -46,6 +58,116 @@ const cost = sql`COALESCE(cost_usd, (lane_detail->>'costEstimatedUsd')::float8, 
 
 const keyed = (result: unknown): KeyedUsd[] =>
   rowsOf<{ key: string; usd: number }>(result).map((r) => ({ key: r.key, usd: Number(r.usd) }))
+
+// ── Gateway router, demand, split and analytics (moved verbatim from their routes) ─────────────
+
+/** The IU passthrough target of a pick, and the cache table's target for a row billed to the IU key. */
+const IU_API = 'iu-api'
+
+/** A model id the Anthropic API serves: `claude-…`, optionally behind a vendor prefix (`anthropic/…`, `anthropic.…`). */
+const CLAUDE_MODEL_SQL = sql.raw(
+  `(lower(COALESCE(NULLIF(model_norm, ''), model, '')) ~ '(^|[/.])claude')`,
+)
+const COST_SQL = sql.raw(`COALESCE(cost_usd, (lane_detail->>'costEstimatedUsd')::float8, 0)`)
+const ROUTE_FALLBACK_SQL = sql.raw(`(NULLIF(lane_detail->>'routeFallback', '') IS NOT NULL)`)
+/** Rows billed to the IU key: the projection maps an `api_key` row with a key to billing `iu`. */
+const IU_BILLING_SQL = sql.raw(`billing = 'iu'`)
+/** Athena Teamchat's key never counts in any total (spec pass criterion 5). */
+const NOT_ATHENA_SQL = sql.raw(`iu_key IS DISTINCT FROM 'athena-team'`)
+const FRESH_SQL = sql.raw(
+  'input_tokens::bigint + output_tokens::bigint + cache_write_tokens::bigint + reasoning_tokens::bigint',
+)
+
+/** `prod` / `eval` / `verify` as stored; `drift`, any other value and an absent purpose are `other`. */
+const PURPOSE_SQL = sql.raw(`(CASE lane_detail->>'purpose'
+  WHEN 'prod' THEN 'prod' WHEN 'eval' THEN 'eval' WHEN 'verify' THEN 'verify' ELSE 'other' END)`)
+
+/** A closed list of key expressions, so no query value reaches the SQL text. */
+const KEY_SQL: Record<DemandBy, SQL> = {
+  workflow: sql.raw(`COALESCE(NULLIF(lane_detail->>'workflow', ''), '(unset)')`),
+  step: sql.raw(`COALESCE(NULLIF(lane_detail->>'step', ''), '(unset)')`),
+  model: sql.raw(`COALESCE(NULLIF(model_norm, ''), '(unknown model)')`),
+  // agw's own rows carry who asked as their `caller`; a gateway row has `origin` once agw forwards it.
+  origin: sql.raw(`COALESCE(NULLIF(lane_detail->>'origin', ''),
+    CASE WHEN source = 'agent-workflows' THEN NULLIF(lane_detail->>'caller', '') END, '(unknown)')`),
+  caller: sql.raw(`COALESCE(NULLIF(lane_detail->>'caller', ''), '(unset)')`),
+  repo: sql.raw(`COALESCE(NULLIF(project, ''), '(unset)')`),
+}
+
+const TWIN_MARGIN_MS = 86_400_000
+
+/**
+ * The rows demand reads: the gateway's, plus agent-workflows' own rows (media, tools, and the steps it wrote
+ * before the gateway existed) except the ones the gateway recorded too (Gap 6). An agent-workflows row is
+ * that duplicate when a gateway row has the same run (`lane_detail.run_id`, else its `run_id` column; the
+ * agent-workflows row keeps its run in the `run_id` column, which the projection does not carry), the
+ * same model (`model` or `model_raw` of either side equal: the two writers normalise a model id differently,
+ * `openai.gpt-6.1-terra` against `gpt-6.1-terra`) and, when both rows carry one, the same step (a run's other
+ * step on the same model is not the twin). Both CTEs read the requested range widened by a day on each side,
+ * so a call never scans the whole history. Athena team rows are never demand.
+ */
+function twinsCte(fromIso: string, toIso: string): SQL {
+  const lo = new Date(Date.parse(fromIso) - TWIN_MARGIN_MS).toISOString()
+  const hi = new Date(Date.parse(toIso) + TWIN_MARGIN_MS).toISOString()
+  return sql`
+  WITH gateway_runs AS (
+    SELECT DISTINCT COALESCE(g.lane_detail->>'run_id', g.run_id) AS run_id, g.model AS model,
+           g.model_raw AS model_raw, NULLIF(g.lane_detail->>'step', '') AS step
+    FROM usage.records_unique g
+    WHERE g.source = 'gateway' AND COALESCE(g.lane_detail->>'run_id', g.run_id) IS NOT NULL
+      AND g.ts >= ${lo}::timestamptz AND g.ts <= ${hi}::timestamptz
+  ), twins AS (
+    SELECT a.source_id
+    FROM usage.records_unique a
+    JOIN gateway_runs g ON g.run_id = a.run_id
+      AND (a.model IN (g.model, g.model_raw) OR a.model_raw IN (g.model, g.model_raw))
+      AND (g.step IS NULL OR NULLIF(a.lane_detail->>'step', '') IS NULL
+           OR g.step = NULLIF(a.lane_detail->>'step', ''))
+    WHERE a.source = 'agent-workflows'
+      AND a.ts >= ${lo}::timestamptz AND a.ts <= ${hi}::timestamptz
+  )`
+}
+const DEMAND_ROWS_SQL = sql`
+  (source = 'gateway'
+    OR (source = 'agent-workflows' AND source_id NOT IN (SELECT source_id FROM twins)))
+  AND iu_key IS DISTINCT FROM 'athena-team'`
+
+/** The demand WHERE clause; the twins CTE it reads is built by the caller. */
+function demandWhere({ fromIso, toIso, workflow, purposes, payers }: DemandQuery): SQL {
+  return sql`
+      WHERE ts >= ${fromIso}::timestamptz AND ts <= ${toIso}::timestamptz
+        AND ${DEMAND_ROWS_SQL}
+        ${workflow === undefined ? sql`` : sql`AND lane_detail->>'workflow' = ${workflow}`}
+        ${
+          purposes && purposes.length > 0
+            ? sql`AND ${PURPOSE_SQL} IN (${sql.join(
+                purposes.map((p) => sql`${p}`),
+                sql`, `,
+              )})`
+            : sql``
+        }
+        ${buildFilterSql({ payer: payers === undefined ? undefined : [...payers] })}`
+}
+
+const UNKNOWN_MODEL = '(unknown model)'
+const UNSET_TOOL = '(unset)'
+
+const SPLIT_COLUMN = {
+  project: 'project',
+  sub_tool: 'sub_tool',
+  model_norm: 'model_norm',
+  lane: 'lane',
+} as const
+
+const RHYTHM_METRIC: Record<RhythmMetric, SQL> = {
+  cost: sql.raw('COALESCE(SUM(cost_usd), 0)'),
+  tokens: sql`COALESCE(SUM(${FRESH_SQL}), 0)`,
+  tokens_cache_read: sql.raw('COALESCE(SUM(cache_read_tokens::bigint), 0)'),
+}
+
+/** The window of the router's reads, on the `ts` column. */
+const windowSql = ({ fromIso, toIso }: UsageWindow): SQL =>
+  sql`ts >= ${fromIso}::timestamptz AND ts <= ${toIso}::timestamptz`
 
 /** The real `UsageSource`: SELECTs over schema `usage` on the API's pool, nothing else. */
 export function createUsageSource(db: Db): UsageSource {
@@ -426,6 +548,253 @@ export function createUsageSource(db: Db): UsageSource {
         `),
       )
       return Number(row?.['usd'] ?? 0)
+    },
+
+    async gatewayPicks(window) {
+      const rows = await db.execute(sql`
+            SELECT to_char(${utcBucket('day', sql`ts`)}, 'YYYY-MM-DD') AS day, picked, reason, COUNT(*)::int AS n
+            FROM usage.gateway_picks
+            WHERE ${windowSql(window)}
+            GROUP BY 1, 2, 3
+          `)
+      return rowsOf<{ day: string; picked: string; reason: string; n: number }>(rows).map((r) => ({
+        day: String(r.day),
+        picked: String(r.picked),
+        reason: String(r.reason),
+        count: Number(r.n),
+      }))
+    },
+
+    async gatewayIuRows({ picksReadable, ...window }) {
+      // One pick per request is the reason: a request refused by a pool and re-picked has two, and the IU one is the
+      // outcome that put the row on the key.
+      const rows = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+        SELECT to_char(${utcBucket('day', sql`ts`)}, 'YYYY-MM-DD') AS day,
+               ${CLAUDE_MODEL_SQL} AS claude,
+               (lane_detail->>'purpose' = 'eval') AS eval_purpose,
+               ${ROUTE_FALLBACK_SQL} AS route_fallback,
+               ${picksReadable ? sql`pick.reason` : sql`NULL::text`} AS reason,
+               COALESCE(SUM(${COST_SQL}), 0)::float8 AS usd,
+               COUNT(*)::int AS requests
+        FROM ${USAGE_ROWS}
+        ${
+          picksReadable
+            ? sql`LEFT JOIN LATERAL (
+                SELECT p.reason FROM usage.gateway_picks p
+                WHERE p.request_id = usage_record.source_id
+                ORDER BY (p.picked = ${IU_API}) DESC, p.ts DESC
+                LIMIT 1
+              ) pick ON true`
+            : sql``
+        }
+        WHERE usage_record.source = 'gateway' AND ${IU_BILLING_SQL} AND ${NOT_ATHENA_SQL}
+          AND ${windowSql(window)}
+        GROUP BY 1, 2, 3, 4, 5
+      `),
+      )
+      return rows.map((r) => ({
+        day: String(r['day']),
+        claude: r['claude'] === true,
+        evalPurpose: r['eval_purpose'] === true,
+        routeFallback: r['route_fallback'] === true,
+        reason: r['reason'] === null || r['reason'] === undefined ? null : String(r['reason']),
+        usd: Number(r['usd']),
+        requests: Number(r['requests']),
+      }))
+    },
+
+    async gatewayCache(window) {
+      const rows = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+        SELECT COALESCE(NULLIF(lane_detail->>'caller', ''), '(unset)') AS caller,
+               (CASE WHEN billing = 'api_credit' THEN COALESCE(account, 'unknown')
+                     WHEN ${IU_BILLING_SQL} THEN ${IU_API}
+                     ELSE 'unknown' END) AS target,
+               COUNT(*)::int AS requests,
+               COALESCE(SUM(input_tokens::bigint), 0)::float8 AS input,
+               COALESCE(SUM(cache_read_tokens::bigint), 0)::float8 AS cache_read,
+               COALESCE(SUM(cache_write_tokens::bigint), 0)::float8 AS cache_write
+        FROM ${USAGE_ROWS}
+        WHERE source = 'gateway' AND ${NOT_ATHENA_SQL} AND ${windowSql(window)}
+        GROUP BY 1, 2
+      `),
+      )
+      return rows.map((r) => ({
+        caller: String(r['caller']),
+        target: String(r['target']),
+        requests: Number(r['requests']),
+        input: Number(r['input']),
+        cacheRead: Number(r['cache_read']),
+        cacheWrite: Number(r['cache_write']),
+      }))
+    },
+
+    async gatewayRouteFallbackMeasured() {
+      const [row] = rowsOf<{ measured: boolean }>(
+        await db.execute(sql`
+        SELECT EXISTS (
+          SELECT 1 FROM ${USAGE_ROWS} WHERE source = 'gateway' AND jsonb_exists(lane_detail, 'routeFallback')
+        ) AS measured
+      `),
+      )
+      return row?.measured === true
+    },
+
+    async gatewayLastRequest() {
+      const [row] = rowsOf<{ last_ts: string | null }>(
+        await db.execute(
+          sql`SELECT to_char(max(ts) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_ts FROM ${USAGE_ROWS} WHERE source = 'gateway'`,
+        ),
+      )
+      return row?.last_ts ?? null
+    },
+
+    async demandRows(query) {
+      const cte = twinsCte(query.fromIso, query.toIso)
+      const payerColumns = PAYERS.map(
+        (p, i) =>
+          sql`COALESCE(SUM(${COST_SQL}) FILTER (WHERE ${PAYER_EXPR} = ${p}), 0)::float8 AS ${sql.raw(`payer_${i}`)}`,
+      )
+      const purposeColumns = DEMAND_PURPOSES.map(
+        (p) =>
+          sql`COALESCE(SUM(${COST_SQL}) FILTER (WHERE ${PURPOSE_SQL} = ${p}), 0)::float8 AS ${sql.raw(`purpose_${p}`)}`,
+      )
+      const raw = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+        ${cte}
+        SELECT ${KEY_SQL[query.by]} AS key,
+               COALESCE(SUM(${COST_SQL}), 0)::float8 AS usd,
+               COALESCE(SUM(${FRESH_SQL}), 0)::float8 AS fresh,
+               COALESCE(SUM(cache_read_tokens::bigint), 0)::float8 AS cache_read,
+               COUNT(*)::int AS requests,
+               COUNT(DISTINCT NULLIF(lane_detail->>'run_id', ''))::int AS runs,
+               ${sql.join(purposeColumns, sql`, `)},
+               ${sql.join(payerColumns, sql`, `)}
+        FROM ${USAGE_ROWS}
+        ${demandWhere(query)}
+        GROUP BY 1
+      `),
+      )
+      return raw.map((r) => ({
+        key: String(r['key']),
+        usd: Number(r['usd']),
+        fresh: Number(r['fresh']),
+        cacheRead: Number(r['cache_read']),
+        requests: Number(r['requests']),
+        runs: Number(r['runs']),
+        byPurpose: Object.fromEntries(
+          DEMAND_PURPOSES.map((p) => [p, Number(r[`purpose_${p}`])]),
+        ) as Record<DemandPurpose, number>,
+        byPayer: Object.fromEntries(PAYERS.map((p, i) => [p, Number(r[`payer_${i}`])])),
+      }))
+    },
+
+    async demandRuns({ keys, ...query }) {
+      const [folded] = rowsOf<{ runs: number }>(
+        await db.execute(sql`
+          ${twinsCte(query.fromIso, query.toIso)}
+          SELECT COUNT(DISTINCT NULLIF(lane_detail->>'run_id', ''))::int AS runs
+          FROM ${USAGE_ROWS}
+          ${demandWhere(query)}
+            AND ${KEY_SQL[query.by]} IN (${sql.join(
+              keys.map((k) => sql`${k}`),
+              sql`, `,
+            )})
+        `),
+      )
+      return Number(folded?.runs ?? 0)
+    },
+
+    async splitCells({ fromIso, currentFromIso, toIso, by, filters }) {
+      const col = sql.raw(SPLIT_COLUMN[by])
+      // A model-less row (Athena teamchat reports cost without a model) reads like the flow's "(unknown model)".
+      const emptyKey = by === 'model_norm' ? SPLIT_UNKNOWN_MODEL_KEY : SPLIT_UNSET_KEY
+      const cur = sql`ts >= ${currentFromIso}`
+      const raw = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+          SELECT
+            COALESCE(NULLIF(${col}, ''), ${emptyKey}) AS key,
+            ${PAYER_EXPR} AS payer,
+            COALESCE(SUM(cost_usd) FILTER (WHERE ${cur}), 0)::float AS cost,
+            COALESCE(SUM(${FRESH_SQL}) FILTER (WHERE ${cur}), 0)::float AS fresh,
+            COALESCE(SUM(cache_read_tokens::bigint) FILTER (WHERE ${cur}), 0)::float AS cache_read,
+            COALESCE(SUM(output_tokens::bigint + reasoning_tokens::bigint) FILTER (WHERE ${cur}), 0)::float AS output,
+            (COUNT(*) FILTER (WHERE ${cur}))::int AS calls,
+            COALESCE(SUM(cost_usd) FILTER (WHERE ts < ${currentFromIso}), 0)::float AS prior_cost,
+            COALESCE(SUM(${FRESH_SQL}) FILTER (WHERE ts < ${currentFromIso}), 0)::float AS prior_fresh
+          FROM ${USAGE_ROWS}
+          WHERE ts >= ${fromIso} AND ts <= ${toIso}
+            ${buildFilterSql(filters)}
+          GROUP BY 1, 2
+        `),
+      )
+      return raw.map((r) => ({
+        key: String(r['key']),
+        payer: String(r['payer']),
+        cost: Number(r['cost']),
+        fresh: Number(r['fresh']),
+        cacheRead: Number(r['cache_read']),
+        output: Number(r['output']),
+        calls: Number(r['calls']),
+        priorCost: Number(r['prior_cost']),
+        priorFresh: Number(r['prior_fresh']),
+      }))
+    },
+
+    async rhythmCells({ fromIso, toIso, tz, metric, filters }) {
+      const local = sql`(ts AT TIME ZONE ${tz})`
+      const raw = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+          SELECT
+            (extract(isodow FROM ${local})::int - 1) AS dow,
+            extract(hour FROM ${local})::int AS hour,
+            ${RHYTHM_METRIC[metric]}::float AS value
+          FROM ${USAGE_ROWS}
+          WHERE ts >= ${fromIso} AND ts <= ${toIso}
+            ${buildFilterSql(filters)}
+          GROUP BY 1, 2
+        `),
+      )
+      return raw.map((r) => ({
+        dow: Number(r['dow']),
+        hour: Number(r['hour']),
+        value: Number(r['value']),
+      }))
+    },
+
+    async flowRows({ fromIso, toIso, filters }) {
+      const raw = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+          SELECT
+            source,
+            COALESCE(sub_tool, ${UNSET_TOOL}) AS sub_tool,
+            COALESCE(model_norm, ${UNKNOWN_MODEL}) AS model,
+            COALESCE(SUM(cost_usd), 0)::float AS cost,
+            COALESCE(SUM(input_tokens::bigint), 0)::float AS input,
+            COALESCE(SUM(output_tokens::bigint), 0)::float AS output,
+            COALESCE(SUM(cache_read_tokens::bigint), 0)::float AS cache_read,
+            COALESCE(SUM(cache_write_tokens::bigint), 0)::float AS cache_write,
+            COALESCE(SUM(reasoning_tokens::bigint), 0)::float AS reasoning,
+            COUNT(*)::int AS calls
+          FROM ${USAGE_ROWS}
+          WHERE ts >= ${fromIso} AND ts <= ${toIso}
+            ${buildFilterSql(filters)}
+          GROUP BY source, 2, 3
+        `),
+      )
+      return raw.map((r) => ({
+        source: String(r['source']),
+        subTool: String(r['sub_tool']),
+        model: String(r['model']),
+        cost: Number(r['cost']),
+        input: Number(r['input']),
+        output: Number(r['output']),
+        cacheRead: Number(r['cache_read']),
+        cacheWrite: Number(r['cache_write']),
+        reasoning: Number(r['reasoning']),
+        calls: Number(r['calls']),
+      }))
     },
   }
 }

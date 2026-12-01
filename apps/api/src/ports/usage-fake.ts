@@ -28,6 +28,16 @@ export function fakeUsageSource(overrides: Partial<UsageSource> = {}): UsageSour
     gatewayCutover: async () => null,
     creditDemand: async () => ({ productionUsd: 0, evalUsd: 0 }),
     claudeOnIuUsd: async () => 0,
+    gatewayPicks: async () => [],
+    gatewayIuRows: async () => [],
+    gatewayCache: async () => [],
+    gatewayRouteFallbackMeasured: async () => false,
+    gatewayLastRequest: async () => null,
+    demandRows: async () => [],
+    demandRuns: async () => 0,
+    splitCells: async () => [],
+    rhythmCells: async () => [],
+    flowRows: async () => [],
     ...overrides,
   }
 }

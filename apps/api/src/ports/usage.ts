@@ -1,6 +1,8 @@
 import type { PortalCell } from '../lib/iu-budget.js'
 import type { IuKey } from '../lib/iu-keys.js'
 import type { DaySpend } from '../lib/usage-pace.js'
+import type { DEMAND_BY, DEMAND_PURPOSES } from '../lib/usage-query.js'
+import type { SplitCell } from '../lib/usage-split.js'
 
 /**
  * The `usage` schema as the routes read it. usage-tracker owns the schema and the role `argo` has SELECT
@@ -96,6 +98,119 @@ export interface CreditCycleRow {
   unspentUsd: number | null
 }
 
+// ── Gateway router, demand, split and analytics ──────────────────────────────────────────────
+
+/** A window of the `ts` column, as ISO instants. */
+export interface UsageWindow {
+  fromIso: string
+  toIso: string
+}
+
+/** Filter lists of the usage reads; the adapter turns them into SQL. */
+export interface UsageFilters {
+  sources?: string[] | undefined
+  machines?: string[] | undefined
+  billing?: string[] | undefined
+  workspace?: string[] | undefined
+  account?: string[] | undefined
+  iuKey?: string[] | undefined
+  payer?: string[] | undefined
+  project?: string[] | undefined
+  subTool?: string[] | undefined
+}
+
+export type DemandBy = (typeof DEMAND_BY)[number]
+export type DemandPurpose = (typeof DEMAND_PURPOSES)[number]
+
+/** `gateway_picks` counted per UTC day, picked and reason. */
+export interface GatewayPickRow {
+  day: string
+  picked: string
+  reason: string
+  count: number
+}
+
+/** The gateway's rows billed to the IU key, per UTC day and the facts the cause rule reads. */
+export interface GatewayIuRow {
+  day: string
+  claude: boolean
+  evalPurpose: boolean
+  routeFallback: boolean
+  /** The reason of the pick that answered the request; null without a readable pick. */
+  reason: string | null
+  usd: number
+  requests: number
+}
+
+export interface GatewayCacheRow {
+  caller: string
+  target: string
+  requests: number
+  input: number
+  cacheRead: number
+  cacheWrite: number
+}
+
+export interface DemandQuery extends UsageWindow {
+  by: DemandBy
+  workflow?: string | undefined
+  purposes?: readonly DemandPurpose[] | undefined
+  payers?: readonly string[] | undefined
+}
+
+export interface DemandKeyRow {
+  key: string
+  usd: number
+  fresh: number
+  cacheRead: number
+  requests: number
+  runs: number
+  /** Cost per purpose bucket, all four present (zero when none). */
+  byPurpose: Record<DemandPurpose, number>
+  /** Cost per payer, every payer present (zero when none). */
+  byPayer: Record<string, number>
+}
+
+export type SplitBy = 'project' | 'sub_tool' | 'model_norm' | 'lane'
+
+export interface SplitQuery {
+  /** The scan start: the prior window's start when it is comparable, else the current window's. */
+  fromIso: string
+  /** The current window's start; cells before it are the prior totals. */
+  currentFromIso: string
+  toIso: string
+  by: SplitBy
+  filters: UsageFilters
+}
+
+export type RhythmMetric = 'cost' | 'tokens' | 'tokens_cache_read'
+
+export interface RhythmQuery extends UsageWindow {
+  /** A zone Postgres knows; the use case checks it before it gets here. */
+  tz: string
+  metric: RhythmMetric
+  filters: UsageFilters
+}
+
+export interface RhythmRow {
+  dow: number
+  hour: number
+  value: number
+}
+
+export interface FlowRow {
+  source: string
+  subTool: string
+  model: string
+  cost: number
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  reasoning: number
+  calls: number
+}
+
 export type UsageSource = {
   /** Last sample per account and bucket over the window, and the reset instants that fell inside it. */
   quotaSeries(query: {
@@ -146,6 +261,24 @@ export type UsageSource = {
   }): Promise<{ productionUsd: number; evalUsd: number }>
   /** List-price cost of Claude work that reached IU since the cutover. */
   claudeOnIuUsd(picksReadable: boolean): Promise<number>
+
+  /** `gateway_picks` per UTC day, picked and reason, in the window. Read only when `tableReadable('gateway_picks')`. */
+  gatewayPicks(query: UsageWindow): Promise<GatewayPickRow[]>
+  /** The gateway's IU-key rows per UTC day. The pick reason is joined only when `picksReadable`; otherwise null. */
+  gatewayIuRows(query: UsageWindow & { picksReadable: boolean }): Promise<GatewayIuRow[]>
+  gatewayCache(query: UsageWindow): Promise<GatewayCacheRow[]>
+  /** True once any gateway row carries `lane_detail.routeFallback`, the key present even when null. */
+  gatewayRouteFallbackMeasured(): Promise<boolean>
+  /** ISO instant of the newest gateway row, whatever the range; null when there is none. */
+  gatewayLastRequest(): Promise<string | null>
+
+  demandRows(query: DemandQuery): Promise<DemandKeyRow[]>
+  /** Distinct `run_id` among the demand rows of `keys`. */
+  demandRuns(query: DemandQuery & { keys: string[] }): Promise<number>
+
+  splitCells(query: SplitQuery): Promise<SplitCell[]>
+  rhythmCells(query: RhythmQuery): Promise<RhythmRow[]>
+  flowRows(query: UsageWindow & { filters: UsageFilters }): Promise<FlowRow[]>
 }
 
 /** What a group adds to `AppDeps`. */

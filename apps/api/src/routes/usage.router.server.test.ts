@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
 import { sql } from 'drizzle-orm'
-import { iuCause } from './usage-router.js'
+import { iuCause } from '../app/usage-router.js'
 import { db, runMigrations, usageApp } from '../test/usage-db.js'
 import {
   deleteGatewayPicksByMachine,
