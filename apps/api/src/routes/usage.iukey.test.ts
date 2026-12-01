@@ -5,9 +5,12 @@ import { runMigrations } from '../db/index.js'
 import {
   deleteAllUsageRecords,
   deleteIuPortal,
+  grandTotal,
   seedIuPortal,
   seedUsageRecords,
+  seriesTotals,
   type SeedRecord,
+  type TimeseriesBody,
 } from '../test/usage-seed.js'
 
 beforeAll(async () => {
@@ -43,8 +46,6 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T
 }
 
-type Rows = { total: number; rows: Array<{ key: string; value: number }> }
-
 const clean = async () => {
   await deleteAllUsageRecords()
   await deleteIuPortal()
@@ -61,13 +62,13 @@ describe('iuKey filter and dimension', () => {
       payload('f4', { cost_usd: 8, billing: 'openrouter', model_norm: 'm-a' }),
     ])
 
-  it('filters breakdown, timeseries, split, rhythm and flow, scalar or array', async () => {
+  it('filters timeseries, split, rhythm and flow, scalar or array', async () => {
     await seed()
     const b = (q: string) =>
-      getJson<Rows>(`/breakdown?range=7d&metric=cost&dimension=source&sources=${SOURCE}&${q}`)
-    expect((await b('iuKey=athena-team')).total).toBe(4)
-    expect((await b('iuKey=personal')).total).toBe(3)
-    expect((await b('iuKey=personal&iuKey=athena-team')).total).toBe(7)
+      getJson<TimeseriesBody>(`/timeseries?range=7d&metric=cost&sources=${SOURCE}&${q}`)
+    expect(grandTotal(await b('iuKey=athena-team'))).toBe(4)
+    expect(grandTotal(await b('iuKey=personal'))).toBe(3)
+    expect(grandTotal(await b('iuKey=personal&iuKey=athena-team'))).toBe(7)
 
     const series = await getJson<{ buckets: Array<{ groups: Record<string, number> }> }>(
       `/timeseries?range=7d&metric=cost&groupBy=source&sources=${SOURCE}&iuKey=athena-team`,
@@ -96,18 +97,15 @@ describe('iuKey filter and dimension', () => {
 
   it('groups by iu_key; non-iu rows bucket as (unset)', async () => {
     await seed()
-    const grouped = await getJson<Rows>(
-      `/breakdown?range=7d&metric=cost&dimension=iu_key&sources=${SOURCE}`,
+    const grouped = await getJson<TimeseriesBody>(
+      `/timeseries?range=7d&metric=cost&groupBy=iu_key&sources=${SOURCE}`,
     )
-    expect(Object.fromEntries(grouped.rows.map((r) => [r.key, r.value]))).toEqual({
+    expect(seriesTotals(grouped)).toEqual({
       personal: 3,
       'athena-team': 4,
       '(unset)': 8,
     })
-    const series = await getJson<{ groupKeys: string[] }>(
-      `/timeseries?range=7d&metric=cost&groupBy=iu_key&sources=${SOURCE}`,
-    )
-    expect(series.groupKeys.toSorted()).toEqual(['(unset)', 'athena-team', 'personal'])
+    expect(grouped.groupKeys.toSorted()).toEqual(['(unset)', 'athena-team', 'personal'])
   })
 })
 

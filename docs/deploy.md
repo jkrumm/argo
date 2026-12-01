@@ -37,8 +37,8 @@ The LaunchAgent `com.jkrumm.argo` (`deploy/com.jkrumm.argo.plist.template`) poin
 `GIT_SHA`, `CRONS_ENABLED`, ...); secrets only through `.env.tpl` (op:// refs, resolved by `scripts/launch.sh`, which fails closed
 with exit 78 unless every ref is non-empty and assembles `DATABASE_URL` for role `argo` on database `shared` and
 `OTEL_EXPORTER_OTLP_HEADERS`). `DOCKER_VPS_URL` is deliberately unset: the VPS socket-proxy only listens on the VPS's Docker network,
-so `/docker/vps/*` and the VPS half of `/summary` answer an error until a tailnet path exists; the homelab half reads `:2376`
-(tailnet grant `tag:devhost` -> `tag:homelab`).
+so only the homelab Docker socket-proxy is configured (`:2376`, tailnet grant `tag:devhost` -> `tag:homelab`). The `/docker/*` routes
+answer 410 (`docs/overview.md` §Removed routes).
 
 ## make deploy
 

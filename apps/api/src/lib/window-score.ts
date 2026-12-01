@@ -16,7 +16,7 @@
  * rather than silently scoring the night as terrible. `coverage` reports how
  * much of the configured weight actually had data behind it.
  *
- * Astro and marine are two configs over this one engine — nothing in here
+ * Astro is a config over this engine — nothing in here
  * knows about the sky or the sea. The LLM never touches any of it: this module
  * produces the verdict, and prose is generated *from* the verdict elsewhere.
  */
@@ -217,7 +217,7 @@ export function linearScore(
  *
  * `linearScore` cannot express this: swell height is not "more is better" (a
  * 6 m swell closes out) nor "less is better" (a 0.2 m swell is nothing to
- * ride). Astro has no such factor; marine does, which is why this lives in the
+ * ride). Astro has no such factor; a surf config did, which is why this lives in the
  * engine rather than in either config.
  *
  * `tolerance` may be asymmetric — most physical sweet spots are. `swell height

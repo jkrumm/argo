@@ -1,7 +1,6 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
 import {
-  listTools,
   M365UpstreamError,
   seedTokens,
   listUpcomingCalendarEvents,
@@ -19,15 +18,8 @@ import {
   renameTag as storeRenameTag,
   upsertLabel as storeUpsertLabel,
 } from '../clients/m365-labels-store.js'
-import { readTeam } from '../clients/m365-team-store.js'
 import { CalendarFromSchema } from './calendar.js'
 import { QueryBool } from '../lib/query-bool.js'
-
-const ToolSchema = z.object({
-  name: z.string(),
-  description: z.string().optional(),
-  inputSchema: z.unknown().optional(),
-})
 
 const SeedBody = z.object({
   clientId: z.string().min(1),
@@ -210,74 +202,6 @@ const ImportantMessageSchema = z.object({
 
 // --- Team roster --------------------------------------------------------
 
-const RoleSchema = z.enum(['PO', 'EM', 'TechLead', 'UX', 'AgileCoach', 'Dev'])
-
-const RosterMemberSchema = z.object({
-  alias: z
-    .string()
-    .describe(
-      'Stable short key (lowercase first name) — use as the canonical id when referencing a teammate across systems.',
-    ),
-  displayName: z
-    .string()
-    .nullable()
-    .describe('Teams format "Last, First". null when not yet resolved.'),
-  role: RoleSchema,
-  self: z.boolean().optional().describe('True for the authenticated user.'),
-  ms: z.object({
-    userId: z
-      .string()
-      .nullable()
-      .describe('Azure AD object id (UUID). Matches `from.user.id` on chat/channel messages.'),
-  }),
-  atlassian: z.object({
-    accountId: z
-      .string()
-      .nullable()
-      .describe('Jira/Confluence cloud accountId. null until resolved.'),
-  }),
-  gitlab: z.object({
-    username: z
-      .string()
-      .nullable()
-      .describe(
-        "GitLab username (stable handle, e.g. 'johannes.krumm'). null for non-devs (PO/EM/UX/AgileCoach have no GitLab activity). Use as the canonical join key with /gitlab/merge-requests `author.username` / `assignees[].username` / `reviewers[].username`.",
-      ),
-  }),
-})
-
-const RepoKindSchema = z.enum(['backend', 'frontend', 'internal'])
-
-const RepoSchema = z.object({
-  alias: z.string().describe('Stable short key (e.g. "studentEnrolment") — cross-reference id'),
-  purpose: z.string().describe('One-line human description of what the repo is for.'),
-  kind: RepoKindSchema,
-  domains: z
-    .array(z.string())
-    .describe('Domain tags (e.g. ["booking","profile"]) — links the repo to a feature area.'),
-  gitlab: z.object({
-    projectId: z
-      .number()
-      .int()
-      .describe(
-        'Numeric GitLab project id — pass straight to /gitlab/projects/{projectId}/* routes.',
-      ),
-    path: z.string().describe('Canonical project path (e.g. "iu-group/epos/prometheus/...").'),
-    defaultBranch: z.string(),
-    webUrl: z.string(),
-  }),
-})
-
-const RosterSchema = z.object({
-  team: z.string().describe('Team display name (e.g. "EPOS Team Prometheus").'),
-  members: z.array(RosterMemberSchema),
-  repos: z
-    .array(RepoSchema)
-    .describe(
-      "Team's GitLab repos with semantic metadata (purpose, kind, domains) and the numeric projectId — agents use this to navigate from a domain/topic to the right repo without scraping URLs.",
-    ),
-})
-
 const AttendeeSchema = z.object({
   name: z.string(),
   email: z.string(),
@@ -305,26 +229,6 @@ const CalendarEventSchema = z.object({
 })
 
 export const m365Routes = new Elysia({ prefix: '/m365' })
-  .get(
-    '/tools',
-    async () => {
-      const tools = await listTools()
-      return { tools, count: tools.length }
-    },
-    {
-      response: z.object({
-        tools: z.array(ToolSchema),
-        count: z.number().int(),
-      }),
-      detail: {
-        tags: ['M365'],
-        summary: 'List the M365 MCP meta-tool catalog',
-        description:
-          'Introspection endpoint — returns the three meta-tools exposed by the IU M365 MCP server (search-tools, get-tool-schema, execute-tool) that dispatch to ~270 Microsoft Graph operations. Agents do NOT call these meta-tools directly through argo; argo wraps individual operations as curated REST routes (e.g. GET /m365/calendar/upcoming). Use this endpoint only to confirm the MCP surface is reachable and tokens are valid — for actual data, use the curated routes. Returns 503 with "M365 not authenticated" when tokens are missing/expired (re-seed via `bun m365:auth:prod`).\n\nMost agents should use the curated routes — /m365/calendar/upcoming, /m365/chats, /m365/teams, /m365/important, /m365/team — instead of dispatching through this catalog. The curated routes return structured Zod-validated shapes; the meta-tools return opaque MCP payloads. Only reach for /m365/tools when the curated surface genuinely does not cover the capability.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
   .get(
     '/calendar/upcoming',
     async ({ query, set }) => {
@@ -758,16 +662,6 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
       },
     },
   )
-  .get('/team', () => readTeam(), {
-    response: { 200: RosterSchema },
-    detail: {
-      tags: ['M365'],
-      summary: 'Team roster + repo registry (cross-system identities and repos)',
-      description:
-        "Returns the user's team in two parts: (1) `members` — who plays which role (PO/EM/TechLead/UX/AgileCoach/Dev) plus the opaque platform IDs that link a person across Microsoft 365 (`ms.userId`), Atlassian (`atlassian.accountId`), and GitLab (`gitlab.username`); (2) `repos` — the team's GitLab repos with `alias`, `purpose`, `kind` (backend/frontend/internal), `domains` (e.g. ['booking','profile']), and the numeric `gitlab.projectId` ready to pass into /gitlab/projects/{projectId}/* routes. Source of truth: `apps/api/m365-team.json`, committed to git, hand-editable. Agents use this to translate a Teams message author into the same person's Jira tickets or GitLab MRs, or to find which repo owns a given domain. Intentionally PII-light — no emails. `alias` is the stable canonical id for cross-referencing.",
-      security: [{ BearerAuth: [] }],
-    },
-  })
   .post(
     '/seed',
     async ({ body }) => {

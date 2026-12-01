@@ -1,5 +1,8 @@
 # Astro & Marine Window Planner — Status
 
+**2026-12-01: the marine half is removed** (`/marine/*` answers 404; its engine config, spots and upstream client are deleted). What this
+page says about surf and marine is the record of what was built.
+
 The one page for the window planner: what it is, what shipped, how to verify it, and every
 decision that shaped it. It replaces the original build brief (`ASTRO-WINDOW-BRIEF.md`) and the
 progress log (`ASTRO-WINDOW-PROGRESS.md`), both retired 2026-09-07 — the brief's phases are all

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  angularDistance,
   bandScore,
   circularMean,
   DEFAULT_BANDS,
   GATED_VERDICT,
   linearScore,
+  peakScore,
   scoreWindow,
   type WindowConfig,
 } from './window-score.js'
@@ -219,5 +221,32 @@ describe('circularMean', () => {
 
   it('still answers for a merely spread-out set', () => {
     expect(circularMean([80, 100, 120])).toBeCloseTo(100, 4)
+  })
+})
+
+const IDEAL = { ideal: 1.5, below: 1.1, above: 2.5 }
+
+describe('peakScore and angularDistance', () => {
+  it('peakScore is 1 at the ideal and 0 beyond the tolerance', () => {
+    expect(peakScore(1.5, IDEAL)).toBe(1)
+    expect(peakScore(0.4, IDEAL)).toBe(0)
+    expect(peakScore(4.0, IDEAL)).toBe(0)
+  })
+
+  it('peakScore respects an asymmetric tolerance', () => {
+    expect(peakScore(1.0, IDEAL)).toBeCloseTo(1 - 0.5 / 1.1, 6)
+    expect(peakScore(2.0, IDEAL)).toBeCloseTo(1 - 0.5 / 2.5, 6)
+  })
+
+  it('peakScore returns null for missing data', () => {
+    expect(peakScore(null, IDEAL)).toBeNull()
+    expect(peakScore(undefined, IDEAL)).toBeNull()
+  })
+
+  it('angularDistance wraps and is symmetric', () => {
+    expect(angularDistance(10, 350)).toBe(20)
+    expect(angularDistance(350, 10)).toBe(20)
+    expect(angularDistance(0, 180)).toBe(180)
+    expect(angularDistance(90, 90)).toBe(0)
   })
 })

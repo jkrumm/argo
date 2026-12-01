@@ -128,60 +128,6 @@ describe('GET /usage/flow', () => {
   })
 })
 
-describe('GET /usage/movers', () => {
-  const seed = () =>
-    seedUsageRecords([
-      row({ sub_tool: 'review:ocr', model_norm: 'm-a', cost_usd: 30, ts: ago(2) }),
-      row({ sub_tool: 'review:ocr', model_norm: 'm-a', cost_usd: 10, ts: ago(9) }),
-      row({ sub_tool: 'research:web', model_norm: 'm-b', cost_usd: 1, ts: ago(2) }),
-      row({ sub_tool: 'research:web', model_norm: 'm-b', cost_usd: 25, ts: ago(10) }),
-      row({ sub_tool: 'tiny', model_norm: 'm-c', cost_usd: 1.5, ts: ago(3) }),
-      row({
-        sub_tool: 'sub',
-        model_norm: 'm-d',
-        cost_usd: 500,
-        billing: 'max',
-        account: 'iu',
-        ts: ago(2),
-      }),
-    ])
-
-  it('ranks API pairs by absolute dollar change and drops pairs under $2', async () => {
-    await seed()
-    const m = await get<{
-      rows: Array<{ subTool: string; costUsd: number; priorCostUsd: number; deltaUsd: number }>
-    }>('/movers')
-    expect(m.rows.map((r) => r.subTool)).toEqual(['research', 'review'])
-    expect(m.rows[0]).toMatchObject({ costUsd: 1, priorCostUsd: 25, deltaUsd: -24 })
-    expect(m.rows[1]).toMatchObject({ costUsd: 30, priorCostUsd: 10, deltaUsd: 20 })
-  })
-
-  it('counts the team key as API spend by default and narrows by iuKey', async () => {
-    await seedUsageRecords([
-      row({
-        source: 'athena-teamchat',
-        lane: 'other',
-        iu_key: 'athena-team',
-        cost_usd: 40,
-        ts: ago(2),
-      }),
-      row({ sub_tool: 'review:ocr', model_norm: 'm-a', cost_usd: 30, ts: ago(2) }),
-      row({ sub_tool: 'review:ocr', model_norm: 'm-a', cost_usd: 10, ts: ago(9) }),
-      row({ sub_tool: 'review:ocr', model_norm: 'm-a', cost_usd: 5, ts: ago(10) }),
-    ])
-    const all = await get<{ rows: Array<{ subTool: string; model: string }> }>('/movers')
-    expect(all.rows.map((r) => r.subTool)).toEqual(['teamchat', 'review'])
-    expect(all.rows[0]?.model).toBe('(unknown model)')
-    const team = await get<{ rows: Array<{ subTool: string }> }>('/movers?iuKey=athena-team')
-    expect(team.rows.map((r) => r.subTool)).toEqual(['teamchat'])
-  })
-
-  it('is empty when nothing moved', async () => {
-    const m = await get<{ rows: unknown[] }>('/movers')
-    expect(m.rows).toEqual([])
-  })
-})
-
 describe('GET /usage/timeseries token metrics and top fold', () => {
   const seed = () =>
     seedUsageRecords([

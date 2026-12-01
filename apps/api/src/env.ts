@@ -62,7 +62,7 @@ const EnvShape = z.object({
   GITLAB_TOKEN: z.string().default(''),
   HARDCOVER_API_KEY: z.string().default(''),
   // Homelab reading link. Each is an argv split on whitespace (no shell, no quoting).
-  // SOURCE: its stdout is `{"stats":[...]}` (the POST /reading/stats body); pulled when the
+  // SOURCE: its stdout is `{"stats":[...]}`, the body the pull upserts; pulled when the
   // reading page opens (throttled) and before the daily Hardcover sync.
   // SINK: receives the `GET /reading` JSON on stdin; run after the Hardcover sync and after a pull.
   // Empty (the default) switches the respective direction off.

@@ -8,21 +8,11 @@ import { telemetryConfig } from './telemetry.js'
 import { healthRoute } from './routes/health.js'
 import { ticktickRoutes } from './routes/ticktick.js'
 import { uptimeKumaRoutes } from './routes/uptime-kuma.js'
-import { dockerHomelabRoutes, dockerVpsRoutes } from './routes/docker.js'
-import { summaryRoute } from './routes/summary.js'
 import { oauthRoutes } from './routes/oauth.js'
-import { gmailRoutes } from './routes/gmail.js'
 import { calendarRoutes } from './routes/calendar.js'
 import { m365Routes } from './routes/m365.js'
-import { jiraRoutes } from './routes/jira.js'
-import { confluenceRoutes } from './routes/confluence.js'
-import { gitlabRoutes } from './routes/gitlab.js'
-import { weatherRoutes } from './routes/weather.js'
 import { astroRoutes } from './routes/astro.js'
-import { marineRoutes } from './routes/marine.js'
-import { queryRoute } from './routes/query.js'
 import { workoutRoutes } from './routes/workouts.js'
-import { workoutSetRoutes } from './routes/workout-sets.js'
 import { strengthRoutes } from './routes/strength.js'
 import { exerciseRoutes } from './routes/exercises.js'
 import { dailyMetricsRoutes } from './routes/daily-metrics.js'
@@ -43,6 +33,7 @@ import { modelsRoutes } from './routes/models.js'
 import { lineRoutes } from './routes/line.js'
 import { machinesRoutes } from './routes/machines.js'
 import { paperRoutes } from './routes/paper.js'
+import { goneRoutes } from './routes/gone.js'
 import { authGuard } from './lib/auth-guard.js'
 import { shouldTraceRequest } from './lib/trace-filter.js'
 import { captureResponseStatus, noteErrorStatus } from './lib/server-span-status.js'
@@ -92,7 +83,7 @@ function buildApp() {
               title: 'Argo API',
               version: '1.0.0',
               description:
-                'Personal stack API for Johannes Krumm. Powers the Argo dashboard (Garmin Health + Strength Tracker pages) and is consumed as an AI-agent endpoint by Hermes Agent and external tools. Start at `GET /` for discovery. All routes except `/`, `/health`, and `/oauth/*` require `Authorization: Bearer <API_SECRET>`. Served under the `/api` prefix on `argo.jkrumm.com`.',
+                'Argo is the analysis app of Johannes Krumm: this API computes and serves what the Argo dashboard shows (health, training, usage, finance, home and machine data). A few named machine callers use single routes (listed in docs/consumers.md of the argo repo); it is not a general backend for agents. Start at `GET /` for discovery. All routes except `/`, `/health`, and `/oauth/*` require `Authorization: Bearer <API_SECRET>`. Served under the `/api` prefix on `argo.jkrumm.com`. Removed routes answer 410 Gone and are not in this spec.',
             },
             servers: [
               { url: 'https://argo.jkrumm.com/api', description: 'Argo (Mac mini, tailnet only)' },
@@ -111,27 +102,17 @@ function buildApp() {
               {
                 name: 'Strength',
                 description:
-                  'Strength training: workouts and sets CRUD, exercise catalog, and analytics under /workouts/summary/* (e1RM, volume, ACWR, PRs, readiness, alignment, deload signal). Powers the Strength Tracker dashboard page.',
+                  'Strength training: workouts CRUD (sets are written with their workout), exercise catalog, and analytics under /workouts/summary/* (e1RM, volume, ACWR, PRs, readiness, alignment, deload signal). Powers the Strength Tracker dashboard page.',
               },
               {
                 name: 'Productivity',
                 description:
-                  'Personal comms and task management: TickTick projects/tasks, Gmail inbox, Google Calendar events.',
+                  'TickTick projects and project data, task create and delete, and Google Calendar events.',
               },
               {
                 name: 'M365',
                 description:
                   'IU Microsoft 365 surface — proxied through the IU MCP server (Microsoft Graph wrapper covering Outlook calendar, mail, Teams chats/channels). The MCP server exposes ~270 Graph operations behind 3 meta-tools (search-tools, get-tool-schema, execute-tool); curated read-only REST endpoints will be added incrementally as use cases land. Tokens are installed via the laptop bootstrap script (`bun m365:auth*`) which POSTs to /m365/seed — see apps/api/AGENTS.md.',
-              },
-              {
-                name: 'Atlassian',
-                description:
-                  'IU Atlassian Cloud (careerpartner tenant), read-only. **Jira** — work board ("EPOS Team Prometheus", board 272 in project EP): list assigned issues, fetch a single ticket, current/past/future sprints, backlog, arbitrary JQL. **Confluence** — list spaces, CQL search across all content, fetch a page (rendered HTML / storage XHTML / ADF), list children, recently-updated feed. Both share a single Atlassian API token; HTTP Basic auth via Cloud REST APIs (Jira v3 + Agile v1, Confluence v2 + v1 search). Confluence is read-only; Jira also writes: create an issue (POST /jira/issues), edit one (PATCH /jira/issues/{key}) and add a comment (POST /jira/issues/{key}/comments).',
-              },
-              {
-                name: 'GitLab',
-                description:
-                  "IU GitLab on gitlab.com (`iu-group/*`), read-only. PAT-auth (scopes `read_api` + `read_user`). Cross-project merge requests (created/assigned/reviewer scopes), per-MR threaded discussions and approval state, per-project commits and releases, and the authenticated user's cross-project push-event feed via /events. Pair `gitlab.username` from /m365/team to walk from a teammate name to their open MRs.",
               },
               {
                 name: 'WalkingPad',
@@ -146,21 +127,17 @@ function buildApp() {
               {
                 name: 'Infrastructure',
                 description:
-                  'Self-hosted ops: UptimeKuma monitors + status, Docker container state on HomeLab (and VPS when `DOCKER_VPS_URL` is set; unset it answers an error) (containers, stats, logs, summary).',
-              },
-              {
-                name: 'External Data',
-                description: 'Third-party read-only data feeds: weather via Open-Meteo (geocoded).',
+                  'Self-hosted ops: the UptimeKuma monitor snapshot (`GET /uptime-kuma/monitors`).',
               },
               {
                 name: 'Astro & Marine',
                 description:
-                  'Go/no-go planning for night photography and for surf, for a given place and the next N nights or days. `/astro/window` scores each night deterministically — galactic-core altitude, astronomical darkness and moon are computed from an ephemeris, never from a model — and returns a verdict plus the named reasons a night is out. `/astro/sites` lists the candidate drive-to sites with their measured sky and terrain — zenith brightness, the brightness where the core actually sits, and the southern terrain horizon. `/astro/light-pollution` and `/astro/skyglow` add the measured half from the Lorenz light-pollution atlas: zenith brightness for a coordinate, and the direction-resolved skyglow rose plus the sky brightness where the galactic core actually sits. `/astro/tiles/lp/{year}/{z}/{x}/{y}.png` serves the same atlas as a terrarium-encoded raster tile for the dashboard map. `/marine/window` and `/marine/spots` are the surf half over the same engine, scoring the longest usable daylight session per day from swell, period and wind. Weather comes from Open-Meteo DWD-ICON (cloud by layer), Open-Meteo Marine and 7Timer (atmospheric transparency); attribution is required and returned in the payload. Ask this instead of a raw weather forecast whenever the question is "is tonight (or this week) worth going out for".',
+                  'Go/no-go planning for night photography, for a given place and the next N nights. The surf (`/marine/*`) routes are removed. `/astro/window` scores each night deterministically — galactic-core altitude, astronomical darkness and moon are computed from an ephemeris, never from a model — and returns a verdict plus the named reasons a night is out. `/astro/sites` lists the candidate drive-to sites with their measured sky and terrain — zenith brightness, the brightness where the core actually sits, and the southern terrain horizon. `/astro/light-pollution` and `/astro/skyglow` add the measured half from the Lorenz light-pollution atlas: zenith brightness for a coordinate, and the direction-resolved skyglow rose plus the sky brightness where the galactic core actually sits. `/astro/tiles/lp/{year}/{z}/{x}/{y}.png` serves the same atlas as a terrarium-encoded raster tile for the dashboard map. Weather comes from Open-Meteo DWD-ICON (cloud by layer) and 7Timer (atmospheric transparency); attribution is required and returned in the payload. Ask this whenever the question is "is tonight (or this week) worth going out for".',
               },
               {
                 name: 'Reading',
                 description:
-                  'Book reading vertical. Synced daily from Hardcover.app (shelf + book metadata). Generic reading-stat telemetry ingested from a homelab reading-stats job. Phase A: read-only shelf + stats ingest. `/reading` returns the full shelf with a summary; `POST /reading/stats` accepts batch telemetry. Phase C adds status/date write-back to Hardcover: `GET /reading/unmatched` + `POST /reading/match` (confirm a matched book), `POST /reading/reconcile` (run match-scan + write-back), `POST /reading/want-to-read`.',
+                  'Books: shelf and metadata synced daily from Hardcover.app, reading statistics pulled by Argo from the homelab. `GET /reading` returns the shelf with a summary, `GET /reading/unmatched` + `POST /reading/match` confirm a matched book, `POST /reading/sync` runs the Hardcover sync.',
               },
               {
                 name: 'Finance',
@@ -190,7 +167,7 @@ function buildApp() {
               {
                 name: 'System',
                 description:
-                  'Discovery, health, observability, and auth plumbing: `/` (API discovery), `/health` (liveness), `/summary` (aggregated infra snapshot), `/query` (read-only SQL), `/oauth/google/*` (Google auth dance for Gmail + Calendar). M365 tokens are installed via the laptop bootstrap script — see POST /m365/seed.',
+                  'Discovery, health and auth plumbing: `/` (API discovery), `/health` (liveness), `/oauth/google/*` (Google auth dance for Calendar). M365 tokens are installed via the laptop bootstrap script — see POST /m365/seed.',
               },
             ],
           },
@@ -202,7 +179,7 @@ function buildApp() {
           name: 'Argo API',
           version: '1.0.0',
           description:
-            'Personal stack API for Johannes Krumm. Health/training domains (Garmin Health, Strength, WalkingPad) plus integration groups (Productivity, M365, Atlassian, GitLab, Infrastructure, External Data, System). See docs for the full surface.',
+            'Argo, the analysis app of Johannes Krumm: the API behind the Argo dashboard, with a few named machine callers. Health and training (Garmin Health, Strength, WalkingPad), usage, finance, line and machine analysis, plus the calendar, TickTick, M365, reading, paper and astro surfaces. See docs for the full surface.',
           docs: {
             scalar: '/openapi',
             json: '/openapi/json',
@@ -222,12 +199,9 @@ function buildApp() {
             'Strength',
             'Productivity',
             'M365',
-            'Atlassian',
-            'GitLab',
             'WalkingPad',
             'Usage Tracking',
             'Infrastructure',
-            'External Data',
             'Astro & Marine',
             'Reading',
             'Finance',
@@ -258,7 +232,7 @@ function buildApp() {
             tags: ['System'],
             summary: 'API discovery — start here',
             description:
-              'Public root endpoint. Returns the API name, version, where to find the OpenAPI spec (Scalar UI + raw JSON), auth scheme, and the list of OpenAPI tag groups. AI agents should call this first to bootstrap, then read /openapi/json for the full surface.',
+              'Public root endpoint. Returns the API name, version, where to find the OpenAPI spec (Scalar UI + raw JSON), auth scheme, and the list of OpenAPI tag groups. A caller starts here, then reads /openapi/json for the full surface.',
           },
         },
       )
@@ -270,25 +244,15 @@ function buildApp() {
       // buildApp() and checks a domain route 401s without a token. Do not
       // reorder casually.
       .use(authGuard)
+      .use(goneRoutes)
       .use(ticktickRoutes)
       .use(uptimeKumaRoutes)
-      .use(dockerHomelabRoutes)
-      .use(dockerVpsRoutes)
-      .use(gmailRoutes)
       .use(calendarRoutes)
       .use(m365Routes)
-      .use(jiraRoutes)
-      .use(confluenceRoutes)
-      .use(gitlabRoutes)
-      .use(weatherRoutes)
       .use(astroRoutes)
-      .use(marineRoutes)
-      .use(summaryRoute)
-      .use(queryRoute)
       .use(exerciseRoutes)
       .use(workoutRoutes)
       .use(strengthRoutes)
-      .use(workoutSetRoutes)
       .use(dailyMetricsRoutes)
       .use(recoveryRoutes)
       .use(trainingLoadRoutes)

@@ -4,7 +4,14 @@ import { sql } from 'drizzle-orm'
 import { usageRoutes } from './usage.js'
 import { utcBucket } from '../lib/usage-query.js'
 import { db, runMigrations } from '../db/index.js'
-import { deleteUsageBySource, seedUsageRecords, type SeedRecord } from '../test/usage-seed.js'
+import {
+  deleteUsageBySource,
+  grandTotal,
+  seedUsageRecords,
+  seriesTotals,
+  type SeedRecord,
+  type TimeseriesBody,
+} from '../test/usage-seed.js'
 
 beforeAll(async () => {
   await runMigrations()
@@ -41,14 +48,12 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T
 }
 
-type Rows = { total: number; rows: Array<{ key: string; value: number }> }
-
 describe('usage payer', () => {
   afterEach(async () => {
     await deleteUsageBySource(SOURCE)
   })
 
-  it('derives the payer from billing and account, on breakdown and timeseries', async () => {
+  it('derives the payer from billing and account, on timeseries', async () => {
     await ingest([
       payload('p1', 'max', 'iu', 1),
       payload('p2', 'max', 'me', 2),
@@ -57,22 +62,16 @@ describe('usage payer', () => {
       payload('p5', 'max', null, 16),
       payload('p6', 'unknown', null, 32),
     ])
-    const scope = `sources=${SOURCE}`
-
-    const grouped = await getJson<Rows>(
-      `/usage/breakdown?range=7d&metric=cost&dimension=payer&${scope}`,
+    const series = await getJson<TimeseriesBody>(
+      `/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=payer&sources=${SOURCE}`,
     )
-    expect(Object.fromEntries(grouped.rows.map((r) => [r.key, r.value]))).toEqual({
+    expect(seriesTotals(series)).toEqual({
       'iu-sub': 1,
       'me-sub': 2,
       'iu-api': 4,
       'me-api': 8,
       unknown: 48,
     })
-
-    const series = await getJson<{ groupKeys: string[] }>(
-      `/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=payer&${scope}`,
-    )
     expect(series.groupKeys.toSorted()).toEqual(['iu-api', 'iu-sub', 'me-api', 'me-sub', 'unknown'])
   })
 
@@ -82,12 +81,12 @@ describe('usage payer', () => {
       payload('f2', 'max', 'me', 2),
       payload('f3', 'iu', null, 4),
     ])
-    const base = `/usage/breakdown?range=7d&metric=cost&dimension=source&sources=${SOURCE}`
+    const base = `/usage/timeseries?range=7d&metric=cost&sources=${SOURCE}`
 
-    expect((await getJson<Rows>(`${base}&payer=me-sub`)).total).toBe(2)
-    expect((await getJson<Rows>(`${base}&payer=me-sub&payer=iu-api`)).total).toBe(6)
-    expect((await getJson<Rows>(`${base}&billing=max`)).total).toBe(3)
-    expect((await getJson<Rows>(`${base}&account=iu`)).total).toBe(1)
+    expect(grandTotal(await getJson<TimeseriesBody>(`${base}&payer=me-sub`))).toBe(2)
+    expect(grandTotal(await getJson<TimeseriesBody>(`${base}&payer=me-sub&payer=iu-api`))).toBe(6)
+    expect(grandTotal(await getJson<TimeseriesBody>(`${base}&billing=max`))).toBe(3)
+    expect(grandTotal(await getJson<TimeseriesBody>(`${base}&account=iu`))).toBe(1)
   })
 
   it('derives iu-team-api from the athena-team key; an iu row of unknown key is unknown', async () => {
@@ -96,24 +95,24 @@ describe('usage payer', () => {
       payload('k2', 'iu', null, 8, 'athena-team'),
       payload('k3', 'iu', null, 16, 'not-registered'),
     ])
-    const grouped = await getJson<Rows>(
-      `/usage/breakdown?range=7d&metric=cost&dimension=payer&sources=${SOURCE}`,
+    const grouped = await getJson<TimeseriesBody>(
+      `/usage/timeseries?range=7d&metric=cost&groupBy=payer&sources=${SOURCE}`,
     )
-    expect(Object.fromEntries(grouped.rows.map((r) => [r.key, r.value]))).toEqual({
+    expect(seriesTotals(grouped)).toEqual({
       'iu-api': 4,
       'iu-team-api': 8,
       unknown: 16,
     })
-    const base = `/usage/breakdown?range=7d&metric=cost&dimension=source&sources=${SOURCE}`
-    expect((await getJson<Rows>(`${base}&payer=iu-team-api`)).total).toBe(8)
+    const base = `/usage/timeseries?range=7d&metric=cost&sources=${SOURCE}`
+    expect(grandTotal(await getJson<TimeseriesBody>(`${base}&payer=iu-team-api`))).toBe(8)
   })
 
   it('leaves iu-api totals exactly as they were when athena-team rows exist', async () => {
     const iuApi = async () => {
-      const r = await getJson<Rows>(
-        `/usage/breakdown?range=7d&metric=cost&dimension=payer&sources=${SOURCE}&payer=iu-api`,
+      const r = await getJson<TimeseriesBody>(
+        `/usage/timeseries?range=7d&metric=cost&groupBy=payer&sources=${SOURCE}&payer=iu-api`,
       )
-      return r.rows.find((x) => x.key === 'iu-api')?.value ?? 0
+      return seriesTotals(r)['iu-api'] ?? 0
     }
     await ingest([payload('u1', 'iu', null, 4), payload('u2', 'iu', null, 2, 'personal')])
     const before = await iuApi()
@@ -121,7 +120,7 @@ describe('usage payer', () => {
 
     await ingest([payload('u3', 'iu', null, 100, 'athena-team')])
     expect(await iuApi()).toBe(before)
-    const series = await getJson<{ groupKeys: string[] }>(
+    const series = await getJson<TimeseriesBody>(
       `/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=payer&sources=${SOURCE}&payer=iu-api`,
     )
     expect(series.groupKeys).toEqual(['iu-api'])
@@ -137,20 +136,22 @@ describe('usage payer', () => {
       payload('c5', 'max', 'iu', 16),
     ])
     const scope = `sources=${SOURCE}`
-    const grouped = await getJson<Rows>(
-      `/usage/breakdown?range=7d&metric=cost&dimension=payer&${scope}`,
+    const grouped = await getJson<TimeseriesBody>(
+      `/usage/timeseries?range=7d&metric=cost&groupBy=payer&${scope}`,
     )
-    expect(Object.fromEntries(grouped.rows.map((r) => [r.key, r.value]))).toEqual({
+    expect(seriesTotals(grouped)).toEqual({
       'iu-credit': 1,
       'me-credit': 2,
       'me2-credit': 4,
       'iu-api': 8,
       'iu-sub': 16,
     })
-    const base = `/usage/breakdown?range=7d&metric=cost&dimension=source&${scope}`
-    expect((await getJson<Rows>(`${base}&payer=me-credit&payer=me2-credit`)).total).toBe(6)
+    const base = `/usage/timeseries?range=7d&metric=cost&${scope}`
+    expect(
+      grandTotal(await getJson<TimeseriesBody>(`${base}&payer=me-credit&payer=me2-credit`)),
+    ).toBe(6)
     // The billing filter knows api_credit: it keeps the three credit rows and drops the rest.
-    expect((await getJson<Rows>(`${base}&billing=api_credit`)).total).toBe(7)
+    expect(grandTotal(await getJson<TimeseriesBody>(`${base}&billing=api_credit`))).toBe(7)
   })
 
   it('shows a credit payer in the split totals', async () => {
@@ -163,27 +164,21 @@ describe('usage payer', () => {
 
   it('rejects an unknown payer', async () => {
     const res = await app.handle(
-      new Request('http://localhost/usage/breakdown?range=7d&metric=cost&dimension=source&payer=x'),
+      new Request('http://localhost/usage/timeseries?range=7d&metric=cost&payer=x'),
     )
     expect(res.status).toBe(422)
   })
 
-  it('headline carries the per-payer 30 d cost and honours the payer filter', async () => {
+  it('carries the per-payer 30 d cost and honours the payer filter', async () => {
     await ingest([payload('h1', 'max', 'iu', 1), payload('h2', 'openrouter', null, 8)])
-    type Head = {
-      costIuSub30d: number
-      costMeSub30d: number
-      costIuApi30d: number
-      costMeApi30d: number
-      costUsd30d: number
-    }
-    const all = await getJson<Head>('/usage/headline')
-    expect(all.costIuSub30d).toBeGreaterThanOrEqual(1)
-    expect(all.costMeApi30d).toBeGreaterThanOrEqual(8)
+    const scope = `range=30d&metric=cost&groupBy=payer&sources=${SOURCE}`
+    const all = seriesTotals(await getJson<TimeseriesBody>(`/usage/timeseries?${scope}`))
+    expect(all['iu-sub']).toBe(1)
+    expect(all['me-api']).toBe(8)
 
-    const only = await getJson<Head>('/usage/headline?payer=me-api')
-    expect(only.costIuSub30d).toBe(0)
-    expect(only.costUsd30d).toBe(only.costMeApi30d)
+    const only = await getJson<TimeseriesBody>(`/usage/timeseries?${scope}&payer=me-api`)
+    expect(seriesTotals(only)['iu-sub'] ?? 0).toBe(0)
+    expect(grandTotal(only)).toBe(8)
   })
 
   it('buckets days in UTC whatever the database session timezone is', async () => {

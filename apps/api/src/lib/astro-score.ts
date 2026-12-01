@@ -9,8 +9,7 @@
  * ~12.9°. A clear southern horizon matters more than a dark sky, and low haze
  * is the enemy rather than the light dome.
  *
- * The marine config in phase 4 is a second instantiation of the same engine —
- * nothing astro-specific belongs in `window-score.ts`.
+ * Nothing astro-specific belongs in `window-score.ts`.
  */
 
 import { FRAMING_MARGIN_DEG, type AstroNight, type NightSample } from './astro-night.js'

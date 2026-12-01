@@ -1,51 +1,12 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { and, asc, count, desc, eq, gte, lte } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, lte } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { dailyMetrics, syncControl } from '../db/schema.js'
 import { refreshGarminSync } from '../cron/garmin-sync.js'
 import { computeStats } from '../lib/formulas.js'
 import { activityScore } from '../lib/garmin-formulas.js'
 import { WindowQuerySchema, parseDateWindow } from '../lib/window.js'
-
-const DailyMetricSchema = z.object({
-  date: z.string(),
-  steps: z.number().nullable(),
-  distance_m: z.number().nullable(),
-  total_kcal: z.number().nullable(),
-  active_kcal: z.number().nullable(),
-  floors_ascended: z.number().nullable(),
-  moderate_intensity_min: z.number().nullable(),
-  vigorous_intensity_min: z.number().nullable(),
-  resting_hr: z.number().nullable(),
-  max_hr: z.number().nullable(),
-  min_hr: z.number().nullable(),
-  hrv_last_night_avg: z.number().nullable(),
-  hrv_last_night_5min_high: z.number().nullable(),
-  hrv_weekly_avg: z.number().nullable(),
-  hrv_status: z.string().nullable(),
-  sleep_score: z.number().nullable(),
-  sleep_duration_sec: z.number().nullable(),
-  deep_sleep_sec: z.number().nullable(),
-  light_sleep_sec: z.number().nullable(),
-  rem_sleep_sec: z.number().nullable(),
-  awake_sleep_sec: z.number().nullable(),
-  avg_sleep_stress: z.number().nullable(),
-  avg_sleep_hr: z.number().nullable(),
-  avg_sleep_respiration: z.number().nullable(),
-  avg_stress: z.number().nullable(),
-  max_stress: z.number().nullable(),
-  bb_highest: z.number().nullable(),
-  bb_lowest: z.number().nullable(),
-  bb_charged: z.number().nullable(),
-  bb_drained: z.number().nullable(),
-  avg_waking_respiration: z.number().nullable(),
-  avg_spo2: z.number().nullable(),
-  lowest_spo2: z.number().nullable(),
-  vo2_max: z.number().nullable(),
-  completed: z.number().nullable(),
-  synced_at: z.string().nullable(),
-})
 
 const SyncStatusSchema = z.object({
   refresh_requested: z.boolean(),
@@ -272,54 +233,6 @@ export const dailyMetricsRoutes = new Elysia({ prefix: '/daily-metrics' })
           'One data point per day for charting HRV, resting HR, sleep score, stress, steps, active kcal, and sleep duration. ' +
           'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
           'Example: GET /daily-metrics/series?window=90d',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
-  .get(
-    '',
-    async ({ query }) => {
-      const page = query.page ?? 1
-      const limit = query.limit ?? 50
-      const order = query.order ?? 'desc'
-      const offset = (page - 1) * limit
-
-      const conds = []
-      if (query.dateFrom) conds.push(gte(dailyMetrics.date, query.dateFrom))
-      if (query.dateTo) conds.push(lte(dailyMetrics.date, query.dateTo))
-      const where = conds.length > 0 ? and(...conds) : undefined
-
-      const [rows, countResult] = await Promise.all([
-        db
-          .select()
-          .from(dailyMetrics)
-          .where(where)
-          .orderBy(order === 'desc' ? desc(dailyMetrics.date) : asc(dailyMetrics.date))
-          .limit(limit)
-          .offset(offset),
-        db.select({ count: count() }).from(dailyMetrics).where(where),
-      ])
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
-    },
-    {
-      query: z.object({
-        page: z.coerce.number().int().min(1).default(1).optional(),
-        limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
-        order: z.enum(['asc', 'desc']).default('desc').optional(),
-        dateFrom: z.string().optional(),
-        dateTo: z.string().optional(),
-      }),
-      response: z.object({
-        data: z.array(DailyMetricSchema),
-        total: z.number().int(),
-      }),
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'List daily Garmin metrics',
-        description:
-          'Returns paginated daily Garmin metric rows — one row per day with the full snapshot (steps, HRV, sleep stages, body battery, intensity minutes, etc.). For computed rolling stats use GET /daily-metrics/summary; for charting-friendly per-day series use GET /daily-metrics/series. `page` is 1-indexed, `limit` ≤ 200. Filter by dateFrom/dateTo (YYYY-MM-DD). Ordered by date descending by default.',
         security: [{ BearerAuth: [] }],
       },
     },

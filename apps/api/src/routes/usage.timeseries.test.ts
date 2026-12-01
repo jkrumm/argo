@@ -238,4 +238,73 @@ describe('GET /usage/timeseries', () => {
     expect(values.at(-1)).toBeCloseTo(0.25, 5)
     expect(values.at(0)).toBeNull()
   })
+  it('buckets NULL project as (unset)', async () => {
+    const ts = new Date().toISOString()
+    await seedUsageRecords({
+      source: 'test',
+      source_id: 'id-1',
+      grain: 'event',
+      ts,
+      billing: 'max',
+      project: null,
+      cost_usd: 1,
+      ingested_at: ts,
+    })
+
+    const app = new Elysia().use(usageRoutes)
+    const res = await app.handle(
+      new Request('http://localhost/usage/timeseries?range=7d&metric=cost&groupBy=project'),
+    )
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { groupKeys: string[] }
+    expect(body.groupKeys).toEqual(['(unset)'])
+  })
+
+  it('metric=errors counts only error rows', async () => {
+    const ts = new Date().toISOString()
+    await seedUsageRecords([
+      {
+        source: 'test',
+        source_id: 'id-1',
+        grain: 'event',
+        ts,
+        billing: 'max',
+        outcome: 'ok',
+        cost_usd: 1,
+        ingested_at: ts,
+      },
+      {
+        source: 'test',
+        source_id: 'id-2',
+        grain: 'event',
+        ts,
+        billing: 'max',
+        outcome: 'error',
+        cost_usd: 1,
+        ingested_at: ts,
+      },
+      {
+        source: 'test',
+        source_id: 'id-3',
+        grain: 'event',
+        ts,
+        billing: 'max',
+        outcome: 'error',
+        cost_usd: 1,
+        ingested_at: ts,
+      },
+    ])
+
+    const app = new Elysia().use(usageRoutes)
+    const res = await app.handle(
+      new Request(
+        'http://localhost/usage/timeseries?range=7d&grain=day&metric=errors&groupBy=none',
+      ),
+    )
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as {
+      buckets: Array<{ groups: Record<string, number | null> }>
+    }
+    expect(body.buckets.reduce((sum, b) => sum + (b.groups['value'] ?? 0), 0)).toBe(2)
+  })
 })

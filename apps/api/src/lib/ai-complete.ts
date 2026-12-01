@@ -3,7 +3,7 @@ import { env } from '../env.js'
 import { recordAiUsage, type RecordUsageFn } from './ai-usage.js'
 import { log } from '../telemetry.js'
 
-// `aiComplete()` is the in-process seam astro, marine and reading-match call: one non-streaming
+// `aiComplete()` is the in-process seam astro and reading-match call: one non-streaming
 // chat completion on the model named by DEEPSEEK_MODEL (IU unified endpoint, OpenAI transport).
 // The upstream is reached via `tracedFetch` (OTel CLIENT spans).
 
@@ -72,7 +72,7 @@ export const AI_DEFAULT_MAX_COMPLETION_TOKENS = 16000
 
 /**
  * In-process helper: a single non-streaming chat completion returning the
- * assistant text. astro, marine and reading-match import this directly (no HTTP hop).
+ * assistant text. astro and reading-match import this directly (no HTTP hop).
  * Token usage is logged fire-and-forget (`recordAiUsage`) when the upstream returns a usage object.
  *
  * `deepseekModel` is a reasoning model: an empty completion with

@@ -146,7 +146,7 @@ export async function buildReadingShelf() {
   }
 }
 
-// ── Stats upsert (shared by POST /reading/stats and the pull) ─────────────────
+// ── Stats upsert (shared by the homelab pull) ─────────────────
 
 export async function upsertReadingStats(stats: StatInput[]): Promise<number> {
   if (stats.length === 0) return 0

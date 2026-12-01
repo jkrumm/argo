@@ -1,18 +1,11 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { asc, count, desc, eq, gte, lte, and } from 'drizzle-orm'
+import { asc, desc, gte, lte, and } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { weightLog } from '../db/schema.js'
 import { computeStats, foldWeightByDate } from '../lib/formulas.js'
 import { trailingRateKgPerWeek, classifyWeightPhase } from '../lib/strength-formulas.js'
 import { WindowQuerySchema, parseDateWindow } from '../lib/window.js'
-
-const WeightLogSchema = z.object({
-  id: z.number(),
-  date: z.string(),
-  weight_kg: z.number(),
-  created_at: z.string().nullable(),
-})
 
 const WeightLogSummarySchema = z.object({
   current: z
@@ -175,50 +168,6 @@ export const weightLogRoutes = new Elysia({ prefix: '/weight-log' })
       },
     },
   )
-  .get(
-    '',
-    async ({ query }) => {
-      const page = query.page ?? 1
-      const limit = query.limit ?? 50
-      const sort = query.sort ?? 'date'
-      const order = query.order ?? 'desc'
-      const offset = (page - 1) * limit
-
-      const sortCol = sort === 'weight_kg' ? weightLog.weight_kg : weightLog.date
-
-      const [rows, countResult] = await Promise.all([
-        db
-          .select()
-          .from(weightLog)
-          .orderBy(order === 'asc' ? asc(sortCol) : desc(sortCol))
-          .limit(limit)
-          .offset(offset),
-        db.select({ count: count() }).from(weightLog),
-      ])
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
-    },
-    {
-      query: z.object({
-        page: z.coerce.number().int().min(1).default(1).optional(),
-        limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
-        sort: z.enum(['date', 'weight_kg']).optional(),
-        order: z.enum(['asc', 'desc']).default('desc').optional(),
-      }),
-      response: z.object({
-        data: z.array(WeightLogSchema),
-        total: z.number().int(),
-      }),
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'List weight entries',
-        description:
-          'Returns paginated body-weight log entries (manual input, not Garmin-synced). `page` is 1-indexed, `limit` ≤ 200. Sort: date (default, newest first), weight_kg. For rolling averages and trend classification use GET /weight-log/summary; for charting use GET /weight-log/series.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
   .post(
     '',
     async ({ body, set }) => {
@@ -243,36 +192,6 @@ export const weightLogRoutes = new Elysia({ prefix: '/weight-log' })
           'Records a body-weight measurement for the given day. `date` is YYYY-MM-DD, `weight_kg` is 30–300. ' +
           'If an entry already exists for that date, its weight is overwritten and the existing row id is returned ' +
           '(one entry per day; later submits replace earlier ones). Otherwise a new row is inserted and its id returned.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
-  .delete(
-    '/:id',
-    async ({ params, set }) => {
-      const [existing] = await db
-        .select()
-        .from(weightLog)
-        .where(eq(weightLog.id, Number(params.id)))
-      if (!existing) {
-        set.status = 404
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return 'Not found' as any
-      }
-      await db.delete(weightLog).where(eq(weightLog.id, Number(params.id)))
-      return { id: Number(params.id) }
-    },
-    {
-      params: z.object({ id: z.coerce.number().int().positive() }),
-      response: {
-        200: z.object({ id: z.number() }),
-        404: z.string(),
-      },
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'Delete a weight entry',
-        description:
-          'Removes a weight log entry by id. Returns 404 if no entry with that id exists, 200 with the deleted id on success. Deletes are hard — there is no soft-delete column.',
         security: [{ BearerAuth: [] }],
       },
     },

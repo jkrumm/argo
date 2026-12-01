@@ -128,7 +128,7 @@ const CacheSchema = z.object({
 })
 
 /**
- * `/usage/router` over one window, shared with `/usage/insights` (which reads the previous equal period
+ * `/usage/router` over one window, shared with the insights reader (which reads the previous equal period
  * too, so the window is a parameter and not a range name).
  */
 export async function loadRouter({ fromIso, toIso }: { fromIso: string; toIso: string }) {

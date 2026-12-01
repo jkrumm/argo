@@ -281,7 +281,7 @@ export interface SearchToolsHit {
  * Execute a Microsoft Graph operation through the MCP meta-dispatcher.
  *
  * Path/query/header params go at the top level of `parameters`; request bodies
- * go under `parameters.body` (per MCP server spec — see /m365/tools output).
+ * go under `parameters.body` (per MCP server spec).
  * Argo routes hard-code both `toolName` and the shape of `parameters` — this
  * helper is internal-only and must never be exposed via a generic endpoint.
  */

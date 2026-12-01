@@ -182,7 +182,7 @@ Before changing anything below, Read the doc first: these sections moved out of 
 - Running or adding API tests (run them with `bun test:api`; a bare `bun test` fails the integration tests): `docs/api/tests.md`
 - OTel env vars, the native mini runtime, the production LaunchAgent: `docs/api/runtime.md`
 - Usage quota, picker decisions, the models relay: `docs/api/usage-quota.md`
-- Usage page: IU portal, flow, movers: `docs/api/usage-iu-portal.md`
+- Usage page: IU portal, flow: `docs/api/usage-iu-portal.md`
 - Usage page: credit pace, router, demand: `docs/api/usage-pace.md`
 - `/finance/*` (the `fin serve` relay): `docs/api/finance.md`
 - `/paper/*` (the `paper` CLI through `hc exec`: scan, inbox, document index, print): `docs/api/paper.md`

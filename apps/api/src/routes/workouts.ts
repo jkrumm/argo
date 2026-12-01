@@ -357,49 +357,7 @@ export const workoutRoutes = new Elysia({ prefix: '/workouts' })
         tags: ['Strength'],
         summary: 'List workouts',
         description:
-          'Returns paginated workout sessions with their sets and server-computed Epley/Brzycki 1RM estimates. `page` is 1-indexed, `limit` ≤ 200. Filters: `exercise` (an exercise_id from GET /exercises), `dateFrom`/`dateTo` (YYYY-MM-DD). Sort: date (default), id, exercise_id, created_at. For aggregates use /workouts/summary/*; for a single session use GET /workouts/{id}.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
-  .get(
-    '/:id',
-    async ({ params, set }) => {
-      const [row] = await db
-        .select({
-          id: workouts.id,
-          date: workouts.date,
-          exercise_id: workouts.exercise_id,
-          exercise_name: exercises.name,
-          is_bodyweight: exercises.is_bodyweight,
-          notes: workouts.notes,
-          created_at: workouts.created_at,
-        })
-        .from(workouts)
-        .leftJoin(exercises, eq(workouts.exercise_id, exercises.id))
-        .where(eq(workouts.id, Number(params.id)))
-      if (!row) {
-        set.status = 404
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return 'Not found' as any
-      }
-      const sets = await db.select().from(workoutSets).where(eq(workoutSets.workout_id, row.id))
-      const bwAt = await loadBodyweightResolver()
-      const metrics = computeMetrics(sets, row.exercise_id, bwAt(row.date))
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      return { ...row, sets, ...metrics } as any
-    },
-    {
-      params: z.object({ id: z.coerce.number().int().positive() }),
-      response: {
-        200: WorkoutWithSetsSchema,
-        404: z.string(),
-      },
-      detail: {
-        tags: ['Strength'],
-        summary: 'Get workout by ID',
-        description:
-          'Returns a single workout session with its sets and computed 1RM metrics (Epley, Brzycki, average). Bodyweight resolves to the most recent weight-log entry on or before the workout date — used for adjusting pull-up effective weight. Returns 404 if no workout with that id exists.',
+          'Returns paginated workout sessions with their sets and server-computed Epley/Brzycki 1RM estimates. `page` is 1-indexed, `limit` ≤ 200. Filters: `exercise` (an exercise_id from GET /exercises), `dateFrom`/`dateTo` (YYYY-MM-DD). Sort: date (default), id, exercise_id, created_at. For aggregates use /workouts/summary/*.',
         security: [{ BearerAuth: [] }],
       },
     },

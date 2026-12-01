@@ -381,3 +381,23 @@ export async function deleteCreditFixtures(): Promise<void> {
 export async function deleteGatewayPicksByMachine(machine: string): Promise<void> {
   await db.execute(sql`DELETE FROM usage.gateway_picks WHERE machine = ${machine}`)
 }
+
+/** A /usage/timeseries body: per bucket, the value of each group. */
+export type TimeseriesBody = {
+  buckets: Array<{ groups: Record<string, number | null> }>
+  groupKeys: string[]
+}
+
+/** Each group's value summed over every bucket; a null bucket value counts as 0. */
+export function seriesTotals(series: TimeseriesBody): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const bucket of series.buckets)
+    for (const [key, value] of Object.entries(bucket.groups))
+      out[key] = (out[key] ?? 0) + (value ?? 0)
+  return out
+}
+
+/** The whole window's total, every group summed. */
+export function grandTotal(series: TimeseriesBody): number {
+  return Object.values(seriesTotals(series)).reduce((sum, value) => sum + value, 0)
+}

@@ -1,10 +1,10 @@
 # Argo
 
-Personal dashboard + agent-backbone API, served at `https://argo.jkrumm.com`.
+Personal analysis app: a dashboard and the API behind it, served at `https://argo.jkrumm.com`.
 
 ## What It Does
 
-Health/training core, plus a growing set of personal-agent surfaces, grouped in the sidebar:
+Health/training core, plus a few more surfaces, grouped in the sidebar:
 
 - **Health** — Garmin Health (HRV, resting HR, sleep score, stress, steps, recovery score,
   fitness direction, training load — synced every 6 hours straight from the official Garmin
@@ -15,7 +15,7 @@ Health/training core, plus a growing set of personal-agent surfaces, grouped in 
 - **System** — Usage Tracking (Claude Code spend).
 - **Other** — M365 Explorer (IU Teams).
 
-The backend also serves a curated OpenAPI (`/openapi`) consumed by AI agents.
+The backend serves a curated OpenAPI (`/openapi`). Its other callers are a few named machine clients (`docs/consumers.md`).
 
 ## Stack
 
@@ -86,5 +86,5 @@ apps/dashboard/   — Vite + React 19 frontend, themed by basalt-ui
 - `DESIGN.md` — Argo's design-system app-delta record (basalt-ui is the design system)
 - `docs/GARMIN-HEALTH.md` — Health metric formulas and composite signals (analytics reference)
 - `docs/STRENGTH-ANALYTICS.md` — Strength metric formulas (analytics reference)
-- `docs/ASTRO-WINDOW.md` — The astro + marine window planner: status, decisions, what is not verified
+- `docs/ASTRO-WINDOW.md` — The astro window planner: status, decisions, what is not verified
 - `docs/ASTRO-MAP-RESEARCH.md` / `docs/ASTRO-HORIZON-RESEARCH.md` — The map and terrain-horizon research/decision records the window planner is built on

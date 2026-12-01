@@ -7,10 +7,7 @@ import {
   GrainEnum,
   MetricEnum,
   TimeseriesGroupByEnum,
-  BreakdownMetricEnum,
-  BreakdownDimensionEnum,
   PAYER_EXPR,
-  USAGE_DATA_FLOOR_ISO,
   resolveRange,
   utcBucket,
   toArray,
@@ -31,7 +28,6 @@ import { usageSplitRoutes } from './usage-split.js'
 import { usagePaceRoutes } from './usage-pace.js'
 import { usageDemandRoutes } from './usage-demand.js'
 import { usageRouterRoutes } from './usage-router.js'
-import { usageInsightsRoutes } from './usage-insights.js'
 import { USAGE_ROWS } from '../lib/usage-source.js'
 
 function groupColumnSql(groupBy: string) {
@@ -66,10 +62,6 @@ function groupColumnSql(groupBy: string) {
 /** Group key the timeseries `top=N` fold sums the tail into. */
 const FOLD_KEY = 'other'
 
-function nullableNumber(v: unknown): number | null {
-  return v === null || v === undefined ? null : Number(v)
-}
-
 function metricExpr(metric: string) {
   switch (metric) {
     case 'cost':
@@ -98,23 +90,6 @@ function metricExpr(metric: string) {
       return sql`percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FILTER (WHERE duration_ms IS NOT NULL)`
     case 'cache_ratio':
       return sql`SUM(cache_read_tokens::bigint)::float / NULLIF(SUM(cache_read_tokens::bigint + input_tokens::bigint), 0)`
-    default:
-      return sql`COALESCE(SUM(cost_usd), 0)`
-  }
-}
-
-function metricExprBreakdown(metric: string) {
-  switch (metric) {
-    case 'cost':
-      return sql`COALESCE(SUM(cost_usd), 0)`
-    case 'tokens':
-      // cache_read_tokens excluded: Anthropic reports it as the full accumulated
-      // prior context re-read from cache on *every* turn, not a delta, so summing
-      // it across rows re-counts the same underlying tokens repeatedly. Only
-      // input/output/cache_write/reasoning are genuinely incremental per row.
-      return sql`COALESCE(SUM(input_tokens::bigint + output_tokens::bigint + cache_write_tokens::bigint + reasoning_tokens::bigint), 0)`
-    case 'errors':
-      return sql`COALESCE(SUM(CASE WHEN outcome = 'error' THEN 1 ELSE 0 END), 0)`
     default:
       return sql`COALESCE(SUM(cost_usd), 0)`
   }
@@ -155,130 +130,6 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
         summary: 'Usage record summary',
         description:
           'High-level stats read from the `usage` schema: total row count of `usage.records_unique`, breakdown per source, and the newest timestamp.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
-  .get(
-    '/headline',
-    async ({ query }) => {
-      const accountFilterSql = buildFilterSql({
-        account: toArray(query.account),
-        iuKey: toArray(query.iuKey),
-        payer: toArray(query.payer),
-      })
-      const now = new Date()
-      const floor = USAGE_DATA_FLOOR_ISO
-      const d7 = new Date(now.getTime() - 7 * 86_400_000).toISOString()
-      const d30 = new Date(now.getTime() - 30 * 86_400_000).toISOString()
-      const f7 = d7 < floor ? floor : d7
-      const f30 = d30 < floor ? floor : d30
-      // The prior-30d window [now-60d, now-30d) is only comparable when it lies wholly after the
-      // data floor; a partial window would read as a drop, so its fields come back null instead.
-      const d60 = new Date(now.getTime() - 60 * 86_400_000).toISOString()
-      const priorComparable = d60 >= floor
-
-      const [row] = await db.execute(sql`
-        SELECT
-          COALESCE(SUM(cost_usd) FILTER (WHERE ts >= ${f30}), 0)::float AS cost_usd_30d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE ts >= ${f7}), 0)::float AS cost_usd_7d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE billing = 'max' AND ts >= ${f30}), 0)::float AS cost_max_billing_30d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE billing = 'iu' AND ts >= ${f30}), 0)::float AS cost_iu_billing_30d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE billing = 'openrouter' AND ts >= ${f30}), 0)::float AS cost_openrouter_billing_30d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE ${PAYER_EXPR} = 'iu-sub' AND ts >= ${f30}), 0)::float AS cost_iu_sub_30d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE ${PAYER_EXPR} = 'me-sub' AND ts >= ${f30}), 0)::float AS cost_me_sub_30d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE ${PAYER_EXPR} = 'iu-api' AND ts >= ${f30}), 0)::float AS cost_iu_api_30d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE ${PAYER_EXPR} = 'me-api' AND ts >= ${f30}), 0)::float AS cost_me_api_30d,
-          -- cache_read_tokens excluded: it's the full re-read prior context on every
-          -- turn, not a delta, so summing it across rows re-counts the same tokens.
-          COALESCE(SUM(input_tokens::bigint + output_tokens::bigint + cache_write_tokens::bigint + reasoning_tokens::bigint) FILTER (WHERE ts >= ${f30}), 0)::bigint AS tokens_30d,
-          COALESCE(
-            COUNT(*) FILTER (WHERE outcome = 'error' AND ts >= ${f30})::float
-            / NULLIF(COUNT(*) FILTER (WHERE ts >= ${f30}), 0),
-            0
-          )::float AS error_rate_30d,
-          percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)
-            FILTER (WHERE duration_ms IS NOT NULL AND ts >= ${f30}) AS p95_ms_30d,
-          SUM(cache_read_tokens::bigint) FILTER (WHERE ts >= ${f30})::float
-            / NULLIF(SUM(cache_read_tokens::bigint + input_tokens::bigint) FILTER (WHERE ts >= ${f30}), 0) AS cache_hit_ratio_30d,
-          COUNT(DISTINCT source) FILTER (WHERE ts >= ${f30})::int AS sources_active,
-          MAX(ts) FILTER (WHERE ts >= ${floor}) AS max_ts,
-          COUNT(*) FILTER (WHERE ts >= ${floor})::bigint AS records_total,
-          COUNT(*) FILTER (WHERE ts >= ${f30})::bigint AS calls_30d,
-          COALESCE(SUM(cost_usd) FILTER (WHERE ts >= ${d60} AND ts < ${f30}), 0)::float AS cost_usd_prior_30d,
-          COALESCE(SUM(input_tokens::bigint + output_tokens::bigint + cache_write_tokens::bigint + reasoning_tokens::bigint) FILTER (WHERE ts >= ${d60} AND ts < ${f30}), 0)::bigint AS tokens_prior_30d,
-          COUNT(*) FILTER (WHERE outcome = 'error' AND ts >= ${d60} AND ts < ${f30})::float
-            / NULLIF(COUNT(*) FILTER (WHERE ts >= ${d60} AND ts < ${f30}), 0) AS error_rate_prior_30d,
-          percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)
-            FILTER (WHERE duration_ms IS NOT NULL AND ts >= ${d60} AND ts < ${f30}) AS p95_ms_prior_30d
-        FROM ${USAGE_ROWS}
-        WHERE true ${accountFilterSql}
-      `)
-
-      const r = row as Record<string, unknown>
-
-      return {
-        costUsd30d: Number(r['cost_usd_30d'] ?? 0),
-        costUsd7d: Number(r['cost_usd_7d'] ?? 0),
-        costMaxBilling30d: Number(r['cost_max_billing_30d'] ?? 0),
-        costIuBilling30d: Number(r['cost_iu_billing_30d'] ?? 0),
-        costOpenrouterBilling30d: Number(r['cost_openrouter_billing_30d'] ?? 0),
-        costIuSub30d: Number(r['cost_iu_sub_30d'] ?? 0),
-        costMeSub30d: Number(r['cost_me_sub_30d'] ?? 0),
-        costIuApi30d: Number(r['cost_iu_api_30d'] ?? 0),
-        costMeApi30d: Number(r['cost_me_api_30d'] ?? 0),
-        tokens30d: Number(r['tokens_30d'] ?? 0),
-        errorRate30d: Number(r['error_rate_30d'] ?? 0),
-        p95Ms30d:
-          r['p95_ms_30d'] !== null && r['p95_ms_30d'] !== undefined
-            ? Number(r['p95_ms_30d'])
-            : null,
-        cacheHitRatio30d:
-          r['cache_hit_ratio_30d'] !== null && r['cache_hit_ratio_30d'] !== undefined
-            ? Number(r['cache_hit_ratio_30d'])
-            : null,
-        sourcesActive: Number(r['sources_active'] ?? 0),
-        maxTs: r['max_ts'] !== null && r['max_ts'] !== undefined ? String(r['max_ts']) : null,
-        recordsTotal: Number(r['records_total'] ?? 0),
-        calls30d: Number(r['calls_30d'] ?? 0),
-        costUsdPrior30d: priorComparable ? Number(r['cost_usd_prior_30d'] ?? 0) : null,
-        tokensPrior30d: priorComparable ? Number(r['tokens_prior_30d'] ?? 0) : null,
-        errorRatePrior30d: priorComparable ? nullableNumber(r['error_rate_prior_30d']) : null,
-        p95MsPrior30d: priorComparable ? nullableNumber(r['p95_ms_prior_30d']) : null,
-      }
-    },
-    {
-      query: z.object({ account: accountFilter, iuKey: iuKeyFilter, payer: payerFilter }),
-      response: {
-        200: z.object({
-          costUsd30d: z.number(),
-          costUsd7d: z.number(),
-          costMaxBilling30d: z.number(),
-          costIuBilling30d: z.number(),
-          costOpenrouterBilling30d: z.number(),
-          costIuSub30d: z.number(),
-          costMeSub30d: z.number(),
-          costIuApi30d: z.number(),
-          costMeApi30d: z.number(),
-          tokens30d: z.number().int(),
-          errorRate30d: z.number(),
-          p95Ms30d: z.number().nullable(),
-          cacheHitRatio30d: z.number().nullable(),
-          sourcesActive: z.number().int(),
-          maxTs: z.string().nullable(),
-          recordsTotal: z.number().int(),
-          calls30d: z.number().int(),
-          costUsdPrior30d: z.number().nullable(),
-          tokensPrior30d: z.number().int().nullable(),
-          errorRatePrior30d: z.number().nullable(),
-          p95MsPrior30d: z.number().nullable(),
-        }),
-      },
-      detail: {
-        tags: ['Usage Tracking'],
-        summary: 'Usage headline KPIs',
-        description:
-          'One-shot KPI bundle for the Usage Tracking dashboard. All windowed fields use a 30-day lookback unless suffixed (e.g. costUsd7d). calls30d is the record count behind errorRate30d (0 means the rate is not a measurement). The *Prior30d fields cover the 30 days before that window (null when it would reach before the data floor, or has no rows for a ratio). Optional account[], iuKey[] and payer[] filters. p95Ms uses percentile_cont; cacheHitRatio is the weighted ratio sum(cache_read) / sum(cache_read + input).',
         security: [{ BearerAuth: [] }],
       },
     },
@@ -483,95 +334,6 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
       },
     },
   )
-  .get(
-    '/breakdown',
-    async ({ query }) => {
-      const range = query.range
-      const metric = query.metric
-      const dimension = query.dimension
-      const limit = query.limit
-      const { fromIso, toIso } = resolveRange(range)
-
-      const col = groupColumnSql(dimension)
-      const mExpr = metricExprBreakdown(metric)
-      const filterSql = buildFilterSql({
-        sources: toArray(query.sources),
-        machines: toArray(query.machines),
-        billing: toArray(query.billing),
-        workspace: toArray(query.workspace),
-        account: toArray(query.account),
-        iuKey: toArray(query.iuKey),
-        payer: toArray(query.payer),
-        project: toArray(query.project),
-      })
-
-      const [totalResult, rowsResult] = await Promise.all([
-        db.execute(sql`
-          SELECT ${mExpr} AS total
-          FROM ${USAGE_ROWS}
-          WHERE ts >= ${fromIso} AND ts <= ${toIso}
-            ${filterSql}
-        `),
-        db.execute(sql`
-          SELECT
-            COALESCE(${col}, '(unset)') AS key,
-            ${mExpr} AS value
-          FROM ${USAGE_ROWS}
-          WHERE ts >= ${fromIso} AND ts <= ${toIso}
-            ${filterSql}
-          GROUP BY COALESCE(${col}, '(unset)')
-          ORDER BY value DESC
-          LIMIT ${limit}
-        `),
-      ])
-
-      const totalRow = (totalResult as unknown as Array<{ total: unknown }>)[0]
-      const total = Number(totalRow?.total ?? 0)
-
-      const rows = (rowsResult as unknown as Array<{ key: string; value: unknown }>).map((r) => ({
-        key: r.key,
-        value: Number(r.value),
-        share: total > 0 ? Number(r.value) / total : 0,
-      }))
-
-      return { total, rows }
-    },
-    {
-      query: z.object({
-        range: RangeEnum.default('30d'),
-        metric: BreakdownMetricEnum,
-        dimension: BreakdownDimensionEnum,
-        limit: z.coerce.number().int().min(1).max(100).default(10),
-        sources: stringFilter,
-        machines: stringFilter,
-        billing: billingFilter,
-        workspace: workspaceFilter,
-        account: accountFilter,
-        iuKey: iuKeyFilter,
-        payer: payerFilter,
-        project: stringFilter,
-      }),
-      response: {
-        200: z.object({
-          total: z.number(),
-          rows: z.array(
-            z.object({
-              key: z.string(),
-              value: z.number(),
-              share: z.number(),
-            }),
-          ),
-        }),
-      },
-      detail: {
-        tags: ['Usage Tracking'],
-        summary: 'Usage breakdown',
-        description:
-          'Top-N grouped aggregate for a single metric over a window. dimension = project|workspace|model_norm|billing|account|iu_key|payer|outcome|source|machine|sub_tool (a NULL value reads "(unset)"). Filters as /usage/timeseries (sources[]/machines[]/billing[]/workspace[]/account[]/iuKey[]/payer[]/project[]; payer = iu-sub|me-sub|me2-sub|iu-credit|me-credit|me2-credit|iu-api|iu-team-api|me-api|unknown). share is value / total over the window (so the displayed top-N can sum to less than 1).',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
   .use(usageQuotaRoutes)
   .use(usagePortalRoutes)
   .use(usageAnalyticsRoutes)
@@ -579,4 +341,3 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
   .use(usagePaceRoutes)
   .use(usageRouterRoutes)
   .use(usageDemandRoutes)
-  .use(usageInsightsRoutes)

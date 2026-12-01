@@ -2,9 +2,9 @@
 
 ## What Argo Is
 
-Personal dashboard + agent-backbone API for Johannes Krumm, running natively on the Mac mini at `https://argo.jkrumm.com` (tailnet only). Health and training core (Garmin Health, Strength Tracker), Usage Tracking, Astro Window, Reading, M365, GitLab, Atlassian and WalkingPad surfaces: `docs/overview.md`.
+Johannes Krumm's analysis app, a dashboard and its API on the Mac mini at `https://argo.jkrumm.com` (tailnet only). Surfaces: `docs/overview.md`.
 
-The API is also the agent interface: `GET /openapi/json` is the contract (`apps/api/.claude/rules/openapi.md`). **The model never computes a number** in Astro Window: the ephemeris, thresholds and score are deterministic; `aiComplete()` writes one sentence about a finished verdict (`docs/ASTRO-WINDOW.md`).
+It is no general agent backend: named machine callers (`docs/consumers.md`) follow `GET /openapi/json` (`apps/api/.claude/rules/openapi.md`). **The model never computes a number** in Astro Window: the ephemeris, thresholds and score are deterministic; `aiComplete()` writes one sentence about a finished verdict (`docs/ASTRO-WINDOW.md`).
 
 ## Finance — the vault frontend
 
@@ -125,7 +125,7 @@ The dashboard proxies `/api/*` to the API (strips `/api` prefix) and `/v1/traces
 | `DESIGN.md`                | Argo's app-delta record: accent hue, series dictionary, deviations from basalt defaults |
 | `apps/api/AGENTS.md`       | DB, migrations, adding a route; points to `docs/api/` for tests, OTel, usage, finance   |
 | `apps/dashboard/AGENTS.md` | Adding a page, stack details, React Compiler; points to `docs/dashboard/` for the rest  |
-| `docs/consumers.md`        | Who calls which route, how each caller holds the bearer and reads a failure              |
+| `docs/consumers.md`        | Who calls which route, how each caller holds the bearer and reads a failure             |
 
 ## Analytics Reference
 

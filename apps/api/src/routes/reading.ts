@@ -1,17 +1,10 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { desc, eq, sql } from 'drizzle-orm'
+import { desc, eq } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { book, bookSyncMap, readingStat } from '../db/schema.js'
 import { runHardcoverSync } from '../cron/hardcover-sync.js'
-import { runHardcoverReconcile } from '../cron/hardcover-reconcile.js'
-import { hardcover } from '../clients/hardcover.js'
-import { StatInputSchema } from '../lib/reading-link.js'
-import {
-  buildReadingShelf,
-  pullStatsForPageOpen,
-  upsertReadingStats,
-} from '../lib/reading-store.js'
+import { buildReadingShelf, pullStatsForPageOpen } from '../lib/reading-store.js'
 
 // ── Shared Zod schemas ────────────────────────────────────────────────────────
 
@@ -148,27 +141,6 @@ export const readingRoutes = new Elysia({ prefix: '/reading' })
       },
     },
   )
-  .post(
-    '/stats',
-    async ({ body }) => {
-      return { upserted: await upsertReadingStats(body.stats) }
-    },
-    {
-      body: z.object({
-        stats: z.array(StatInputSchema).min(1).max(1000),
-      }),
-      response: {
-        200: z.object({ upserted: z.number().int() }),
-      },
-      detail: {
-        tags: ['Reading'],
-        summary: 'Batch upsert reading stats',
-        description:
-          'Idempotent batch upsert of per-book reading telemetry from a homelab reading-stats job. Keyed on `bookKey` — a duplicate key overwrites all mutable fields. Accepts 1–1000 records per call. Also fed by a pull of a configured homelab reading-stats command (on opening the reading page and before the daily Hardcover sync), which upserts through the same code path. This endpoint is intentionally generic: it carries no knowledge of the specific source system or how books are identified on the homelab.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
   .post('/sync', async () => runHardcoverSync(), {
     response: {
       200: z.object({
@@ -227,96 +199,7 @@ export const readingRoutes = new Elysia({ prefix: '/reading' })
         tags: ['Reading'],
         summary: 'Confirm a book match',
         description:
-          'Sets confirmed=1 on the book_sync_map row for the given bookKey, promoting the candidate Hardcover book to a confirmed match. The next reconcile run (or `POST /reading/reconcile`) will then write status/date back to Hardcover. Returns 404 if the bookKey has no map entry or no candidate was found by the matcher.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
-  .post('/reconcile', async () => runHardcoverReconcile(), {
-    response: {
-      200: z.object({
-        matched: z.number().int().describe('New book_sync_map rows created by the match scan'),
-        reconciled: z.number().int().describe('Hardcover user_book entries written or updated'),
-        errors: z.number().int().describe('Per-row errors encountered (fail-soft)'),
-      }),
-    },
-    detail: {
-      tags: ['Reading'],
-      summary: 'Run the reading reconcile (match scan + Hardcover status/date write-back)',
-      description:
-        'Runs the full reconcile pipeline on demand: (1) scans reading_stat rows without a book_sync_map entry and searches Hardcover for candidates; (2) for all confirmed matches, writes the appropriate reading status (Currently Reading or Read) and first_started_reading_date back to Hardcover, then write-through to the local user_book table. Idempotent — never downgrades an existing status. Returns counts of matched, reconciled, and errored rows.',
-      security: [{ BearerAuth: [] }],
-    },
-  })
-  .post(
-    '/want-to-read',
-    async ({ body, set }) => {
-      const hits = await hardcover.searchBook({
-        title: body.title,
-        author: body.author ?? null,
-      })
-
-      if (hits.length === 0) {
-        set.status = 404
-        return { added: false, hardcoverBookId: null, title: null }
-      }
-
-      // hits.length > 0 is guaranteed above; assert non-undefined.
-      const top = hits[0]!
-
-      await hardcover.insertUserBook({ book_id: top.hardcoverBookId, status_id: 1 })
-
-      // Upsert book metadata so it appears on shelf after next sync.
-      const now = new Date().toISOString()
-      await db
-        .insert(book)
-        .values({
-          hardcover_book_id: top.hardcoverBookId,
-          title: top.title,
-          subtitle: top.subtitle,
-          authors: top.authors,
-          genres: top.genres,
-          release_year: top.releaseYear,
-          cover_url: top.coverUrl,
-          synced_at: now,
-        })
-        .onConflictDoUpdate({
-          target: book.hardcover_book_id,
-          set: {
-            title: sql`excluded.title`,
-            subtitle: sql`excluded.subtitle`,
-            authors: sql`excluded.authors`,
-            genres: sql`excluded.genres`,
-            release_year: sql`excluded.release_year`,
-            cover_url: sql`excluded.cover_url`,
-            synced_at: sql`excluded.synced_at`,
-          },
-        })
-
-      return { added: true, hardcoverBookId: top.hardcoverBookId, title: top.title }
-    },
-    {
-      body: z.object({
-        title: z.string().min(1),
-        author: z.string().optional(),
-      }),
-      response: {
-        200: z.object({
-          added: z.boolean(),
-          hardcoverBookId: z.number().int().nullable(),
-          title: z.string().nullable(),
-        }),
-        404: z.object({
-          added: z.boolean(),
-          hardcoverBookId: z.number().int().nullable(),
-          title: z.string().nullable(),
-        }),
-      },
-      detail: {
-        tags: ['Reading'],
-        summary: 'Add a book to the Want to Read shelf',
-        description:
-          "Searches Hardcover for the given title (and optional author), then adds the top hit to the authenticated user's Want to Read shelf (status_id=1) via `insert_user_book`. Also upserts the book metadata locally so it appears on `GET /reading` after the next shelf sync. Returns 404 if no Hardcover match is found.",
+          'Sets confirmed=1 on the book_sync_map row for the given bookKey, promoting the candidate Hardcover book to a confirmed match. The next reconcile run will then write status/date back to Hardcover. Returns 404 if the bookKey has no map entry or no candidate was found by the matcher.',
         security: [{ BearerAuth: [] }],
       },
     },

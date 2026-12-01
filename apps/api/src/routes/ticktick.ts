@@ -161,54 +161,6 @@ export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
       },
     },
   )
-  .post(
-    '/tasks/:taskId',
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    async ({ params, body }): Promise<any> => {
-      const res = await ticktickOps.updateTask(
-        params.taskId,
-        normalizeDueDate(body as Record<string, unknown>),
-      )
-      if (!res.ok) return new Response(await res.text(), { status: res.status })
-      return normalizeTaskDates((await res.json()) as Record<string, unknown>)
-    },
-    {
-      params: z.object({ taskId: z.string() }),
-      body: z
-        .object({
-          title: z.string().optional(),
-          projectId: z.string().optional(),
-          dueDate: z.string().describe('YYYY-MM-DD only').optional(),
-          priority: z.number().describe('0=none, 1=low, 3=medium, 5=high').optional(),
-          content: z.string().optional(),
-          status: z.number().describe('0=active, 2=completed').optional(),
-        })
-        .passthrough(),
-      response: TaskSchema,
-      detail: {
-        tags: ['Productivity'],
-        summary: 'Update a TickTick task',
-        description:
-          "Partial update of an existing task. POST (not PATCH) because that is what TickTick's SDK expects. Date handling is identical to task creation — pass dueDate as YYYY-MM-DD. Set `status: 2` to mark completed, `status: 0` to reopen. Returns the upstream response or proxies the TickTick error body on non-2xx.",
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
-  .post(
-    '/projects/:projectId/tasks/:taskId/complete',
-    ({ params }) => ticktickOps.completeTask(params.projectId, params.taskId),
-    {
-      params: z.object({ projectId: z.string(), taskId: z.string() }),
-      response: z.object({ data: z.unknown() }),
-      detail: {
-        tags: ['Productivity'],
-        summary: 'Mark a TickTick task complete',
-        description:
-          'Calls the TickTick "complete" endpoint, which is semantically equivalent to setting status=2 but doesn\'t require sending the full task body. Both `projectId` and `taskId` are required by the upstream API.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
-  )
   .delete(
     '/projects/:projectId/tasks/:taskId',
     ({ params }) => ticktickOps.deleteTask(params.projectId, params.taskId),

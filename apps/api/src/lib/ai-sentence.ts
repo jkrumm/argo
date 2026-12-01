@@ -2,7 +2,7 @@
  * One-sentence prose from an already-computed verdict, with the reasoning-model
  * token trap handled in one place.
  *
- * Both window endpoints (`/astro/window`, `/marine/window`) end the same way:
+ * The window endpoint (`/astro/window`) ends the same way:
  * hand the model a finished, fully deterministic verdict and ask for a single
  * terse sentence about it. Neither may ever depend on the answer — the sentence
  * is an enhancement, and a model outage must not cost the caller their forecast.

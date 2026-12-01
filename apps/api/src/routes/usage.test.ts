@@ -8,7 +8,7 @@ import { env } from '../env.js'
 // rejected traffic). See authGuard in src/index.ts.
 
 describe('GET /usage — auth precedes validation', () => {
-  const malformed = 'http://localhost/usage/breakdown?range=nope&metric=nope&dimension=nope'
+  const malformed = 'http://localhost/usage/timeseries?range=nope&metric=nope&groupBy=nope'
 
   it('rejects missing bearer with 401 (not 422) even on a malformed query', async () => {
     const res = await app.handle(new Request(malformed))

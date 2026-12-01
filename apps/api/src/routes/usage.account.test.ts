@@ -2,7 +2,14 @@ import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
 import { Elysia } from 'elysia'
 import { usageRoutes } from './usage.js'
 import { runMigrations } from '../db/index.js'
-import { deleteUsageBySource, seedUsageRecords, type SeedRecord } from '../test/usage-seed.js'
+import {
+  deleteUsageBySource,
+  grandTotal,
+  seedUsageRecords,
+  seriesTotals,
+  type SeedRecord,
+  type TimeseriesBody,
+} from '../test/usage-seed.js'
 
 beforeAll(async () => {
   await runMigrations()
@@ -43,36 +50,29 @@ describe('usage account attribution', () => {
 
   it('a malformed account filter is rejected', async () => {
     const res = await app.handle(
-      new Request(
-        'http://localhost/usage/breakdown?range=7d&metric=cost&dimension=source&account=IU!',
-      ),
+      new Request('http://localhost/usage/timeseries?range=7d&metric=cost&account=IU!'),
     )
     expect(res.status).toBe(422)
   })
 
-  it('breakdown filters and groups by account', async () => {
+  it('groups and filters by account', async () => {
     await ingest([payload('b1', A, 3), payload('b2', B, 1), payload('b3', null, 2)])
     const scope = `sources=${SOURCE}`
 
-    const grouped = await getJson<{ total: number; rows: Array<{ key: string; value: number }> }>(
-      `/usage/breakdown?range=7d&metric=cost&dimension=account&${scope}`,
+    const grouped = await getJson<TimeseriesBody>(
+      `/usage/timeseries?range=7d&metric=cost&groupBy=account&${scope}`,
     )
-    expect(grouped.total).toBe(6)
-    expect(Object.fromEntries(grouped.rows.map((r) => [r.key, r.value]))).toEqual({
-      [A]: 3,
-      [B]: 1,
-      '(unset)': 2,
-    })
+    expect(seriesTotals(grouped)).toEqual({ [A]: 3, [B]: 1, '(unset)': 2 })
 
-    const filtered = await getJson<{ total: number }>(
-      `/usage/breakdown?range=7d&metric=cost&dimension=source&${scope}&account=${B}`,
+    const filtered = await getJson<TimeseriesBody>(
+      `/usage/timeseries?range=7d&metric=cost&${scope}&account=${B}`,
     )
-    expect(filtered.total).toBe(1)
+    expect(grandTotal(filtered)).toBe(1)
 
-    const both = await getJson<{ total: number }>(
-      `/usage/breakdown?range=7d&metric=cost&dimension=source&${scope}&account=${B}&account=${A}`,
+    const both = await getJson<TimeseriesBody>(
+      `/usage/timeseries?range=7d&metric=cost&${scope}&account=${B}&account=${A}`,
     )
-    expect(both.total).toBe(4)
+    expect(grandTotal(both)).toBe(4)
   })
 
   it('timeseries filters and groups by account', async () => {
@@ -91,11 +91,14 @@ describe('usage account attribution', () => {
     expect(sum).toBe(3)
   })
 
-  it('headline filters by account', async () => {
+  it('filters the 30 d total by account', async () => {
     await ingest([payload('h1', A, 3), payload('h2', B, 1)])
-    const a = await getJson<{ costUsd30d: number }>(`/usage/headline?account=${A}`)
-    const both = await getJson<{ costUsd30d: number }>(`/usage/headline?account=${A}&account=${B}`)
-    expect(a.costUsd30d).toBe(3)
-    expect(both.costUsd30d).toBe(4)
+    const scope = `range=30d&metric=cost&sources=${SOURCE}`
+    const a = await getJson<TimeseriesBody>(`/usage/timeseries?${scope}&account=${A}`)
+    const both = await getJson<TimeseriesBody>(
+      `/usage/timeseries?${scope}&account=${A}&account=${B}`,
+    )
+    expect(grandTotal(a)).toBe(3)
+    expect(grandTotal(both)).toBe(4)
   })
 })
