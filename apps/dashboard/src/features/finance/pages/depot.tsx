@@ -23,7 +23,6 @@ import { DepotBackfillPanel } from '../components/depot-backfill-panel'
 import { DepotBoard } from '../components/depot-board'
 import { DepotDetails } from '../components/depot-details'
 import { DepotLockedDetails } from '../components/depot-locked-details'
-import { LockedSection } from '../components/locked-section'
 import { PlanCard } from '../components/depot-plan-section'
 import { DepotSidebarPanel } from '../components/depot-sidebar-panel'
 import { DepotTabsPanel } from '../components/depot-tabs-panel'
@@ -95,7 +94,8 @@ export function DepotPage() {
   const held = heldRows(entries, allPositions)
 
   // The tab, its rows as the sidebar lists them, and the one the main area shows.
-  const tabs = navTabs(userLists, hiddenIds)
+  // The In depot tab lists the vault's positions: locked, it is not offered and the page opens on a list.
+  const tabs = navTabs(userLists, locked ? [...hiddenIds, DEPOT_TAB] : hiddenIds)
   const preferred = resolveTab(tabs, requestedTab, defaultTabId(tabs, held.size > 0))
   // A link that names an instrument and no tab opens on the first tab that lists it.
   const holding =
@@ -308,7 +308,6 @@ export function DepotPage() {
         </Text>
       )
     }
-    if (locked && tabId === DEPOT_TAB) return <LockedSection what="Depot positions" />
     if (locked && view === 'details') return <DepotLockedDetails />
     if (view === 'board' && tab !== undefined) {
       return (

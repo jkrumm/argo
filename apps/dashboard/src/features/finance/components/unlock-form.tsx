@@ -94,6 +94,7 @@ export function UnlockForm() {
         </VisuallyHidden>
         <Group gap="xs" align="flex-start" wrap="nowrap">
           <PasswordInput
+            w={260}
             aria-label="Vault key"
             placeholder="Vault key"
             name="password"

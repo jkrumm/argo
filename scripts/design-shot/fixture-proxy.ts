@@ -2,7 +2,8 @@
  * Fixture proxy for `basalt-ui shot --dist <dist> --api /api=http://127.0.0.1:<port>`: shoots the
  * body-composition states production data cannot show (a goal weight set; at the goal; a fresh weigh-in
  * series; a single weigh-in with no rate; one skinfold session; two sessions under 3 d apart; several
- * sessions with the history table). Binds 127.0.0.1 only, GET/HEAD only (405 otherwise).
+ * sessions with the history table; a finance summary, the document `fin serve` writes while the
+ * vault is locked, which production lacks until the first unlock). Binds 127.0.0.1 only, GET/HEAD only (405 otherwise).
  *
  * The fixtures are SYNTHETIC — invented numbers, dates relative to today so they land in the default
  * 90d window. Every other `/api/*` read (the weight log among them) is forwarded to production with
@@ -12,7 +13,7 @@
  * with synthetic weigh-ins too; `at-goal` sets the goal to production's own current weight.
  *
  *   bun scripts/design-shot/fixture-proxy.ts --fixture <fixture> [--port <n>]
- *   fixtures: goal | at-goal | weight-fresh | weight-no-rate | skinfold-one | skinfold-close | skinfold-many | all
+ *   fixtures: goal | at-goal | weight-fresh | weight-no-rate | skinfold-one | skinfold-close | skinfold-many | finance-summary | all
  */
 import { parseArgs } from 'node:util'
 
@@ -28,6 +29,7 @@ const FIXTURES = [
   'skinfold-one',
   'skinfold-close',
   'skinfold-many',
+  'finance-summary',
   'all',
 ] as const
 const SYNTHETIC_GOAL_KG = 71.0
@@ -214,6 +216,71 @@ function weightSummaryFixture(points: WeighIn[]) {
   }
 }
 
+/** `YYYY-MM` of the month `back` months before this one. */
+function monthAgo(back: number): string {
+  const now = new Date()
+  const index = now.getUTCFullYear() * 12 + now.getUTCMonth() - back
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`
+}
+
+/** A synthetic `GET /finance/api/summary` (finances FinSummary): invented numbers, 24 months and 200 days. */
+function financeSummaryFixture() {
+  const months = Array.from({ length: 24 }, (_, i) => monthAgo(23 - i))
+  const cash = (i: number) => 900_000 + i * 21_000 + ((i * 7) % 5) * 9_000
+  const depotAt = (i: number) =>
+    i < 8 ? null : 400_000 + (i - 8) * 52_000 + ((i * 3) % 4) * 14_000
+  const series = months.map((month, i) => ({
+    month,
+    cash_cents: cash(i),
+    depot_cents: depotAt(i),
+    total_cents: cash(i) + (depotAt(i) ?? 0),
+    extrapolated: i === 23 ? (1 as const) : (0 as const),
+  }))
+  const accountSeries = (value: (i: number) => number | null) =>
+    months.flatMap((month, i) => {
+      const balance = value(i)
+      return balance === null ? [] : [{ month, balance_cents: balance, extrapolated: 0 as const }]
+    })
+  const categories = [
+    { category: 'housing/rent', label: 'Rent', base: 95_000 },
+    { category: 'food/groceries', label: 'Groceries', base: 38_000 },
+    { category: 'food/restaurants', label: 'Restaurants', base: 16_000 },
+    { category: 'transport/fuel', label: 'Fuel', base: 11_000 },
+    { category: 'leisure/travel', label: 'Travel', base: 14_000 },
+  ]
+  const spend = months.flatMap((month, i) =>
+    categories.map((c, k) => ({
+      month,
+      category: c.category,
+      label: c.label,
+      amount_cents: -Math.round(c.base * (0.8 + (((i + 1) * (k + 3)) % 7) / 17)),
+    })),
+  )
+  const days = Array.from({ length: 200 }, (_, i) => {
+    const total = 450_000 + i * 4_100 + ((i * 11) % 13) * 6_000
+    const etf = Math.round(total * 0.7)
+    return {
+      day: isoDay(199 - i),
+      value_cents: total,
+      by_class: { etf, stock: total - etf - 20_000, coin: 20_000 },
+    }
+  })
+  const spent = spend.filter((s) => s.month === months[23]).reduce((a, s) => a + s.amount_cents, 0)
+  return {
+    generated_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    last_sync_at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    net_worth: { latest: series.at(-1)!, series },
+    accounts: [
+      { name: 'Checking', kind: 'giro', series: accountSeries((i) => 320_000 + i * 6_000) },
+      { name: 'Savings', kind: 'savings', series: accountSeries((i) => 580_000 + i * 15_000) },
+      { name: 'Depot', kind: 'depot', series: accountSeries(depotAt) },
+    ],
+    spend,
+    depot: { series: days, incomplete: false },
+    budget: { month: months[23]!, spent_cents: Math.round(spent * 0.6), still_due_cents: -41_000 },
+  }
+}
+
 function parseFixture(): { fixture: Fixture; port: number } {
   const { values } = parseArgs({
     options: { fixture: { type: 'string' }, port: { type: 'string' } },
@@ -308,6 +375,8 @@ async function productionCurrentKg(req: Request): Promise<number | null> {
 }
 
 function fixtureResponse(route: string, url: URL): Response | null {
+  if ((fixture === 'finance-summary' || fixture === 'all') && route === '/finance/api/summary')
+    return Response.json(financeSummaryFixture(), { headers: noStore })
   if (weighIns && route === '/weight-log/summary')
     return Response.json(weightSummaryFixture(weighIns), { headers: noStore })
   if (weighIns && route === '/weight-log/series')
