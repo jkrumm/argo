@@ -5,6 +5,29 @@ import { getToken } from '../../../lib/auth'
 export const FINANCE_DATA = ['finance', 'data'] as const
 export const FINANCE_STATUS_KEY = ['finance', 'status'] as const
 
+/** The depot queries that read the public market store: they answer while the vault is locked. */
+const PUBLIC_DEPOT_KEYS = new Set([
+  'watchlist',
+  'candles',
+  'candles-tail',
+  'quote',
+  'series-catalog',
+  'series',
+  'lists',
+  'board',
+  'search',
+  'backfill',
+])
+
+/**
+ * True for a cached answer that came out of the vault (everything in `FINANCE_DATA` but the public
+ * market reads). A lock drops exactly these: the market answers stay, because the locked depot page
+ * is showing them, and removing a query an observer has just started leaves that observer pending.
+ * A key not listed as public counts as vault data, so a forgotten entry loses a cache, never keeps rows.
+ */
+export const isVaultData = (query: { queryKey: readonly unknown[] }): boolean =>
+  !(query.queryKey[2] === 'depot' && PUBLIC_DEPOT_KEYS.has(String(query.queryKey[3])))
+
 /** `status` is the HTTP status, so Argo's 401 handling (`isUnauthorizedError`) reads it as it does elsewhere. */
 export class FinanceApiError extends Error {
   readonly status: number
