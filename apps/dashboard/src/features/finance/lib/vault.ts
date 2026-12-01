@@ -7,7 +7,7 @@ import {
   FINANCE_DATA,
   FINANCE_STATUS_KEY,
   FinanceApiError,
-  isVaultData,
+  dropVaultRows,
   onVaultLocked,
 } from '../api/client'
 import {
@@ -27,7 +27,7 @@ const LOCKED_NOW: LockedStatus = { locked: true, unlock_blocked_until: null }
 function useDropToLocked(): () => void {
   const queryClient = useQueryClient()
   return () => {
-    queryClient.removeQueries({ queryKey: FINANCE_DATA, predicate: isVaultData })
+    dropVaultRows(queryClient)
     queryClient.setQueryData<VaultStatus>(FINANCE_STATUS_KEY, LOCKED_NOW)
   }
 }
@@ -44,7 +44,7 @@ export function useVaultStatus() {
   useEffect(
     () =>
       onVaultLocked(() => {
-        queryClient.removeQueries({ queryKey: FINANCE_DATA, predicate: isVaultData })
+        dropVaultRows(queryClient)
         queryClient.setQueryData<VaultStatus>(FINANCE_STATUS_KEY, LOCKED_NOW)
       }),
     [queryClient],
@@ -60,8 +60,7 @@ export function useVaultStatus() {
     if (marker === null) {
       previous.current = null
       // A locked status seen by polling (idle lock, restart) drops decrypted rows like a 423 does.
-      if (data?.locked)
-        queryClient.removeQueries({ queryKey: FINANCE_DATA, predicate: isVaultData })
+      if (data?.locked) dropVaultRows(queryClient)
       return
     }
     const before = previous.current

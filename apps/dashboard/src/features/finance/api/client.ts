@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { apiBase } from '../../../lib/api-base'
 import { getToken } from '../../../lib/auth'
 
@@ -27,6 +28,11 @@ const PUBLIC_DEPOT_KEYS = new Set([
  */
 export const isVaultData = (query: { queryKey: readonly unknown[] }): boolean =>
   !(query.queryKey[2] === 'depot' && PUBLIC_DEPOT_KEYS.has(String(query.queryKey[3])))
+
+/** What a lock does to the cache: the vault rows go, the public market answers stay. */
+export function dropVaultRows(queryClient: QueryClient): void {
+  queryClient.removeQueries({ queryKey: FINANCE_DATA, predicate: isVaultData })
+}
 
 /** `status` is the HTTP status, so Argo's 401 handling (`isUnauthorizedError`) reads it as it does elsewhere. */
 export class FinanceApiError extends Error {
