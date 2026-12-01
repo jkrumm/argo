@@ -69,6 +69,15 @@ describe('the Garmin sync over a GarminSource', () => {
     expect(row).toMatchObject({ steps: 900, resting_hr: 50 })
   })
 
+  it('reopens a completed day whose endpoint call failed', async () => {
+    await resetControlRow()
+    await db.insert(dailyMetrics).values({ date: '2026-03-08', steps: 100, completed: 1 })
+    await syncOver(fakeGarmin({ failedDays: ['2026-03-08'] })).run('test')
+
+    const [row] = await db.select().from(dailyMetrics).where(eq(dailyMetrics.date, '2026-03-08'))
+    expect(row?.completed).toBe(0)
+  })
+
   it('records an error status when the source fails', async () => {
     await resetControlRow()
     const garmin = fakeGarmin()

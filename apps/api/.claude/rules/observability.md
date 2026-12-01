@@ -192,7 +192,7 @@ const result = await db.select().from(workouts).where(eq(workouts.user_id, userI
 
 Cron ticks have no parent request context, but croner uses `setTimeout` which can carry async context across ticks. **Always wrap with `context.with(ROOT_CONTEXT, …)`** so each tick is its own trace, otherwise long-running ticks can become parents of subsequent ticks.
 
-Pattern (see `src/cron/garmin-sync.ts` for the working example):
+Pattern (see `registerCron` in `src/cron/garmin-sync.ts` for the working example):
 
 ```ts
 import { context, ROOT_CONTEXT, SpanKind, SpanStatusCode } from '@opentelemetry/api'
@@ -221,7 +221,7 @@ async function tracedTick(
 
 new Cron('0 */6 * * *', () => {
   void tracedTick('cron.garmin-sync.scheduled', { 'cron.schedule': '0 */6 * * *' }, () =>
-    runGarminSync('scheduled'),
+    garminSync.run('scheduled'),
   )
 })
 ```
