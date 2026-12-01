@@ -33,8 +33,8 @@ and stays rolling — but it MUST NOT be labeled "week" / "this week". Label the
 
 - Per-lift e1RM velocity OLS regression (trailing N days).
 - Momentum / composite trailing moving averages (last N sessions).
-- Garmin EWMA acute/chronic load — continuous decay; the "7d / 28d" is a
-  half-life, not a bucket.
+- Garmin EWMA acute/chronic load — continuous decay; the "7d / 28d" is the span of α = 2/(N+1), not a
+  bucket (half-lives ≈ 2.4 d and ≈ 9.7 d).
 - Walking-pad "sessions in last 7 days" — recency for the streak hero.
 
 ## ACWR is weekly-bucketed, then smoothed
