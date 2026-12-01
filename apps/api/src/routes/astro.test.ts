@@ -1,14 +1,10 @@
-import { beforeEach, describe, expect, it } from 'bun:test'
-import { Elysia } from 'elysia'
-import { createHash } from 'node:crypto'
-import type { AstroUpstreams, CloudSeries, TransparencySeries } from '../clients/astro-upstreams.js'
-import type { LightPollutionPoint, LpTileImage, SkyglowResult } from '../clients/lorenz-atlas.js'
-import type { HorizonResult } from '../clients/terrarium-dem.js'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { createApp } from '../app.js'
+import type { CloudSeries } from '../clients/astro-upstreams.js'
+import { MAX_HORIZON_TILES } from '../clients/terrarium-dem.js'
 import { CLOUD_RUINS_AT } from '../lib/astro-score.js'
 import { ASTRO_SITE_MEASUREMENTS, findSite } from '../lib/astro-sites.js'
-import { authGuard } from '../lib/auth-guard.js'
-import { renderLpTilePng } from '../lib/lp-tile.js'
-import { PROFILE_ALTITUDES, SKYGLOW_MODEL } from '../lib/skyglow.js'
+import { SKYGLOW_MODEL } from '../lib/skyglow.js'
 import {
   HORIZON_AZIMUTH_STEP_DEG,
   HORIZON_DEM_ZOOM,
@@ -18,17 +14,24 @@ import {
   REFRACTION_K,
   SOUTH_ARC,
 } from '../lib/terrain-horizon.js'
-import { MAX_HORIZON_TILES } from '../clients/terrarium-dem.js'
 import {
-  clearAstroSummaryCache,
-  createAstroRoutes,
-  HorizonResponseSchema,
-  KillerSchema,
-  VisibilityResponseSchema,
-  type AstroRouteDeps,
-} from './astro.js'
+  fakeAstroSources,
+  fakeAtlasSource,
+  fakeCompleter,
+  fakeGeocoder,
+  fakeTerrainSource,
+  fakeWeatherSource,
+} from '../ports/astro-fakes.js'
+import {
+  horizonResult,
+  lightPollutionPoint,
+  lpTileImage,
+  upstreams,
+} from '../ports/astro-fixtures.js'
+import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
+import { HorizonResponseSchema, KillerSchema, VisibilityResponseSchema } from './astro.js'
 
-const SECRET = process.env['API_SECRET'] ?? 'x'
+const SECRET = FAKE_API_SECRET
 
 /**
  * Every case pins the clock. A route whose answer is literally "tonight" is
@@ -38,174 +41,50 @@ const SECRET = process.env['API_SECRET'] ?? 'x'
 const AUGUST = new Date('2026-08-15T12:00:00Z')
 const DECEMBER = new Date('2026-12-15T12:00:00Z')
 
-function cloudSeries(from: Date, hours: number, value: { low: number; mid: number; high: number }) {
-  const series: CloudSeries = new Map()
-  const start = Math.floor(from.getTime() / 3_600_000) * 3_600_000
-  for (let i = 0; i < hours; i++) {
-    series.set(start + i * 3_600_000, { ...value })
-  }
-  return series
+/** What a case can replace in the fakes: the answer of one port call, or the clock. */
+type Overrides = {
+  now?: () => Date
+  fetchUpstreams?: NonNullable<Parameters<typeof fakeWeatherSource>[0]>
+  complete?: Parameters<typeof fakeCompleter>[0]
+  lightPollution?: NonNullable<Parameters<typeof fakeAtlasSource>[0]>['lightPollution']
+  lpTile?: NonNullable<Parameters<typeof fakeAtlasSource>[0]>['tile']
+  skyglow?: NonNullable<Parameters<typeof fakeAtlasSource>[0]>['skyglow']
+  horizon?: Parameters<typeof fakeTerrainSource>[0]
+  cities?: Parameters<typeof fakeGeocoder>[0]
 }
 
-function transparencySeries(from: Date, slots: number, band: number) {
-  const series: TransparencySeries = new Map()
-  const start = Math.floor(from.getTime() / 3_600_000) * 3_600_000
-  for (let i = 0; i < slots; i++) {
-    series.set(start + i * 3 * 3_600_000, band)
-  }
-  return series
-}
-
-function upstreams(overrides: Partial<AstroUpstreams> = {}): AstroUpstreams {
-  return {
-    cloud: cloudSeries(new Date('2026-08-14T00:00:00Z'), 24 * 20, { low: 5, mid: 10, high: 20 }),
-    transparency: transparencySeries(new Date('2026-08-14T00:00:00Z'), 8 * 20, 2),
-    health: { dwdIcon: true, globalForecast: true, sevenTimer: true },
-    ...overrides,
-  }
-}
-
-/**
- * Stand-in atlas values. The real decode and the ray-march are pinned against
- * committed tiles in `../lib/lorenz-decode.test.ts` and
- * `../clients/lorenz-atlas.test.ts`; these tests own the layer above — location
- * precedence, the ephemeris meeting the atlas, rounding, and the error branches.
- */
-function lightPollutionPoint(overrides: Partial<LightPollutionPoint> = {}): LightPollutionPoint {
-  return {
-    lat: 48.1374,
-    lon: 11.5755,
-    year: 2025,
-    lpi: 25.4941,
-    mpsas: 18.4421,
-    zone: '6b',
-    trend10yPercent: 8.14,
-    source: 'Light Pollution Atlas 2025, David J. Lorenz',
-    ...overrides,
-  }
-}
-
-function skyglowResult(overrides: Partial<SkyglowResult> = {}): SkyglowResult {
-  const azimuths = [0, 90, 180, 270]
-  return {
-    lat: 47.6,
-    lon: 11.33,
-    year: 2025,
-    zenith: { lpi: 0.5114, mpsas: 21.5515, zone: '3a' },
-    core: { azimuthDeg: 180.72, altitudeDeg: 13.451, mpsas: 19.9794, domePenaltyMag: 1.0294 },
-    profile: {
-      azimuths,
-      altitudes: [...PROFILE_ALTITUDES],
-      mpsas: PROFILE_ALTITUDES.map(() => azimuths.map(() => 21.4444)),
-      calibration: 1,
-      dominant: { azimuthDeg: 15, compass: 'NNE', mpsas: 19.8341 },
-    },
-    model: SKYGLOW_MODEL,
-    source: 'Light Pollution Atlas 2025, David J. Lorenz',
-    ...overrides,
-  }
-}
-
-/**
- * A real rendered tile, not a byte stub: the route's ETag, its 304 branch and
- * the PNG signature assertion are only meaningful over bytes an encoder
- * actually produced. The encoding itself is pinned in `../lib/lp-tile.test.ts`.
- */
-function lpTileImage(overrides: Partial<LpTileImage> = {}): LpTileImage {
-  const png = overrides.png ?? renderLpTilePng({ x: 135, y: 89, z: 8, sampler: () => 21.55 })
-  return {
-    png,
-    year: 2025,
-    tilesRequested: 4,
-    tilesResolved: 4,
-    // Same derivation the client uses — the route now reads `tile.etag`
-    // straight off the deps result instead of hashing it itself.
-    etag: `"${createHash('sha256').update(png).digest('hex').slice(0, 32)}"`,
-    ...overrides,
-  }
-}
-
-/**
- * Structurally valid but geometrically arbitrary — the route trusts whatever
- * `deps.horizon` hands back rather than re-deriving `south` from `profile`,
- * so these tests only need a shape, not real terrain.
- */
-function horizonResult(overrides: Partial<HorizonResult> = {}): HorizonResult {
-  return {
-    lat: 48.1374,
-    lon: 11.5755,
-    elevationM: 525,
-    profile: {
-      elevationM: 525,
-      points: [
-        { azimuthDeg: 0, altitudeDeg: -0.1234, rangeM: 600, summitM: 520, nearAltitudeDeg: -0.05 },
-        {
-          azimuthDeg: 180,
-          altitudeDeg: 1.0219,
-          rangeM: 54_000,
-          summitM: 2_200,
-          nearAltitudeDeg: -90,
-        },
-      ],
-    },
-    south: { maxDeg: 1.0219, meanDeg: 0.7 },
-    tilesRequested: 96,
-    tilesResolved: 96,
-    complete: true,
-    source: 'Terrarium DEM (SRTM/NED blend), AWS elevation-tiles-prod',
-    ...overrides,
-  }
-}
-
-type Calls = {
-  upstreams: number
-  complete: number
-  lightPollution: Parameters<AstroRouteDeps['lightPollution']>[0][]
-  lpTile: Parameters<AstroRouteDeps['lpTile']>[0][]
-  skyglow: Parameters<AstroRouteDeps['skyglow']>[0][]
-  horizon: Parameters<AstroRouteDeps['horizon']>[0][]
-}
-
-function build(deps: Partial<AstroRouteDeps> = {}) {
-  const calls: Calls = {
-    upstreams: 0,
-    complete: 0,
-    lightPollution: [],
-    lpTile: [],
-    skyglow: [],
-    horizon: [],
-  }
-  const app = new Elysia().use(authGuard).use(
-    createAstroRoutes({
-      now: () => AUGUST,
-      fetchUpstreams: async () => {
-        calls.upstreams++
-        return upstreams()
-      },
-      complete: async () => {
-        calls.complete++
-        return 'Saturday 22:35 — core 11°, moon 13%, low cloud 5%.'
-      },
-      // Defaulted so no test can reach the real atlas over the network.
-      lightPollution: async (input) => {
-        calls.lightPollution.push(input)
-        return lightPollutionPoint({ lat: input.lat, lon: input.lon })
-      },
-      lpTile: async (input) => {
-        calls.lpTile.push(input)
-        return lpTileImage()
-      },
-      skyglow: async (input) => {
-        calls.skyglow.push(input)
-        return skyglowResult({ lat: input.lat, lon: input.lon })
-      },
-      horizon: async (input) => {
-        calls.horizon.push(input)
-        return horizonResult({ lat: input.lat, lon: input.lon })
-      },
-      ...deps,
+/** The whole app over the astro fakes: a request goes through the guard, the router and the real use cases. */
+function build(over: Overrides = {}) {
+  const weather = fakeWeatherSource(over.fetchUpstreams)
+  const completer = fakeCompleter(
+    over.complete ?? (() => 'Saturday 22:35 — core 11°, moon 13%, low cloud 5%.'),
+  )
+  const atlas = fakeAtlasSource({
+    ...(over.lightPollution ? { lightPollution: over.lightPollution } : {}),
+    ...(over.lpTile ? { tile: over.lpTile } : {}),
+    ...(over.skyglow ? { skyglow: over.skyglow } : {}),
+  })
+  const terrain = fakeTerrainSource(over.horizon)
+  const geocoder = fakeGeocoder(over.cities)
+  const app = createApp(
+    fakeDeps({
+      clock: over.now ?? (() => AUGUST),
+      astro: fakeAstroSources({ weather, atlas, terrain, geocoder, complete: completer }),
     }),
   )
+  const calls = {
+    get upstreams() {
+      return weather.calls.length
+    },
+    get complete() {
+      return completer.calls.length
+    },
+    geocode: geocoder.calls,
+    lightPollution: atlas.calls.lightPollution,
+    lpTile: atlas.calls.tile,
+    skyglow: atlas.calls.skyglow,
+    horizon: terrain.calls,
+  }
   return { app, calls }
 }
 
@@ -235,8 +114,15 @@ async function get(
   }
 }
 
+// A real fetch would reach a live upstream: any attempt fails the case that made it.
+const realFetch = globalThis.fetch
 beforeEach(() => {
-  clearAstroSummaryCache()
+  globalThis.fetch = (() => {
+    throw new Error('the astro route tests make no network call: a port is missing a fake')
+  }) as unknown as typeof fetch
+})
+afterEach(() => {
+  globalThis.fetch = realFetch
 })
 
 describe('GET /astro/sites', () => {
@@ -1282,6 +1168,54 @@ describe('GET /astro/tiles/lp/{year}/{z}/{x}/{y}.png', () => {
     const { app } = build()
     const res = await app.handle(new Request(`http://localhost${TILE}`))
     expect(res.status).toBe(401)
+  })
+})
+
+describe('GET /astro/window — city lookup through the geocoder port', () => {
+  const cities = {
+    tenerife: {
+      lat: 28.2916,
+      lon: -16.6291,
+      city: 'Tenerife',
+      country: 'Spain',
+      timezone: 'Atlantic/Canary',
+    },
+  }
+
+  it('places the window at the geocoded city, in the zone the geocoder names', async () => {
+    const { app, calls } = build({ cities })
+    const { status, body } = await get(app, '/astro/window?city=Tenerife&nights=2&summary=false')
+    expect(status).toBe(200)
+    expect(calls.geocode).toEqual(['Tenerife'])
+    expect(body.location.name).toBe('Tenerife')
+    expect(body.location.timeZone).toBe('Atlantic/Canary')
+    expect(body.location.siteId).toBeNull()
+  })
+
+  it('404s, naming the city, when the geocoder knows none', async () => {
+    const { app, calls } = build()
+    const { status, body } = await get(app, '/astro/window?city=Atlantis')
+    expect(status).toBe(404)
+    expect(body).toBe('Could not geocode "Atlantis".')
+    expect(calls.upstreams).toBe(0)
+  })
+})
+
+describe('the astro routes make no network call', () => {
+  it('answers every route from the fakes while fetch throws', async () => {
+    const { app } = build()
+    const paths = [
+      '/astro/window?nights=1',
+      '/astro/sites',
+      '/astro/light-pollution?site=munich',
+      '/astro/skyglow?site=alpenvorland',
+      '/astro/horizon?lat=48.1374&lon=11.5755',
+      '/astro/visibility?site=munich&year=2026',
+      '/astro/tiles/lp/2025/8/135/89.png',
+    ]
+    const statuses = await Promise.all(paths.map(async (path) => (await get(app, path)).status))
+    expect(statuses).toEqual(paths.map(() => 200))
+    expect(() => fetch('http://localhost/')).toThrow('make no network call')
   })
 })
 

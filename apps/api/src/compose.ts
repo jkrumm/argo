@@ -1,3 +1,4 @@
+import { createAstroSources } from './clients/astro-sources.js'
 import { createClickHouse } from './clients/clickhouse.js'
 import { createFinanceService } from './clients/finance-service.js'
 import { createModelPick } from './clients/modelpick.js'
@@ -33,6 +34,7 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
     db: database.db,
     clock: () => new Date(),
     log,
+    astro: createAstroSources(config),
     usage: createUsageSource(database.db),
     telemetry,
     clickhouse: createClickHouse({

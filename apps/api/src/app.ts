@@ -242,7 +242,7 @@ export function createApp(deps: AppDeps) {
       .use(goneRoutes)
       .use(productivityRoutes(deps))
       .use(opsRoutes(deps))
-      .use(astroRoutes)
+      .use(astroRoutes(deps))
       .use(createExerciseRoutes(deps))
       .use(createWorkoutRoutes(deps))
       .use(createStrengthRoutes(deps))

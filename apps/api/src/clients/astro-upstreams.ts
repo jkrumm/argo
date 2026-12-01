@@ -34,7 +34,6 @@
  */
 
 import { SpanKind, SpanStatusCode, type AttributeValue } from '@opentelemetry/api'
-import { env } from '../env.js'
 import { tracedFetch, type TraceOptions } from '../lib/traced-fetch.js'
 import { log, tracer } from '../telemetry.js'
 
@@ -345,7 +344,7 @@ export async function fetchAstroUpstreams(
   deps?: { fetchImpl?: FetchImpl; selfHostedWeatherOrbUrl?: string },
 ): Promise<AstroUpstreams> {
   const fetchImpl: FetchImpl = deps?.fetchImpl ?? tracedFetch
-  const selfHostedWeatherOrbUrl = deps?.selfHostedWeatherOrbUrl ?? env.WEATHERORB_SELFHOSTED_URL
+  const selfHostedWeatherOrbUrl = deps?.selfHostedWeatherOrbUrl ?? ''
   const days = clampDays(input.days)
   const { lat, lon } = input
 

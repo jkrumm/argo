@@ -1,5 +1,6 @@
 import type { Db } from '../db/index.js'
 import { parseEnv } from '../env.js'
+import { fakeAstroSources } from './astro-fakes.js'
 import { createLiveSnapshotStore } from '../lib/walking-pad-live.js'
 import { createOAuthStates } from '../lib/oauth-state.js'
 import type { AppDeps, Logger } from './deps.js'
@@ -157,6 +158,7 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     db: noDatabase,
     clock: () => new Date('2026-01-01T00:00:00.000Z'),
     log: silent,
+    astro: fakeAstroSources(),
     clickhouse: fakeClickHouse(),
     uptime: fakeUptimeSnapshot(),
     finance: fakeFinance(),

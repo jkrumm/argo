@@ -82,6 +82,10 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 
 `routes/productivity.ts` mounts TickTick, calendar and M365 behind the guard; `routes/oauth.ts` (the two public Google routes) mounts above it. Ports are in `src/ports/productivity.ts` (`GoogleCalendar`, `M365`, `LabelsStore`, `TickTick`, `OAuthStates`), their fakes in `src/ports/fakes.ts` (each records `calls`; `fakeOAuthStates` is the in-memory adapter itself). The real adapters are `clients/{google,m365,ticktick,oauth-token-store,m365-labels-store}.ts`, built in one line by `clients/productivity.ts` from `config` (both OAuth grants share one token file under `DATA_DIR`). Logic lives in `src/app/` (`calendar`, `google-consent`, `ticktick`, `m365-important`): plain functions over the ports that return a value or an outcome and never touch `status()`. A route test is `createApp(fakeDeps({ ticktick: fakeTickTick({ … }) })).handle(…)`; a client test injects `fetchFn` and, for the token files, a temp `DATA_DIR`. `routes/productivity.public.test.ts` pins the four public paths.
 
+## Astro group
+
+`astroRoutes(deps)` (`routes/astro.ts`) mounts `/astro` and has no database. The ports `WeatherSource`, `AtlasSource`, `TerrainSource`, `Geocoder` and the sentence writer `complete` are `deps.astro` (`src/ports/astro.ts`); their fakes (`astro-fakes.ts`, recording calls) and fixtures (`astro-fixtures.ts`) sit beside them; the real adapters are `src/clients/astro-sources.ts`, built in `compose.ts` from `config`. The use cases are plain functions in `src/app/astro-*.ts` that return a value or a typed failure and never call `status()`; `routes/astro.ts` parses, calls and maps to status, headers and ETag, with its schemas in `astro.schemas.ts` and its wire serializers in `astro.serialize.ts`. The scoring and the ephemeris stay pure functions in `src/lib/astro-*.ts`. `routes/astro.test.ts` calls `createApp(fakeDeps({ astro }))` with `fetch` replaced by a function that throws, so a missing fake fails the case.
+
 ## Test tiers
 
 - `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.
