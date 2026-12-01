@@ -6,7 +6,7 @@ import { tracedFetch } from './traced-fetch.js'
  * City coordinates never change, so cache entries carry no TTL — once
  * resolved, a city stays resolved for the life of the process. The cache is
  * module-scope and therefore per-process and lost on redeploy, which is fine
- * on this single-instance deploy (the same trade-off `routes/walking-pad.ts`
+ * on this single-instance deploy (the same trade-off `lib/walking-pad-live.ts`
  * documents for its live-snapshot store). Unlike that store's fixed single
  * row, `geocodeCity` may be called with arbitrary user input from more than
  * one route, so the cache is capped (`MAX_CACHE_ENTRIES`) and evicts the

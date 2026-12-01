@@ -1,8 +1,8 @@
 // WalkingPad analytics + achievements engine.
 //
 // All functions are pure — they take rows and return derived numbers. The
-// route layer owns DB I/O and is responsible for persisting any unlocked
-// achievements via `walking_pad_achievements`.
+// store (walking-pad-store.ts) owns DB I/O and walking-pad-service.ts persists
+// any unlocked achievements via `walking_pad_achievements`.
 
 import { eachWeekStart, isWeekComplete, weekStart } from './week.js'
 
