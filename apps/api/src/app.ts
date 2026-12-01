@@ -10,9 +10,9 @@ import { opsRoutes } from './routes/ops.js'
 import { createOauthRoutes } from './routes/oauth.js'
 import { productivityRoutes } from './routes/productivity.js'
 import { astroRoutes } from './routes/astro.js'
-import { workoutRoutes } from './routes/workouts.js'
-import { strengthRoutes } from './routes/strength.js'
-import { exerciseRoutes } from './routes/exercises.js'
+import { createWorkoutRoutes } from './routes/workouts.js'
+import { createStrengthRoutes } from './routes/strength.js'
+import { createExerciseRoutes } from './routes/exercises.js'
 import { dailyMetricsRoutes } from './routes/daily-metrics.js'
 import { recoveryRoutes } from './routes/recovery.js'
 import { trainingLoadRoutes } from './routes/training-load.js'
@@ -24,8 +24,8 @@ import { walkingPadRoutes } from './routes/walking-pad.js'
 import { usageRoutes } from './routes/usage.js'
 import { readingRoutes } from './routes/reading.js'
 import { userProfileRoutes } from './routes/user-profile.js'
-import { gymRoutes } from './routes/gym.js'
-import { workoutDraftRoutes } from './routes/workout-draft.js'
+import { createGymRoutes } from './routes/gym.js'
+import { createWorkoutDraftRoutes } from './routes/workout-draft.js'
 import { relaysRoutes } from './routes/relays.js'
 import { mailRoutes } from './routes/mail.js'
 import { goneRoutes } from './routes/gone.js'
@@ -243,9 +243,9 @@ export function createApp(deps: AppDeps) {
       .use(productivityRoutes(deps))
       .use(opsRoutes(deps))
       .use(astroRoutes)
-      .use(exerciseRoutes)
-      .use(workoutRoutes)
-      .use(strengthRoutes)
+      .use(createExerciseRoutes(deps))
+      .use(createWorkoutRoutes(deps))
+      .use(createStrengthRoutes(deps))
       .use(dailyMetricsRoutes)
       .use(recoveryRoutes)
       .use(trainingLoadRoutes)
@@ -254,8 +254,8 @@ export function createApp(deps: AppDeps) {
       .use(weightLogRoutes)
       .use(skinfoldLogRoutes)
       .use(userProfileRoutes)
-      .use(gymRoutes)
-      .use(workoutDraftRoutes)
+      .use(createGymRoutes(deps))
+      .use(createWorkoutDraftRoutes(deps))
       .use(walkingPadRoutes(deps))
       .use(usageRoutes)
       .use(readingRoutes)

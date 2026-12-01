@@ -1,9 +1,3 @@
-import { asc, eq } from 'drizzle-orm'
-import { db } from '../db/index.js'
-import { weightLog, userProfile } from '../db/schema.js'
-
-const HARD_FALLBACK_BW = 80
-
 export type WeightEntry = { date: string; weight_kg: number }
 
 /**
@@ -43,19 +37,6 @@ export function makeBodyweightResolver(
     }
     return latest ?? earliest
   }
-}
-
-export async function loadBodyweightResolver(): Promise<(date: string) => number> {
-  const entries = await db
-    .select({ date: weightLog.date, weight_kg: weightLog.weight_kg })
-    .from(weightLog)
-    .orderBy(asc(weightLog.date))
-  const [profile] = await db
-    .select({ goal_weight_kg: userProfile.goal_weight_kg })
-    .from(userProfile)
-    .where(eq(userProfile.id, 1))
-  const profileFallback = profile?.goal_weight_kg ?? HARD_FALLBACK_BW
-  return makeBodyweightResolver(entries, profileFallback)
 }
 
 /**

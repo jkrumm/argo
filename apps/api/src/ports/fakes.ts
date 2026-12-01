@@ -22,6 +22,7 @@ import type {
   TickTick,
   TickTickAnswer,
 } from './productivity.js'
+import { fakeStrength } from './fake-strength.js'
 
 export const FAKE_API_SECRET = 'fake-secret'
 
@@ -147,6 +148,7 @@ export function fakeUptimeSnapshot(snapshot: UptimeKumaSnapshot = warmingSnapsho
 }
 
 export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
+  const { calls: _calls, ...strength } = fakeStrength()
   return {
     config: fakeConfig(),
     db: noDatabase,
@@ -165,6 +167,7 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     m365Labels: fakeLabelsStore(),
     ticktick: fakeTickTick(),
     oauthStates: fakeOAuthStates(),
+    ...strength,
     ...overrides,
   }
 }

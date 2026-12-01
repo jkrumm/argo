@@ -93,6 +93,14 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 
 `routes/relays.ts` mounts `/finance`, `/models` and `/paper`; they own no data and use only ports (`src/ports/relays.ts`): `FinanceService` and `ModelPick` answer the relayed `Response` (adapters `clients/finance-service.ts`, `clients/modelpick.ts`), `PaperCli` answers a typed `PaperResult` (adapter `lib/paper.ts`, which runs `hc exec`). The adapters keep the upstream's status and body, the 503 and the telemetry masking; the routes keep the guard, body caps, path allow-lists and `paper`'s failure-to-status map. Fakes: `fakeFinance`, `fakeModelPick`, `fakePaperCli` (`ports/fakes.ts`); `routes/relays.test.ts` runs the routes on them, while `finance.test.ts`, `finance.stream.test.ts`, `models.test.ts` and `paper.test.ts` run `createApp` over the real adapters against a loopback fake upstream, or `test/fake-hc.ts` around `test/fake-paper.ts` (child processes). The group has no Postgres test.
 
+## Strength group (exercises, workouts, strength analytics, gym, workout draft)
+
+Moved onto `createApp(deps)`; no file of it imports `db`, `env` or a client singleton.
+
+- Ports: `src/ports/strength.ts` (`ExerciseCatalog`, `WorkoutStore`, `BodyStore` for weigh-ins, profile and Garmin daily rows, `GymStore`, `DraftStore`). Postgres adapters: `src/adapters/strength-postgres.ts`, built in `compose.ts`. In-memory fakes: `src/ports/fake-strength.ts` (`fakeStrength(seed)`, already inside `fakeDeps()`).
+- Use cases: `src/app/strength/{workouts,analytics,gym,drafts}.ts` are plain functions over the ports; they return a value or `{ ok: false, error }` and never call `status()`. The arithmetic stays in `lib/strength-formulas.ts` and `lib/formulas.ts`; the routes (`routes/{exercises,workouts,strength,gym,workout-draft}.ts`) parse, call and map to status codes.
+- Tests: `src/test/strength-app.ts` gives route tests `strengthApp(seed).call(path)` over the fakes (bearer included). `src/test/strength-store-contract.ts` runs one set of store cases over the fake (`ports/fake-strength.test.ts`) and over Postgres (`adapters/strength-postgres.server.test.ts`), so the fake cannot drift; a new store method gets a contract case first. Server-tier route tests take their deps from `src/test/strength-server.ts`.
+
 ## The committed spec
 
 `openapi.json` is the wire contract: `make check` fails on any byte it differs from the app, and on a listed status of a JSON route without a schema. It cannot see a status the spec does not list: add a new error status to the route's `response` map by hand. A route that answers a raw `Response` documents it in `detail.responses[…].content`. Exempt, mirrored in `EXEMPT` of `scripts/spec.ts` (the 410 routes are hidden by design):

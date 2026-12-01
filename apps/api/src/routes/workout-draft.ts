@@ -1,9 +1,8 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { eq, sql } from 'drizzle-orm'
-import { db } from '../db/index.js'
-import { workoutDraft } from '../db/schema.js'
-import { DraftMapSchema, DraftSchema, readDrafts } from '../lib/workout-draft.js'
+import { clearDraft, currentDrafts, saveDraft } from '../app/strength/drafts.js'
+import { DraftMapSchema, DraftSchema } from '../lib/workout-draft.js'
+import type { AppDeps } from '../ports/deps.js'
 
 // The in-progress workout — what is on screen between opening the form and
 // pressing Save. Shape is owned by the dashboard
@@ -35,20 +34,9 @@ const ResponseSchema = z.object({
   updated_at: z.string().nullable(),
 })
 
-// Normalize-then-write, so the update works from any prior row state — including
-// a `state` that somehow lost its `drafts` key, which plain `jsonb_set` would
-// silently no-op on (create_missing only creates the LEAF, not its parent).
-const normalized = sql`jsonb_build_object('drafts', coalesce(${workoutDraft.state}->'drafts', '{}'::jsonb))`
-
-export const workoutDraftRoutes = new Elysia({ prefix: '/workout-draft' })
-  .get(
-    '',
-    async () => {
-      const [row] = await db.select().from(workoutDraft).where(eq(workoutDraft.id, 1))
-      if (!row) return { drafts: {}, updated_at: null }
-      return { drafts: readDrafts(row.state, Date.now()), updated_at: row.updated_at }
-    },
-    {
+export function createWorkoutDraftRoutes(deps: Pick<AppDeps, 'drafts' | 'clock'>) {
+  return new Elysia({ prefix: '/workout-draft' })
+    .get('', () => currentDrafts(deps, deps.clock()), {
       response: ResponseSchema,
       detail: {
         tags: ['Strength'],
@@ -57,59 +45,24 @@ export const workoutDraftRoutes = new Elysia({ prefix: '/workout-draft' })
           'Returns the workout currently being entered on any device, as a map keyed by exercise_id — each entry holding the session date, its set list (weight/reps/type) and how many sets have been checked off. This is unsaved scratch state that lets a session started on one device be picked up on another; it is NOT training history. Entries older than 12 hours are treated as abandoned and are not returned. For logged sessions use GET /workouts. Write with PUT /workout-draft/{exerciseId} and clear with DELETE /workout-draft/{exerciseId}.',
         security: [{ BearerAuth: [] }],
       },
-    },
-  )
-  .put(
-    '/:exerciseId',
-    async ({ params, body }) => {
-      const now = new Date().toISOString()
-      const draft = { ...body, updated_at: now }
-      // Written as a single-path jsonb_set rather than a whole-state replace:
-      // the other keys in the map belong to other devices' in-flight drafts, and
-      // a read-modify-write here would drop any that appeared since our last GET.
-      const [saved] = await db
-        .insert(workoutDraft)
-        .values({ id: 1, state: { drafts: { [params.exerciseId]: draft } }, updated_at: now })
-        .onConflictDoUpdate({
-          target: workoutDraft.id,
-          set: {
-            state: sql`jsonb_set(${normalized}, array['drafts', ${params.exerciseId}], ${JSON.stringify(draft)}::jsonb, true)`,
-            updated_at: now,
-          },
-        })
-        .returning()
-      return { drafts: readDrafts(saved?.state, Date.now()), updated_at: saved?.updated_at ?? now }
-    },
-    {
-      params: z.object({ exerciseId: z.string().min(1) }),
-      body: DraftSchema.omit({ updated_at: true }),
-      response: ResponseSchema,
-      detail: {
-        tags: ['Strength'],
-        summary: 'Save the in-progress draft for one exercise',
-        description:
-          "Upserts the draft for a single exercise_id — send the whole draft ({ date, sets, completedCount }), not a patch. updated_at is stamped server-side, so callers must not send it. Only this exercise's key is written, so concurrent drafts for other exercises are never disturbed; the same exercise is last-write-wins with no merge. Returns the full draft map after the write. This does NOT log a workout — use POST /workouts for that, then DELETE /workout-draft/{exerciseId} to clear the scratch state.",
-        security: [{ BearerAuth: [] }],
+    })
+    .put(
+      '/:exerciseId',
+      ({ params, body }) => saveDraft(deps, params.exerciseId, body, deps.clock()),
+      {
+        params: z.object({ exerciseId: z.string().min(1) }),
+        body: DraftSchema.omit({ updated_at: true }),
+        response: ResponseSchema,
+        detail: {
+          tags: ['Strength'],
+          summary: 'Save the in-progress draft for one exercise',
+          description:
+            "Upserts the draft for a single exercise_id — send the whole draft ({ date, sets, completedCount }), not a patch. updated_at is stamped server-side, so callers must not send it. Only this exercise's key is written, so concurrent drafts for other exercises are never disturbed; the same exercise is last-write-wins with no merge. Returns the full draft map after the write. This does NOT log a workout — use POST /workouts for that, then DELETE /workout-draft/{exerciseId} to clear the scratch state.",
+          security: [{ BearerAuth: [] }],
+        },
       },
-    },
-  )
-  .delete(
-    '/:exerciseId',
-    async ({ params }) => {
-      const now = new Date().toISOString()
-      const [saved] = await db
-        .update(workoutDraft)
-        .set({
-          state: sql`${normalized} #- array['drafts', ${params.exerciseId}]`,
-          updated_at: now,
-        })
-        .where(eq(workoutDraft.id, 1))
-        .returning()
-      // No row at all means nothing was ever drafted — already the desired state.
-      if (!saved) return { drafts: {}, updated_at: null }
-      return { drafts: readDrafts(saved.state, Date.now()), updated_at: saved.updated_at }
-    },
-    {
+    )
+    .delete('/:exerciseId', ({ params }) => clearDraft(deps, params.exerciseId, deps.clock()), {
       params: z.object({ exerciseId: z.string().min(1) }),
       response: ResponseSchema,
       detail: {
@@ -119,5 +72,5 @@ export const workoutDraftRoutes = new Elysia({ prefix: '/workout-draft' })
           'Removes one exercise_id from the draft map — what the dashboard calls after POST /workouts succeeds, so the session that was just logged stops being offered as unsaved work on the other device. Idempotent: deleting a draft that is not there is a no-op. Returns the remaining draft map.',
         security: [{ BearerAuth: [] }],
       },
-    },
-  )
+    })
+}

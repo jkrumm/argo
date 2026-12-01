@@ -2,6 +2,7 @@ import { createClickHouse } from './clients/clickhouse.js'
 import { createFinanceService } from './clients/finance-service.js'
 import { createModelPick } from './clients/modelpick.js'
 import { UptimeKumaClient } from './clients/uptime-kuma.js'
+import { createStrengthStores } from './adapters/strength-postgres.js'
 import { startCronJobs } from './cron/index.js'
 import { createProductivityPorts } from './clients/productivity.js'
 import { createDb, adoptDatabase } from './db/index.js'
@@ -48,6 +49,7 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
     walkingPad: createWalkingPadStore(database.db),
     walkingPadLive: createLiveSnapshotStore(),
     ...createProductivityPorts(config),
+    ...createStrengthStores(database.db),
   }
 
   let stopCrons: (() => void) | undefined

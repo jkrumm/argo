@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
 import { Elysia } from 'elysia'
-import { gymRoutes } from './gym.js'
+import { createGymRoutes } from './gym.js'
+import { strengthServerDeps } from '../test/strength-server.js'
 import { db, runMigrations } from '../db/index.js'
 import { gymState } from '../db/schema.js'
 
@@ -40,7 +41,7 @@ const HOME_10KG = {
 }
 
 function gymApp() {
-  return new Elysia().use(gymRoutes)
+  return new Elysia().use(createGymRoutes(strengthServerDeps()))
 }
 
 function get() {

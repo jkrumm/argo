@@ -1,7 +1,7 @@
 /**
  * Strength tracker analytics — pure functions.
  *
- * All functions are pure: data is loaded by the route layer and passed in.
+ * All functions are pure: the use cases in `app/strength/` load the data through the ports and pass it in.
  * No DB calls. No external date library — plain Date arithmetic with the
  * helpers at the bottom of this file. Formula reference: `docs/STRENGTH-ANALYTICS.md`.
  */

@@ -1,11 +1,14 @@
 import { beforeAll, describe, expect, it } from 'bun:test'
-import { app } from '../test/app.js'
+import { createApp } from '../app.js'
 import { runMigrations } from '../db/index.js'
-import { env } from '../env.js'
+import { strengthServerDeps } from '../test/strength-server.js'
 
 beforeAll(async () => {
   await runMigrations()
 })
+
+const deps = strengthServerDeps()
+const app = createApp(deps)
 
 const get = (token: string) =>
   app.handle(
@@ -14,7 +17,7 @@ const get = (token: string) =>
 
 describe('GET /exercises bearer', () => {
   it('answers 401 for a wrong bearer and 200 for the right one', async () => {
-    expect((await get(`${env.API_SECRET}x`)).status).toBe(401)
-    expect((await get(env.API_SECRET)).status).toBe(200)
+    expect((await get(`${deps.config.API_SECRET}x`)).status).toBe(401)
+    expect((await get(deps.config.API_SECRET)).status).toBe(200)
   })
 })

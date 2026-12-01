@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
 import { Elysia } from 'elysia'
-import { workoutRoutes } from './workouts.js'
+import { createWorkoutRoutes } from './workouts.js'
+import { strengthServerDeps } from '../test/strength-server.js'
 import { db, runMigrations } from '../db/index.js'
 import { workouts, workoutSets } from '../db/schema.js'
 
@@ -15,7 +16,7 @@ describe('GET /workouts/summary/strength', () => {
   })
 
   it('returns empty byExercise when no workouts in window', async () => {
-    const app = new Elysia().use(workoutRoutes)
+    const app = new Elysia().use(createWorkoutRoutes(strengthServerDeps()))
     const res = await app.handle(
       new Request('http://localhost/workouts/summary/strength?from=2025-01-01&to=2025-01-31'),
     )
@@ -37,7 +38,7 @@ describe('GET /workouts/summary/strength', () => {
       { workout_id: workout!.id, set_number: 2, set_type: 'warmup', weight_kg: 60, reps: 10 },
     ])
 
-    const app = new Elysia().use(workoutRoutes)
+    const app = new Elysia().use(createWorkoutRoutes(strengthServerDeps()))
     const res = await app.handle(
       new Request('http://localhost/workouts/summary/strength?from=2025-01-01&to=2025-01-31'),
     )
@@ -79,7 +80,7 @@ describe('GET /workouts/summary/strength', () => {
       { workout_id: w2!.id, set_number: 1, set_type: 'work', weight_kg: 100, reps: 5 },
     ])
 
-    const app = new Elysia().use(workoutRoutes)
+    const app = new Elysia().use(createWorkoutRoutes(strengthServerDeps()))
     const res = await app.handle(
       new Request('http://localhost/workouts/summary/strength?from=2025-01-01&to=2025-01-31'),
     )
