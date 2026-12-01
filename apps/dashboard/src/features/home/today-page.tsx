@@ -2,10 +2,11 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Anchor, Group, Stack, Text } from '@mantine/core'
 import { IconExternalLink } from '@tabler/icons-react'
+import { Link } from '@tanstack/react-router'
 import { PageBar, StatGroup, PageSummary } from 'basalt-ui'
 import { calendarQueries } from '../../lib/queries/calendar'
 import { mailQueries } from '../../lib/queries/mail'
-import { needsMeOf } from '../mail/model'
+import { mailFact, needsMeOf } from '../mail/model'
 import { RECOVERY_DAYS, allocateForms, lastScored, windowCopyDays } from '../garmin-health/model'
 import { VISIBLE_DATE_MIN } from '../garmin-health/constants'
 import { recoveryQueries, trainingLoadQueries } from '../../lib/queries/daily-metrics'
@@ -32,16 +33,9 @@ import {
   todayAgenda,
   type RawCalendarEvent,
 } from './model'
-import { garminStore, toApiWindow } from '../../lib/window-stores'
+import { garminStore, mailStore, toApiWindow } from '../../lib/window-stores'
 import { applyVisibilityFilter } from '../garmin-health/visibility'
-import {
-  acwrCell,
-  acwrCellGap,
-  mailCell,
-  meetingCell,
-  recoveryCell,
-  recoveryCellGap,
-} from './strip-cells'
+import { acwrCell, acwrCellGap, meetingCell, recoveryCell, recoveryCellGap } from './strip-cells'
 import classes from './home.module.css'
 
 /** The Garmin page's default window, the fallback for a dateless custom range. */
@@ -87,12 +81,23 @@ export function TodayPage() {
   const recoverySeries = useQuery(recoveryQueries.series(garminParams))
   const loadQuery = useQuery(trainingLoadQueries.summary(garminParams))
 
+  // ── Mail ───────────────────────────────────────────────────────────────────────────────────
   const mailQuery = useQuery(mailQueries.needsMe())
   const mailNeeds = shotEmpty
     ? { count: 0, more: false }
     : mailQuery.data === undefined
       ? null
       : needsMeOf(mailQuery.data)
+  // Nothing while the first read runs; a failed one says so, and both lead to the Mail page.
+  const mailLine =
+    mailNeeds === null && mailQuery.isPending ? null : (
+      <Anchor
+        inherit
+        renderRoot={(props) => <Link {...props} to="/mail" search={mailStore.linkSearch} />}
+      >
+        {mailFact(mailNeeds)}
+      </Anchor>
+    )
 
   // ── Calendar ───────────────────────────────────────────────────────────────────────────────
   // Under the shot's `empty` the sources answered with nothing: the real empty agenda, not the unknown one.
@@ -171,7 +176,7 @@ export function TodayPage() {
         ) : (
           <PageSummary
             sentence={summary.sentence}
-            facts={summary.facts}
+            facts={[...summary.facts, mailLine]}
             aside={dateFormat.format(now)}
           />
         )}
@@ -179,10 +184,9 @@ export function TodayPage() {
         <StatGroup
           variant="strip"
           label="Today at a glance"
-          cols={4}
+          cols={3}
           cells={[
             meetingCell(agenda, next, later, now),
-            mailCell(mailNeeds, mailQuery.isPending),
             recoveryCell(recovery, recoveryNow.isPending, recoverySeriesState, recoveryForm),
             acwrCell(
               acwr,

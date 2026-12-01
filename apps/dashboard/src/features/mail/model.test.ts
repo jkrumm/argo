@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'bun:test'
-import { mailDay, mailTime, needsMeOf, needsMeSentence, needsMeValue, senderLabel } from './model'
+import {
+  mailDay,
+  mailFact,
+  mailTime,
+  needsMeOf,
+  needsMeSentence,
+  needsMeValue,
+  senderLabel,
+} from './model'
 
 const NOW = new Date(2026, 11, 1, 12, 0).getTime()
 
@@ -13,6 +21,15 @@ describe('needs-you count', () => {
     expect(needsMeSentence({ count: 0, more: false })).toBe('No topic needs you.')
     expect(needsMeSentence({ count: 1, more: false })).toBe('1 topic needs you.')
     expect(needsMeSentence({ count: 100, more: true })).toBe('100+ topics need you.')
+  })
+})
+
+describe('Today’s mail line', () => {
+  it('counts the topics that need the owner, and says when it cannot', () => {
+    expect(mailFact({ count: 0, more: false })).toBe('no mail topic needs you')
+    expect(mailFact({ count: 1, more: false })).toBe('1 mail topic needs you')
+    expect(mailFact({ count: 5, more: false })).toBe('5 mail topics need you')
+    expect(mailFact(null)).toBe('mail unavailable')
   })
 })
 

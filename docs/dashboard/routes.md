@@ -7,7 +7,7 @@ Moved from `apps/dashboard/AGENTS.md` §Route Structure. Read before adding or c
 Routes live in `src/routes/`. The generated route tree (`src/routeTree.gen.ts`) is gitignored — regenerated automatically in dev and by `tsr generate`.
 
 - `__root.tsx` — AppShell sidebar layout + theme toggle + `<Outlet />`
-- `index.tsx` — Today (the home page: day strip, agenda — today's Google and M365 events with today's and overdue TickTick tasks in one list in time order (overdue first, then what holds the whole day, then timed entries), a task completed in place —, calendar activity, the Google re-auth banner when `/calendar` answers `reauth_required`, an external link to the Console for the factory's pages; `features/home/`, `lib/console-url.ts` joins a path onto the configured `VITE_CONSOLE_URL`; null, no link, when it is unset)
+- `index.tsx` — Today (the home page: day strip, agenda — today's Google and M365 events with today's and overdue TickTick tasks in one list in time order (overdue first, then what holds the whole day, then timed entries), a task completed in place —, calendar activity, the Google re-auth banner when `/calendar` answers `reauth_required`, an external link to the Console for the factory's pages, a headline fact counting the mail topics that need the owner, linking to `/mail`; `features/home/`, `lib/console-url.ts` joins a path onto the configured `VITE_CONSOLE_URL`; null, no link, when it is unset)
 - `astro-window.tsx` — Astro Window page
 - `body-composition.tsx` — Body Composition page
 - `calendar.tsx` — Calendar page (the same Google re-auth banner, `features/calendar/reauth-banner.tsx`)

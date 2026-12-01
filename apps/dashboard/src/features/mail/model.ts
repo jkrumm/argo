@@ -17,6 +17,15 @@ export function needsMeSentence(needs: NeedsMe): string {
     : `${needsMeValue(needs)} topics need you.`
 }
 
+/** Today's line about mail; `null`: the count could not be read. */
+export function mailFact(needs: NeedsMe | null): string {
+  if (needs === null) return 'mail unavailable'
+  if (needs.count === 0) return 'no mail topic needs you'
+  return needs.count === 1 && !needs.more
+    ? '1 mail topic needs you'
+    : `${needsMeValue(needs)} mail topics need you`
+}
+
 export const messageCountLabel = (n: number) => (n === 1 ? '1 message' : `${n} messages`)
 
 /** `3 Nov`, with the year only when it is not this one. */
