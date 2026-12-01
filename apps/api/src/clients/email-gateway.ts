@@ -80,6 +80,16 @@ export type EmailGateway = {
   getTopic: (id: string) => Promise<TopicDetail | null>
 }
 
+/**
+ * A failed call as its span records it: the error's kind and a fixed message. Bun's connection errors
+ * carry the full request URL, topic id and cursor included.
+ */
+export function recordableError(error: unknown): Error {
+  const recorded = new Error('email-gateway fetch failed')
+  recorded.name = error instanceof Error ? error.name : 'Error'
+  return recorded
+}
+
 export type EmailGatewayConfig = {
   /** Origin of the gateway's mail host, no trailing slash. Empty: not configured. */
   baseUrl: string
@@ -111,6 +121,7 @@ export function createEmailGateway(config: EmailGatewayConfig): EmailGateway {
           spanName: `email-gateway GET ${route}`,
           attributes: { 'url.full': `${base}${route}` },
           timeoutMs: config.timeoutMs ?? TIMEOUT_MS,
+          sanitizeError: recordableError,
         },
       )
     } catch {

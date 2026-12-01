@@ -3,6 +3,7 @@ import { Elysia } from 'elysia'
 import {
   createEmailGateway,
   EmailGatewayError,
+  recordableError,
   type EmailGateway,
 } from '../clients/email-gateway.js'
 import { env } from '../env.js'
@@ -175,6 +176,15 @@ describe('email-gateway client', () => {
     expect(await failure(client().getTopic('t-1'))).toBe('unexpected answer')
     expect(await failure(createEmailGateway({ baseUrl: '', apiKey: '' }).listTopics({}))).toBe(
       'not configured',
+    )
+  })
+
+  it('records a failed call without the URL it failed on', () => {
+    const raw = new TypeError('Unable to connect: https://mail.example.com/api/topics/t-secret')
+    const recorded = recordableError(Object.assign(raw, { path: raw.message }))
+    expect(recorded.name).toBe('TypeError')
+    expect(`${recorded.message} ${recorded.stack} ${JSON.stringify(recorded)}`).not.toContain(
+      't-secret',
     )
   })
 
