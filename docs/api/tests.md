@@ -37,7 +37,8 @@ Tests live alongside source files as `*.test.ts`:
 - `src/env.test.ts` — env schema validation
 - `src/routes/oauth.test.ts` — Google callback guards against a temp token store and a fake Google (no DB; in `make check`): missing, unknown and reused `state`, empty and non-matching allowlist
 - `src/routes/exercises.auth.server.test.ts` — integration: wrong bearer 401, right bearer 200 through the full app (the DB-free guard cases are in `src/lib/auth-guard.test.ts`)
-- `src/routes/finance.test.ts` — `/finance/*` relay against a fake `fin serve` (no DB; in `make check`): status passthrough, 423/401/429/409, 503 on a dead service, and that the vault key never reaches logs or span attributes
+- `src/routes/relays.test.ts` — the three relays (`/finance`, `/models`, `/paper`) on in-memory ports (`fakeFinance`, `fakeModelPick`, `fakePaperCli`): guard, body caps, path allow-lists, `paper`'s failure-to-status map
+- `src/routes/finance.test.ts` — `/finance/*` relay (`createApp` over `clients/finance-service.ts`) against a fake `fin serve` (no DB; in `make check`): status passthrough, 423/401/429/409, 503 on a dead service, and that the vault key never reaches logs or span attributes
 - `src/routes/paper.test.ts` — `/paper/*` against a fake `hc` around a fake `paper` executable (no DB; in `make check`): refusal, timeout, unparseable output, core down, path escape, no scan or print without its POST (`docs/api/paper.md`)
 - `src/routes/models.test.ts` — `GET /models/efficiency` relay against a fake modelpick server (no DB; in `make check`): bearer guard, no bearer forwarded, status passthrough, 503 on a dead service
 - `src/serve-dashboard.test.ts`, `src/otlp-headers.test.ts` — native runtime serving + OTLP auth (no DB)

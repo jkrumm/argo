@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { Elysia } from 'elysia'
-import { env } from '../env.js'
-import { authGuard } from '../lib/auth-guard.js'
-import { tracer } from '../telemetry.js'
-import { createFinanceRoutes } from './finance.js'
+import { createApp } from '../app.js'
+import { createFinanceService } from '../clients/finance-service.js'
+import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
+import { log, tracer } from '../telemetry.js'
 
 // DB-free: the routes under test talk to a fake `fin serve` on a loopback port, so this file runs in
 // `make check` (it is listed next to src/lib/ there).
@@ -82,10 +81,10 @@ beforeEach(() => {
 })
 
 const baseUrl = () => `http://127.0.0.1:${fake.port}`
-const bearer = { Authorization: `Bearer ${env.API_SECRET}` }
+const bearer = { Authorization: `Bearer ${FAKE_API_SECRET}` }
 
 const appFor = (config = { baseUrl: baseUrl(), token: SERVICE_TOKEN }) =>
-  new Elysia().use(authGuard).use(createFinanceRoutes(config))
+  createApp(fakeDeps({ finance: createFinanceService({ ...config, log }) }))
 
 const call = (path: string, init: RequestInit = {}, app = appFor()) =>
   app.handle(

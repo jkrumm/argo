@@ -1,8 +1,11 @@
 import { createClickHouse } from './clients/clickhouse.js'
+import { createFinanceService } from './clients/finance-service.js'
+import { createModelPick } from './clients/modelpick.js'
 import { UptimeKumaClient } from './clients/uptime-kuma.js'
 import { startCronJobs } from './cron/index.js'
 import { createDb, adoptDatabase } from './db/index.js'
 import type { Config } from './env.js'
+import { createPaperFromConfig } from './lib/paper.js'
 import type { AppDeps } from './ports/deps.js'
 import { log, type TelemetryConfig } from './telemetry.js'
 
@@ -32,6 +35,13 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
       password: config.CLICKHOUSE_PASSWORD,
     }),
     uptime: uptimeKuma,
+    finance: createFinanceService({
+      baseUrl: `http://127.0.0.1:${config.FIN_SERVICE_PORT}`,
+      token: config.FIN_SERVICE_TOKEN,
+      log,
+    }),
+    modelpick: createModelPick({ baseUrl: `http://127.0.0.1:${config.MODELPICK_PORT}`, log }),
+    paper: createPaperFromConfig(config, log),
   }
 
   let stopCrons: (() => void) | undefined

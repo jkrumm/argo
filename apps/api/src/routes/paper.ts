@@ -2,7 +2,9 @@ import { Elysia } from 'elysia'
 import { basename } from 'node:path'
 import { z } from 'zod'
 import { QueryBool } from '../lib/query-bool.js'
-import { DoctorSchema, defaultPaper, type Paper, type PaperResult } from '../lib/paper.js'
+import { DoctorSchema } from '../lib/paper.js'
+import type { AppDeps } from '../ports/deps.js'
+import type { PaperResult } from '../ports/relays.js'
 import {
   CliDocShowSchema,
   CliPathSchema,
@@ -111,9 +113,7 @@ const withFiles = {
   504: ErrorSchema,
 }
 
-export type PaperRoutesConfig = { paper: Paper }
-
-export function createPaperRoutes({ paper }: PaperRoutesConfig) {
+export function createPaperRoutes({ paper }: Pick<AppDeps, 'paper'>) {
   /** A local file of paper's state dir as a response, or the 404/502 the caller names. */
   async function sendFile(path: string): Promise<Response> {
     const real = await paper.servable(path)
@@ -817,5 +817,3 @@ function printFlags(body: z.infer<typeof PrintBodySchema>): string[] {
   if (body.dryRun) flags.push('--dry-run')
   return flags
 }
-
-export const paperRoutes = createPaperRoutes({ paper: defaultPaper() })

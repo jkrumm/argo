@@ -81,6 +81,10 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 - `make check` and CI run both tiers; the workflow installs Postgres 18 for the second. `basalt-server/test` is not on npm, so the launcher stays this script.
 - Measured, the mini: fast tier (dashboard and API) 12 s, server tier 9 s. CI (hosted runner), 2 min 3 s per run against 1 min 26 s before the server tier: 29 s of it installs Postgres 18, `make check` with both tiers takes 65 s.
 
+## Relays (finance, paper, models)
+
+`routes/relays.ts` mounts `/finance`, `/models` and `/paper`; they own no data and use only ports (`src/ports/relays.ts`): `FinanceService` and `ModelPick` answer the relayed `Response` (adapters `clients/finance-service.ts`, `clients/modelpick.ts`), `PaperCli` answers a typed `PaperResult` (adapter `lib/paper.ts`, which runs `hc exec`). The adapters keep the upstream's status and body, the 503 and the telemetry masking; the routes keep the guard, body caps, path allow-lists and `paper`'s failure-to-status map. Fakes: `fakeFinance`, `fakeModelPick`, `fakePaperCli` (`ports/fakes.ts`); `routes/relays.test.ts` runs the routes on them, while `finance.test.ts`, `finance.stream.test.ts`, `models.test.ts` and `paper.test.ts` run `createApp` over the real adapters against a loopback fake upstream, or `test/fake-hc.ts` around `test/fake-paper.ts` (child processes). The group has no Postgres test.
+
 ## The committed spec
 
 `openapi.json` is the wire contract: `make check` fails on any byte it differs from the app, and on a listed status of a JSON route without a schema. It cannot see a status the spec does not list: add a new error status to the route's `response` map by hand. A route that answers a raw `Response` documents it in `detail.responses[…].content`. Exempt, mirrored in `EXEMPT` of `scripts/spec.ts` (the 410 routes are hidden by design):

@@ -2,8 +2,9 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { env } from '../env.js'
-import { log } from '../telemetry.js'
+import type { Config } from '../env.js'
+import type { Logger } from '../ports/deps.js'
+import type { PaperCall, PaperCli, PaperDirs, PaperResult } from '../ports/relays.js'
 
 /**
  * The `paper` CLI (repo ~/SourceRoot/paper, contract `paper schema`) as Argo calls it.
@@ -20,20 +21,6 @@ import { log } from '../telemetry.js'
  * the duration only: never an argument, a message or an output.
  */
 
-export type PaperResult<T> =
-  | { kind: 'ok'; data: T }
-  /** Exit 1 with `ok:false`: a refusal or failure the CLI explains. `data` is its body when it fits the shape. */
-  | { kind: 'refused'; message: string; data: T | null }
-  | { kind: 'timeout' }
-  /** Output that is not JSON, or JSON that does not fit the shape this API promises. */
-  | { kind: 'unparseable' }
-  /** An exit code the CLI does not use, or output cut at the cap. */
-  | { kind: 'failed'; message: string }
-  /** The core is down or `hc` / `paper` cannot be started. */
-  | { kind: 'unavailable'; message: string }
-
-export type PaperDirs = { dokumente: string; inbox: string; brain: string; stateDir: string }
-
 export type PaperConfig = {
   /** The `hc` command as argv, e.g. `['/home/me/.local/bin/hc']`. */
   hc: readonly string[]
@@ -41,17 +28,9 @@ export type PaperConfig = {
   paper: string
   /** True when the herdr core answers; default: a connect to its default socket. */
   coreUp?: () => Promise<boolean>
+  log: Logger
   /** Caps every call's timeout in seconds (tests only: a timeout case must not take 30 s). */
   maxTimeoutSec?: number
-}
-
-export type Call<T> = {
-  /** Verb name for the log line, e.g. `docs list`. Never an argument. */
-  verb: string
-  /** Everything after `paper`. */
-  args: readonly string[]
-  timeoutSec: number
-  schema: z.ZodType<T>
 }
 
 const BaseSchema = z.object({ ok: z.boolean(), message: z.string().optional() })
@@ -103,6 +82,7 @@ async function coreSocketAnswers(): Promise<boolean> {
 }
 
 async function timed<T>(
+  log: Logger,
   verb: string,
   work: () => Promise<PaperResult<T>>,
 ): Promise<PaperResult<T>> {
@@ -121,7 +101,8 @@ type Exec =
   | { kind: 'timeout' }
   | { kind: 'unavailable'; message: string }
 
-export function createPaper(config: PaperConfig) {
+export function createPaper(config: PaperConfig): PaperCli {
+  const { log } = config
   const coreUp = config.coreUp ?? coreSocketAnswers
   let dirs: Promise<PaperDirs | null> | null = null
 
@@ -168,8 +149,8 @@ export function createPaper(config: PaperConfig) {
   }
 
   /** Runs one verb and returns its JSON typed by `schema`. */
-  function run<T>(call: Call<T>): Promise<PaperResult<T>> {
-    return timed(call.verb, async () => {
+  function run<T>(call: PaperCall<T>): Promise<PaperResult<T>> {
+    return timed(log, call.verb, async () => {
       const out = await exec([config.paper, ...call.args], call.timeoutSec)
       if (out.kind !== 'done') return out
       if (out.truncated) return { kind: 'failed', message: 'the output was cut at the cap' }
@@ -230,7 +211,7 @@ export function createPaper(config: PaperConfig) {
 
   /** A document's extracted text: a .md or .txt under the brain or the Dokumente share, read by `cat` in the core's child. */
   function brainText(path: string): Promise<PaperResult<string>> {
-    return timed('docs text read', async () => {
+    return timed(log, 'docs text read', async () => {
       const found = await paperDirs()
       if (!found) return { kind: 'unavailable', message: 'paper directories are unknown' }
       const absolute = resolve(path)
@@ -253,12 +234,15 @@ export function createPaper(config: PaperConfig) {
   return { run, servable, brainText, dirs: paperDirs }
 }
 
-export type Paper = ReturnType<typeof createPaper>
-
-export function defaultPaper(): Paper {
+/** The real adapter: `hc` and `paper` from the config, else under `~/.local/bin`. */
+export function createPaperFromConfig(
+  config: Pick<Config, 'HC_BIN' | 'PAPER_BIN'>,
+  log: Logger,
+): PaperCli {
   const home = homedir()
   return createPaper({
-    hc: [env.HC_BIN || join(home, '.local', 'bin', 'hc')],
-    paper: env.PAPER_BIN || join(home, '.local', 'bin', 'paper'),
+    hc: [config.HC_BIN || join(home, '.local', 'bin', 'hc')],
+    paper: config.PAPER_BIN || join(home, '.local', 'bin', 'paper'),
+    log,
   })
 }

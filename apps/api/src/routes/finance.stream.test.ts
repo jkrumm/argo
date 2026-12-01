@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { Elysia } from 'elysia'
-import { env } from '../env.js'
-import { authGuard } from '../lib/auth-guard.js'
+import { createApp } from '../app.js'
+import { createFinanceService } from '../clients/finance-service.js'
+import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
 import { createDashboardHandler } from '../serve-dashboard.js'
-import { createFinanceRoutes } from './finance.js'
+import { log } from '../telemetry.js'
 
 // The event stream over real sockets: the fake `fin serve` on one port, Argo behind the production
 // dashboard handler on another. What matters here (frames as they come, the upstream ending with the
@@ -46,10 +46,13 @@ beforeAll(() => {
       })
     },
   })
-  const app = new Elysia().use(authGuard).use(
-    createFinanceRoutes({
-      baseUrl: `http://127.0.0.1:${service.port}`,
-      token: SERVICE_TOKEN,
+  const app = createApp(
+    fakeDeps({
+      finance: createFinanceService({
+        baseUrl: `http://127.0.0.1:${service.port}`,
+        token: SERVICE_TOKEN,
+        log,
+      }),
     }),
   )
   argo = Bun.serve({
@@ -73,7 +76,7 @@ const open = (signal?: AbortSignal, auth = true): Promise<Response> =>
   fetch(
     `http://127.0.0.1:${argo.port}/api/finance/api/market/stream?symbols=IE00BK5BQT80&mic=XETR`,
     {
-      headers: auth ? { Authorization: `Bearer ${env.API_SECRET}` } : {},
+      headers: auth ? { Authorization: `Bearer ${FAKE_API_SECRET}` } : {},
       ...(signal && { signal }),
     },
   )

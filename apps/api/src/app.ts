@@ -28,9 +28,7 @@ import { readingRoutes } from './routes/reading.js'
 import { userProfileRoutes } from './routes/user-profile.js'
 import { gymRoutes } from './routes/gym.js'
 import { workoutDraftRoutes } from './routes/workout-draft.js'
-import { financeRoutes } from './routes/finance.js'
-import { modelsRoutes } from './routes/models.js'
-import { paperRoutes } from './routes/paper.js'
+import { relaysRoutes } from './routes/relays.js'
 import { mailRoutes } from './routes/mail.js'
 import { goneRoutes } from './routes/gone.js'
 import { createAuthGuard } from './lib/auth-guard.js'
@@ -265,9 +263,7 @@ export function createApp(deps: AppDeps) {
       .use(walkingPadRoutes)
       .use(usageRoutes)
       .use(readingRoutes)
-      .use(financeRoutes)
-      .use(modelsRoutes)
-      .use(paperRoutes)
+      .use(relaysRoutes(deps))
       .use(mailRoutes)
   )
 }

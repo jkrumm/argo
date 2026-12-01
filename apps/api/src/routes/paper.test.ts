@@ -2,12 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bu
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Elysia } from 'elysia'
-import { app } from '../test/app.js'
-import { env } from '../env.js'
-import { authGuard } from '../lib/auth-guard.js'
+import { createApp } from '../app.js'
 import { createPaper } from '../lib/paper.js'
-import { createPaperRoutes } from './paper.js'
+import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
+import { log } from '../telemetry.js'
 
 // DB-free: the routes run a fake `hc` (src/test/fake-hc.ts) around a fake `paper` (src/test/fake-paper.ts),
 // both real child processes, so the argv, the exit codes, the timeout and the base64 envelope are the
@@ -28,9 +26,10 @@ const paper = () =>
     paper: join(root, 'paper'),
     coreUp: async () => coreIsUp,
     maxTimeoutSec: 1,
+    log,
   })
 
-const bearer = { Authorization: `Bearer ${env.API_SECRET}` }
+const bearer = { Authorization: `Bearer ${FAKE_API_SECRET}` }
 let routes: { handle: (request: Request) => Response | Promise<Response> }
 
 const call = (path: string, init: RequestInit = {}) =>
@@ -98,7 +97,7 @@ beforeEach(async () => {
     ['calls.log', 'hc-calls.log'].map((name) => rm(join(dir, name), { force: true })),
   )
   await say('doctor', DOCTOR())
-  routes = new Elysia().use(authGuard).use(createPaperRoutes({ paper: paper() }))
+  routes = createApp(fakeDeps({ paper: paper() }))
 })
 
 describe('/paper auth', () => {
@@ -158,11 +157,11 @@ describe('failures of the CLI', () => {
       hc: [join(root, 'no-such-hc')],
       paper: join(root, 'paper'),
       coreUp: async () => true,
+      log,
     })
-    const res = await new Elysia()
-      .use(authGuard)
-      .use(createPaperRoutes({ paper: lost }))
-      .handle(new Request('http://localhost/paper/print/status', { headers: bearer }))
+    const res = await createApp(fakeDeps({ paper: lost })).handle(
+      new Request('http://localhost/paper/print/status', { headers: bearer }),
+    )
     expect(res.status).toBe(503)
   })
 })
@@ -818,7 +817,7 @@ describe('privacy and the contract', () => {
   })
 
   it('lists every /paper route in /openapi/json under the Paper tag', async () => {
-    const res = await app.handle(new Request('http://localhost/openapi/json'))
+    const res = await routes.handle(new Request('http://localhost/openapi/json'))
     const spec = (await res.json()) as {
       paths: Record<
         string,

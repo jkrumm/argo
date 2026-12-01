@@ -1,25 +1,17 @@
 import { Elysia } from 'elysia'
-import { env } from '../env.js'
-import { log } from '../telemetry.js'
-import { tracedFetch } from '../lib/traced-fetch.js'
+import type { AppDeps } from '../ports/deps.js'
 
 /**
- * `/finance/*` — a transparent relay to `fin serve`, the loopback service in front of the encrypted
- * finance vault (repo ~/SourceRoot/finances, contract docs/service.md). Argo derives nothing: status
- * codes (423 locked, 401 wrong key, 429 throttled, 409 sync running) and JSON bodies pass through
- * unchanged, so the service stays the single source of truth for the vault's state.
+ * `/finance/*` — a transparent relay to `fin serve` through the `FinanceService` port (the adapter is
+ * clients/finance-service.ts). The route parses (the body cap, the path allow-list) and calls; the
+ * service's status and JSON body pass through unchanged.
  *
  * KEY HYGIENE. `POST /finance/unlock` carries the 64-hex vault key. The body is read as raw text and
- * forwarded verbatim; it is never parsed, validated (a failed validation echoes the offending value),
- * logged, or attached to a span. Spans carry only the method and the path — the query string is
- * dropped too, because a transaction search term is financial data as well. The typed writes
- * (`POST /finance/api/…`, `WRITE_PATHS`) follow the same rule: a merchant, a note, a rule pattern, an
- * order or a chart drawing in the body is forwarded verbatim and never parsed, logged or traced, and
- * the booking id, order id, ISIN and list symbol in the path reach telemetry as `:id`, `:isin` and `:symbol`.
+ * forwarded verbatim; it is never parsed or validated (a failed validation echoes the offending value).
+ * The typed writes (`POST /finance/api/…`, `WRITE_PATHS`) follow the same rule. What reaches logs and
+ * spans is the adapter's to keep clean.
  */
 
-const UNAVAILABLE = { error: 'finance service unavailable' } as const
-const UPSTREAM_TIMEOUT_MS = 30_000
 /** A vault key is 64 hex characters; anything near this size is not one. */
 const MAX_UNLOCK_BODY_BYTES = 4096
 /** The service's own cap on a typed write (`docs/service.md` §Typed writes). */
@@ -52,21 +44,6 @@ const WRITE_PATHS: readonly RegExp[] = [
   /^\/api\/market\/instruments\/[A-Za-z0-9-]{1,20}$/,
 ]
 
-export type FinanceConfig = {
-  /** `http://127.0.0.1:<port>` of `fin serve`. */
-  baseUrl: string
-  /** `FIN_SERVICE_TOKEN`; empty means the service is not configured here. */
-  token: string
-}
-
-function isWrongKey(text: string): boolean {
-  try {
-    return (JSON.parse(text) as { error?: unknown } | null)?.error === 'wrong key'
-  } catch {
-    return false
-  }
-}
-
 const tooLarge = (): Response =>
   new Response(JSON.stringify({ error: 'request too large' }), {
     status: 413,
@@ -91,180 +68,7 @@ async function readCapped(request: Request, max: number): Promise<string | null>
 const isUnsafeRest = (rest: string): boolean =>
   rest.includes('%') || rest.split('/').some((segment) => segment === '..' || segment === '.')
 
-/**
- * A path as telemetry may see it: the booking id of `/api/transactions/<id>/…`, the id of an order
- * and the ISIN of a chart's drawings are the vault's data (what was edited, what is held), so spans
- * and log lines carry `:id` and `:isin` instead. Also applied to error messages, which a fetch
- * failure may build from the URL.
- */
-const telemetryText = (text: string): string =>
-  text
-    .replace(/\/api\/transactions\/[^/\s?]+/g, '/api/transactions/:id')
-    .replace(/\/api\/depot\/orders\/[^/\s?]+/g, '/api/depot/orders/:id')
-    .replace(/\/api\/chart\/drawings\/[^/\s?]+/g, '/api/chart/drawings/:isin')
-    .replace(/(\/api\/market\/lists\/\d+\/entries)\/[^/\s?]+/g, '$1/:symbol')
-    .replace(/\/api\/market\/instruments\/[^/\s?]+/g, '/api/market/instruments/:isin')
-
-/**
- * A failed upstream call as a span may record it: name and message only. Bun's connection errors
- * also carry `path`, the full request URL with its query string (a search term, a merchant) and the
- * booking id of a write.
- */
-function recordableError(error: unknown): Error {
-  const recorded = new Error(
-    telemetryText(error instanceof Error ? error.message : 'finance service call failed'),
-  )
-  recorded.name = error instanceof Error ? error.name : 'Error'
-  return recorded
-}
-
-const unavailable = (): Response =>
-  new Response(JSON.stringify(UNAVAILABLE), {
-    status: 503,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
-  })
-
-/** Status + JSON body of the service, nothing else; the vault data is never cacheable. */
-function relay(upstream: Response): Response {
-  const headers = new Headers({ 'Cache-Control': 'no-store' })
-  const contentType = upstream.headers.get('content-type')
-  if (contentType) headers.set('Content-Type', contentType)
-  const body = upstream.status === 204 || upstream.status === 205 ? null : upstream.body
-  return new Response(body, { status: upstream.status, headers })
-}
-
-/**
- * The service's event stream as Argo answers it: cancelling it aborts the upstream request, and an
- * upstream that breaks off ends it, so the client reconnects.
- */
-function untilGone(
-  body: ReadableStream<Uint8Array>,
-  gone: AbortController,
-): ReadableStream<Uint8Array> {
-  const reader = body.getReader()
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const chunk = await reader.read().catch(() => null)
-      if (chunk === null || chunk.done) controller.close()
-      else controller.enqueue(chunk.value)
-    },
-    cancel() {
-      gone.abort()
-    },
-  })
-}
-
-export function createFinanceRoutes(config: FinanceConfig) {
-  async function forward(
-    method: 'GET' | 'POST',
-    path: string,
-    options: { search?: string; body?: string } = {},
-  ): Promise<Response> {
-    if (!config.token) {
-      log.warn('finance relay: FIN_SERVICE_TOKEN is not set')
-      return unavailable()
-    }
-    const url = `${config.baseUrl}${path}${options.search ?? ''}`
-    const loggedPath = telemetryText(path)
-    try {
-      const upstream = await tracedFetch(
-        url,
-        {
-          method,
-          headers: {
-            Authorization: `Bearer ${config.token}`,
-            ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
-          },
-          ...(options.body === undefined ? {} : { body: options.body }),
-          signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-        },
-        {
-          sanitizeError: recordableError,
-          spanName: `finance ${method} ${path.startsWith('/api/') ? '/api/*' : path}`,
-          // Overrides the default `url.full`, which would carry the query string.
-          attributes: {
-            'url.full': `${config.baseUrl}${loggedPath}`,
-            'finance.path': loggedPath,
-          },
-        },
-      )
-      // 401 on /unlock means "wrong key" and is the caller's to see. On any other path it can only
-      // mean Argo's service token was refused — a deployment fault that must not read as the
-      // browser's own session expiring (the dashboard logs out on 401).
-      if (upstream.status === 401) {
-        // On /unlock the service's own `{ error: "wrong key" }` is the caller's to see; any other 401
-        // there is the same refused token and must not read as a wrong key.
-        const text = path === '/unlock' ? await upstream.text() : ''
-        if (path === '/unlock' && isWrongKey(text)) return relay(new Response(text, upstream))
-        log.error('finance relay: service rejected FIN_SERVICE_TOKEN', undefined, {
-          path: loggedPath,
-        })
-        if (path !== '/unlock') await upstream.body?.cancel()
-        return unavailable()
-      }
-      return relay(upstream)
-    } catch (error) {
-      // Message only (connect refused, timeout): the request body is never part of it.
-      log.warn('finance relay: service unreachable', {
-        path: loggedPath,
-        'error.message': error instanceof Error ? telemetryText(error.message) : 'unknown',
-      })
-      return unavailable()
-    }
-  }
-
-  /**
-   * `market/stream`, the one long answer: server-sent events that last as long as the client, so no
-   * total timeout (only one for the headers). The upstream request ends when Argo's own client goes,
-   * whether that shows as the request's abort or as the cancel of the answer's body.
-   */
-  async function forwardStream(request: Request): Promise<Response> {
-    if (!config.token) {
-      log.warn('finance relay: FIN_SERVICE_TOKEN is not set')
-      return unavailable()
-    }
-    const path = '/api/market/stream'
-    const { search } = new URL(request.url)
-    const gone = new AbortController()
-    const connecting = setTimeout(() => gone.abort(), UPSTREAM_TIMEOUT_MS)
-    try {
-      const upstream = await tracedFetch(
-        `${config.baseUrl}${path}${search}`,
-        {
-          headers: { Authorization: `Bearer ${config.token}` },
-          signal: AbortSignal.any([request.signal, gone.signal]),
-        },
-        {
-          timeoutMs: 0,
-          sanitizeError: recordableError,
-          spanName: 'finance GET /api/*',
-          attributes: { 'url.full': `${config.baseUrl}${path}`, 'finance.path': path },
-        },
-      )
-      if (upstream.status === 401) {
-        log.error('finance relay: service rejected FIN_SERVICE_TOKEN', undefined, { path })
-        await upstream.body?.cancel()
-        return unavailable()
-      }
-      // A refusal (a bad symbol's 400) is an ordinary JSON answer.
-      if (!upstream.ok || upstream.body === null) return relay(upstream)
-      return new Response(untilGone(upstream.body, gone), {
-        headers: {
-          'Content-Type': upstream.headers.get('content-type') ?? 'text/event-stream',
-          'Cache-Control': 'no-store',
-        },
-      })
-    } catch (error) {
-      log.warn('finance relay: service unreachable', {
-        path,
-        'error.message': error instanceof Error ? telemetryText(error.message) : 'unknown',
-      })
-      return unavailable()
-    } finally {
-      clearTimeout(connecting)
-    }
-  }
-
+export function createFinanceRoutes({ finance }: Pick<AppDeps, 'finance'>) {
   const security = [{ BearerAuth: [] }]
   const lockedNote =
     'Answers 423 `{ "error": "locked" }` while the vault is locked — unlocking is a human-only step (see POST /finance/unlock); do not retry, tell the user.'
@@ -274,7 +78,7 @@ export function createFinanceRoutes(config: FinanceConfig) {
   }
 
   return new Elysia({ prefix: '/finance' })
-    .get('/status', () => forward('GET', '/status'), {
+    .get('/status', () => finance.status(), {
       detail: {
         tags: ['Finance'],
         summary: 'Finance vault state',
@@ -292,7 +96,7 @@ export function createFinanceRoutes(config: FinanceConfig) {
       async ({ request }) => {
         const text = await readCapped(request, MAX_UNLOCK_BODY_BYTES)
         if (text === null) return tooLarge()
-        return forward('POST', '/unlock', { body: text })
+        return finance.unlock(text)
       },
       {
         // Raw passthrough: no parser, no body schema. A schema would echo the key in a 422.
@@ -313,7 +117,7 @@ export function createFinanceRoutes(config: FinanceConfig) {
         },
       },
     )
-    .post('/lock', () => forward('POST', '/lock'), {
+    .post('/lock', () => finance.lock(), {
       parse: 'none',
       detail: {
         tags: ['Finance'],
@@ -324,7 +128,7 @@ export function createFinanceRoutes(config: FinanceConfig) {
         responses: { 204: { description: 'Locked.' }, 503: unavailableResponse },
       },
     })
-    .post('/sync', () => forward('POST', '/sync'), {
+    .post('/sync', () => finance.sync(), {
       parse: 'none',
       detail: {
         tags: ['Finance'],
@@ -339,24 +143,20 @@ export function createFinanceRoutes(config: FinanceConfig) {
         },
       },
     })
-    .get(
-      '/sync-runs',
-      ({ request }) => forward('GET', '/sync-runs', { search: new URL(request.url).search }),
-      {
-        detail: {
-          tags: ['Finance'],
-          summary: 'Recent bank sync runs',
-          description: `The latest sync runs, newest first: started, finished, ok, error and a per-account summary. \`?limit\` caps the rows. ${lockedNote}`,
-          security,
-          responses: {
-            200: { description: 'Array of sync run rows.' },
-            423: { description: 'Vault locked.' },
-            503: unavailableResponse,
-          },
+    .get('/sync-runs', ({ request }) => finance.syncRuns(new URL(request.url).search), {
+      detail: {
+        tags: ['Finance'],
+        summary: 'Recent bank sync runs',
+        description: `The latest sync runs, newest first: started, finished, ok, error and a per-account summary. \`?limit\` caps the rows. ${lockedNote}`,
+        security,
+        responses: {
+          200: { description: 'Array of sync run rows.' },
+          423: { description: 'Vault locked.' },
+          503: unavailableResponse,
         },
       },
-    )
-    .get('/api/market/stream', ({ request }) => forwardStream(request), {
+    })
+    .get('/api/market/stream', ({ request }) => finance.stream(request), {
       detail: {
         tags: ['Finance'],
         summary: 'Live ING Direkthandel quotes (server-sent events)',
@@ -376,7 +176,7 @@ export function createFinanceRoutes(config: FinanceConfig) {
         const rest = params['*'] ?? ''
         // No view path contains `%`: encoded dots or slashes could be decoded again further down.
         if (isUnsafeRest(rest)) return invalidPath()
-        return forward('GET', `/api/${rest}`, { search: new URL(request.url).search })
+        return finance.read(rest, new URL(request.url).search)
       },
       {
         detail: {
@@ -403,7 +203,7 @@ export function createFinanceRoutes(config: FinanceConfig) {
         const cap = DRAWINGS_PATH.test(rest) ? MAX_DRAWINGS_BODY_BYTES : MAX_WRITE_BODY_BYTES
         const text = await readCapped(request, cap)
         if (text === null) return tooLarge()
-        return forward('POST', rest, { body: text })
+        return finance.write(rest, text)
       },
       {
         // Raw passthrough, like unlock: no schema (the service validates and owns the 400s), and the
@@ -426,8 +226,3 @@ export function createFinanceRoutes(config: FinanceConfig) {
       },
     )
 }
-
-export const financeRoutes = createFinanceRoutes({
-  baseUrl: `http://127.0.0.1:${env.FIN_SERVICE_PORT}`,
-  token: env.FIN_SERVICE_TOKEN,
-})

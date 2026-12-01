@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
-import { Elysia } from 'elysia'
-import { env } from '../env.js'
-import { authGuard } from '../lib/auth-guard.js'
-import { createModelsRoutes } from './models.js'
+import { createApp } from '../app.js'
+import { createModelPick } from '../clients/modelpick.js'
+import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
+import { log } from '../telemetry.js'
 
 // DB-free: the route talks to a fake modelpick server on a loopback port (in `make check`).
 
@@ -37,12 +37,12 @@ beforeEach(() => {
 })
 
 const appFor = (baseUrl = `http://127.0.0.1:${fake.port}`) =>
-  new Elysia().use(authGuard).use(createModelsRoutes({ baseUrl }))
+  createApp(fakeDeps({ modelpick: createModelPick({ baseUrl, log }) }))
 
 const get = (path: string, headers: Record<string, string> = {}, app = appFor()) =>
   app.handle(new Request(`http://localhost${path}`, { headers }))
 
-const bearer = { Authorization: `Bearer ${env.API_SECRET}` }
+const bearer = { Authorization: `Bearer ${FAKE_API_SECRET}` }
 
 describe('GET /models/efficiency', () => {
   it('401s without the Argo bearer, before reaching the service', async () => {
