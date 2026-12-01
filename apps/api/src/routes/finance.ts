@@ -274,26 +274,25 @@ export function createFinanceRoutes(config: FinanceConfig) {
   }
 
   return new Elysia({ prefix: '/finance' })
-    .get('/status', () => forward('GET', '/status'), {
-      detail: {
-        tags: ['Finance'],
-        summary: 'Finance vault state',
-        description:
-          'The finance vault lives encrypted on the mini and is opened only by a human with the vault key. Locked: `{ locked: true, unlock_blocked_until }` (`unlock_blocked_until` is an ISO timestamp after repeated wrong keys, else null). Unlocked: `{ locked: false, unlocked_at, idle_lock_at, syncing, last_sync }`, where `last_sync` is `{ started_at, finished_at, ok, error, accounts }` of the latest bank sync or null. Always answers 200 when the service is up, so call this before any /finance/api/* read. The vault locks itself after 30 minutes without an API request. Relayed unchanged from `fin serve`.',
-        security,
-        responses: {
-          200: { description: 'Locked or unlocked state object.' },
-          503: unavailableResponse,
+    .get(
+      '/status',
+      {
+        detail: {
+          tags: ['Finance'],
+          summary: 'Finance vault state',
+          description:
+            'The finance vault lives encrypted on the mini and is opened only by a human with the vault key. Locked: `{ locked: true, unlock_blocked_until }` (`unlock_blocked_until` is an ISO timestamp after repeated wrong keys, else null). Unlocked: `{ locked: false, unlocked_at, idle_lock_at, syncing, last_sync }`, where `last_sync` is `{ started_at, finished_at, ok, error, accounts }` of the latest bank sync or null. Always answers 200 when the service is up, so call this before any /finance/api/* read. The vault locks itself after 30 minutes without an API request. Relayed unchanged from `fin serve`.',
+          security,
+          responses: {
+            200: { description: 'Locked or unlocked state object.' },
+            503: unavailableResponse,
+          },
         },
       },
-    })
+      () => forward('GET', '/status'),
+    )
     .post(
       '/unlock',
-      async ({ request }) => {
-        const text = await readCapped(request, MAX_UNLOCK_BODY_BYTES)
-        if (text === null) return tooLarge()
-        return forward('POST', '/unlock', { body: text })
-      },
       {
         // Raw passthrough: no parser, no body schema. A schema would echo the key in a 422.
         parse: 'none',
@@ -312,36 +311,48 @@ export function createFinanceRoutes(config: FinanceConfig) {
           },
         },
       },
-    )
-    .post('/lock', () => forward('POST', '/lock'), {
-      parse: 'none',
-      detail: {
-        tags: ['Finance'],
-        summary: 'Lock the finance vault',
-        description:
-          'Closes the vault and drops the key from the service immediately. 204 whether or not it was unlocked. Safe and idempotent; use it when finance work is finished. Unlocking again needs a human.',
-        security,
-        responses: { 204: { description: 'Locked.' }, 503: unavailableResponse },
+      async ({ request }) => {
+        const text = await readCapped(request, MAX_UNLOCK_BODY_BYTES)
+        if (text === null) return tooLarge()
+        return forward('POST', '/unlock', { body: text })
       },
-    })
-    .post('/sync', () => forward('POST', '/sync'), {
-      parse: 'none',
-      detail: {
-        tags: ['Finance'],
-        summary: 'Start a bank sync',
-        description: `Starts a background bank sync (FinTS pull, reconcile, backup) and returns at once with 202. 409 while a run is already active. ${lockedNote} Poll GET /finance/status (\`syncing\`, \`last_sync\`) or GET /finance/sync-runs for the outcome. The service also syncs on unlock when stale, and every 4 hours while unlocked.`,
-        security,
-        responses: {
-          202: { description: 'Sync started.' },
-          409: { description: 'A sync is already running.' },
-          423: { description: 'Vault locked.' },
-          503: unavailableResponse,
+    )
+    .post(
+      '/lock',
+      {
+        parse: 'none',
+        detail: {
+          tags: ['Finance'],
+          summary: 'Lock the finance vault',
+          description:
+            'Closes the vault and drops the key from the service immediately. 204 whether or not it was unlocked. Safe and idempotent; use it when finance work is finished. Unlocking again needs a human.',
+          security,
+          responses: { 204: { description: 'Locked.' }, 503: unavailableResponse },
         },
       },
-    })
+      () => forward('POST', '/lock'),
+    )
+    .post(
+      '/sync',
+      {
+        parse: 'none',
+        detail: {
+          tags: ['Finance'],
+          summary: 'Start a bank sync',
+          description: `Starts a background bank sync (FinTS pull, reconcile, backup) and returns at once with 202. 409 while a run is already active. ${lockedNote} Poll GET /finance/status (\`syncing\`, \`last_sync\`) or GET /finance/sync-runs for the outcome. The service also syncs on unlock when stale, and every 4 hours while unlocked.`,
+          security,
+          responses: {
+            202: { description: 'Sync started.' },
+            409: { description: 'A sync is already running.' },
+            423: { description: 'Vault locked.' },
+            503: unavailableResponse,
+          },
+        },
+      },
+      () => forward('POST', '/sync'),
+    )
     .get(
       '/sync-runs',
-      ({ request }) => forward('GET', '/sync-runs', { search: new URL(request.url).search }),
       {
         detail: {
           tags: ['Finance'],
@@ -355,29 +366,28 @@ export function createFinanceRoutes(config: FinanceConfig) {
           },
         },
       },
+      ({ request }) => forward('GET', '/sync-runs', { search: new URL(request.url).search }),
     )
-    .get('/api/market/stream', ({ request }) => forwardStream(request), {
-      detail: {
-        tags: ['Finance'],
-        summary: 'Live ING Direkthandel quotes (server-sent events)',
-        description:
-          '`?symbols=a,b&mic=XETR` (1 to 50, as `market/quote`). A `text/event-stream` that stays open until the client closes it, relayed from `fin serve`: event `state` `{ symbol, live, reason }` for each symbol at once and on every change, event `quote` `{ symbol, currency: "EUR", bid, ask, spread, spread_bps, last, valuation, quoted_at, delay_seconds, source, venue }`, about once a second at most, a comment line every 15 s. While a symbol is `live: false` (07:30 to 22:00 German time only, euro lines of ISINs only) poll `market/quote`; `prev_close`, `change` and `today` come only from that route. Public market data: answers while the vault is locked. Do not call it for a single price, use `market/quote`.',
-        security,
-        responses: {
-          200: { description: 'The event stream.' },
-          400: { description: '`{ error }` for a bad symbol list.' },
-          503: unavailableResponse,
+    .get(
+      '/api/market/stream',
+      {
+        detail: {
+          tags: ['Finance'],
+          summary: 'Live ING Direkthandel quotes (server-sent events)',
+          description:
+            '`?symbols=a,b&mic=XETR` (1 to 50, as `market/quote`). A `text/event-stream` that stays open until the client closes it, relayed from `fin serve`: event `state` `{ symbol, live, reason }` for each symbol at once and on every change, event `quote` `{ symbol, currency: "EUR", bid, ask, spread, spread_bps, last, valuation, quoted_at, delay_seconds, source, venue }`, about once a second at most, a comment line every 15 s. While a symbol is `live: false` (07:30 to 22:00 German time only, euro lines of ISINs only) poll `market/quote`; `prev_close`, `change` and `today` come only from that route. Public market data: answers while the vault is locked. Do not call it for a single price, use `market/quote`.',
+          security,
+          responses: {
+            200: { description: 'The event stream.' },
+            400: { description: '`{ error }` for a bad symbol list.' },
+            503: unavailableResponse,
+          },
         },
       },
-    })
+      ({ request }) => forwardStream(request),
+    )
     .get(
       '/api/*',
-      ({ request, params }) => {
-        const rest = params['*'] ?? ''
-        // No view path contains `%`: encoded dots or slashes could be decoded again further down.
-        if (isUnsafeRest(rest)) return invalidPath()
-        return forward('GET', `/api/${rest}`, { search: new URL(request.url).search })
-      },
       {
         detail: {
           tags: ['Finance'],
@@ -391,20 +401,15 @@ export function createFinanceRoutes(config: FinanceConfig) {
           },
         },
       },
+      ({ request, params }) => {
+        const rest = params['*'] ?? ''
+        // No view path contains `%`: encoded dots or slashes could be decoded again further down.
+        if (isUnsafeRest(rest)) return invalidPath()
+        return forward('GET', `/api/${rest}`, { search: new URL(request.url).search })
+      },
     )
     .post(
       '/api/*',
-      async ({ request, params }) => {
-        const rest = `/api/${params['*'] ?? ''}`
-        // Exact allow-list: a POST to any other view path never reaches the service.
-        if (isUnsafeRest(rest) || !WRITE_PATHS.some((pattern) => pattern.test(rest))) {
-          return invalidPath()
-        }
-        const cap = DRAWINGS_PATH.test(rest) ? MAX_DRAWINGS_BODY_BYTES : MAX_WRITE_BODY_BYTES
-        const text = await readCapped(request, cap)
-        if (text === null) return tooLarge()
-        return forward('POST', rest, { body: text })
-      },
       {
         // Raw passthrough, like unlock: no schema (the service validates and owns the 400s), and the
         // body (a merchant, a note) is never parsed, logged or traced here.
@@ -423,6 +428,17 @@ export function createFinanceRoutes(config: FinanceConfig) {
             503: unavailableResponse,
           },
         },
+      },
+      async ({ request, params }) => {
+        const rest = `/api/${params['*'] ?? ''}`
+        // Exact allow-list: a POST to any other view path never reaches the service.
+        if (isUnsafeRest(rest) || !WRITE_PATHS.some((pattern) => pattern.test(rest))) {
+          return invalidPath()
+        }
+        const cap = DRAWINGS_PATH.test(rest) ? MAX_DRAWINGS_BODY_BYTES : MAX_WRITE_BODY_BYTES
+        const text = await readCapped(request, cap)
+        if (text === null) return tooLarge()
+        return forward('POST', rest, { body: text })
       },
     )
 }

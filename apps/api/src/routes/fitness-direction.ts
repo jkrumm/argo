@@ -56,6 +56,21 @@ const FitnessDirectionResponseSchema = z.object({
 
 export const fitnessDirectionRoutes = new Elysia({ prefix: '/fitness-direction' }).get(
   '',
+  {
+    query: WindowQuerySchema,
+    response: FitnessDirectionResponseSchema,
+    detail: {
+      tags: ['Garmin Health'],
+      summary: 'Fitness direction signal (3-level) from 14-day RHR + HRV regression',
+      description:
+        'Computes linear-regression slope over the most recent 14 days of resting HR and HRV. ' +
+        'RHR slope < −0.05 bpm/day → improving (RHR going down); HRV slope > +0.10 ms/day → improving. ' +
+        'Combines into Improving / Stable / Declining signal with symbol + color. ' +
+        '`rhrChange` / `hrvChange` are the fitted change over the slice (slope × index span) and `rhrFlat` / `hrvFlat` say whether that slope is inside its threshold — the same fit and comparison the label uses; `rhrDelta` / `hrvDelta` are last minus first reading. ' +
+        'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD` (slice trims to last 14 days).',
+      security: [{ BearerAuth: [] }],
+    },
+  },
   async ({ query }) => {
     const { from: fromStr, to: toStr } = parseDateWindow(query)
 
@@ -71,20 +86,5 @@ export const fitnessDirectionRoutes = new Elysia({ prefix: '/fitness-direction' 
       .orderBy(asc(dailyMetrics.date))
 
     return fitnessDirection(rows)
-  },
-  {
-    query: WindowQuerySchema,
-    response: FitnessDirectionResponseSchema,
-    detail: {
-      tags: ['Garmin Health'],
-      summary: 'Fitness direction signal (3-level) from 14-day RHR + HRV regression',
-      description:
-        'Computes linear-regression slope over the most recent 14 days of resting HR and HRV. ' +
-        'RHR slope < −0.05 bpm/day → improving (RHR going down); HRV slope > +0.10 ms/day → improving. ' +
-        'Combines into Improving / Stable / Declining signal with symbol + color. ' +
-        '`rhrChange` / `hrvChange` are the fitted change over the slice (slope × index span) and `rhrFlat` / `hrvFlat` say whether that slope is inside its threshold — the same fit and comparison the label uses; `rhrDelta` / `hrvDelta` are last minus first reading. ' +
-        'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD` (slice trims to last 14 days).',
-      security: [{ BearerAuth: [] }],
-    },
   },
 )

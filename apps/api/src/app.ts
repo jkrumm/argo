@@ -1,9 +1,9 @@
 import { trace, SpanStatusCode } from '@opentelemetry/api'
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { opentelemetry } from '@elysiajs/opentelemetry'
-import { openapi } from '@elysiajs/openapi'
-import { cors } from '@elysiajs/cors'
+import { opentelemetry } from '@elysia/opentelemetry'
+import { openapi } from '@elysia/openapi'
+import { cors } from '@elysia/cors'
 import { telemetryConfig } from './telemetry.js'
 import { healthRoute } from './routes/health.js'
 import { ticktickRoutes } from './routes/ticktick.js'
@@ -36,6 +36,7 @@ import { paperRoutes } from './routes/paper.js'
 import { goneRoutes } from './routes/gone.js'
 import { authGuard } from './lib/auth-guard.js'
 import { shouldTraceRequest } from './lib/trace-filter.js'
+import { repeatedQueryArrays } from './lib/repeated-query.js'
 import { captureResponseStatus, noteErrorStatus } from './lib/server-span-status.js'
 
 /**
@@ -50,14 +51,20 @@ import { captureResponseStatus, noteErrorStatus } from './lib/server-span-status
 function buildApp() {
   return (
     new Elysia()
-      // Before the opentelemetry plugin, so it runs inside it (see captureResponseStatus).
-      .wrap(captureResponseStatus)
       .use(
         opentelemetry({
           ...telemetryConfig,
           checkIfShouldTrace: shouldTraceRequest,
         }),
       )
+      // Elysia 2: after the opentelemetry plugin, so it runs inside it (see captureResponseStatus).
+      .wrap(captureResponseStatus)
+      .use(repeatedQueryArrays)
+      // Elysia 2 ends the server span before `.wrap()` sees a returned raw Response.
+      .onAfterHandle('global', ({ request, responseValue }) => {
+        if (responseValue instanceof Response)
+          noteErrorStatus(request, undefined, responseValue.status)
+      })
       .onError(({ error, request, set }) => {
         noteErrorStatus(request, error, set.status)
         const span = trace.getActiveSpan()
@@ -174,6 +181,29 @@ function buildApp() {
       )
       .get(
         '/',
+        {
+          response: z.object({
+            name: z.string(),
+            version: z.string(),
+            description: z.string(),
+            docs: z.object({
+              scalar: z.string().describe('Interactive OpenAPI UI'),
+              json: z.string().describe('Raw OpenAPI 3.0 JSON spec'),
+            }),
+            auth: z.object({
+              scheme: z.string(),
+              header: z.string(),
+              public: z.array(z.string()).describe('Paths that do not require Bearer auth'),
+            }),
+            tags: z.array(z.string()).describe('Top-level tag taxonomy used in the OpenAPI spec'),
+          }),
+          detail: {
+            tags: ['System'],
+            summary: 'API discovery — start here',
+            description:
+              'Public root endpoint. Returns the API name, version, where to find the OpenAPI spec (Scalar UI + raw JSON), auth scheme, and the list of OpenAPI tag groups. A caller starts here, then reads /openapi/json for the full surface.',
+          },
+        },
         () => ({
           name: 'Argo API',
           version: '1.0.0',
@@ -211,29 +241,6 @@ function buildApp() {
             'System',
           ],
         }),
-        {
-          response: z.object({
-            name: z.string(),
-            version: z.string(),
-            description: z.string(),
-            docs: z.object({
-              scalar: z.string().describe('Interactive OpenAPI UI'),
-              json: z.string().describe('Raw OpenAPI 3.0 JSON spec'),
-            }),
-            auth: z.object({
-              scheme: z.string(),
-              header: z.string(),
-              public: z.array(z.string()).describe('Paths that do not require Bearer auth'),
-            }),
-            tags: z.array(z.string()).describe('Top-level tag taxonomy used in the OpenAPI spec'),
-          }),
-          detail: {
-            tags: ['System'],
-            summary: 'API discovery — start here',
-            description:
-              'Public root endpoint. Returns the API name, version, where to find the OpenAPI spec (Scalar UI + raw JSON), auth scheme, and the list of OpenAPI tag groups. A caller starts here, then reads /openapi/json for the full surface.',
-          },
-        },
       )
       .use(healthRoute)
       .use(oauthRoutes)

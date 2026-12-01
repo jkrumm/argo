@@ -51,14 +51,6 @@ const ResponseSchema = z.object({
 export const gymRoutes = new Elysia({ prefix: '/gym' })
   .get(
     '',
-    async () => {
-      const [row] = await db.select().from(gymState).where(eq(gymState.id, 1))
-      if (!row) return { state: null, updated_at: null }
-      return {
-        state: GymStateSchema.parse(row.state),
-        updated_at: row.updated_at,
-      }
-    },
     {
       response: ResponseSchema,
       detail: {
@@ -69,9 +61,28 @@ export const gymRoutes = new Elysia({ prefix: '/gym' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async () => {
+      const [row] = await db.select().from(gymState).where(eq(gymState.id, 1))
+      if (!row) return { state: null, updated_at: null }
+      return {
+        state: GymStateSchema.parse(row.state),
+        updated_at: row.updated_at,
+      }
+    },
   )
   .put(
     '',
+    {
+      body: GymStateSchema,
+      response: ResponseSchema,
+      detail: {
+        tags: ['Strength'],
+        summary: 'Replace gym equipment config',
+        description:
+          'Whole-state replace of the gym equipment config — send the full { activeId, profiles } object, not a patch; there is no partial update. Every bar needs a positive weight_kg and plate counts are totals owned, not per side. Returns the stored state with its updated_at. Read it back with GET /gym.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ body }) => {
       const now = new Date().toISOString()
       const [saved] = await db
@@ -85,16 +96,5 @@ export const gymRoutes = new Elysia({ prefix: '/gym' })
       // `body` is already validated and is exactly what was written, so echo it
       // rather than re-parsing the round-tripped jsonb.
       return { state: body, updated_at: saved?.updated_at ?? now }
-    },
-    {
-      body: GymStateSchema,
-      response: ResponseSchema,
-      detail: {
-        tags: ['Strength'],
-        summary: 'Replace gym equipment config',
-        description:
-          'Whole-state replace of the gym equipment config — send the full { activeId, profiles } object, not a patch; there is no partial update. Every bar needs a positive weight_kg and plate counts are totals owned, not per side. Returns the stored state with its updated_at. Read it back with GET /gym.',
-        security: [{ BearerAuth: [] }],
-      },
     },
   )

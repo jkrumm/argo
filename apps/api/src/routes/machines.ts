@@ -120,13 +120,6 @@ export function createMachinesRoutes({
   return new Elysia({ prefix: '/machines' })
     .get(
       '/overview',
-      async ({ query, status, set }) => {
-        set.headers['cache-control'] = 'no-store'
-        const result = await attempt('overview', () =>
-          machinesOverview(ch, machineWindow(query.range, now())),
-        )
-        return result ?? status(503, UNAVAILABLE)
-      },
       {
         query: RangeQuery,
         response: { 200: OverviewSchema, 503: ErrorSchema },
@@ -135,17 +128,16 @@ export function createMachinesRoutes({
           "One entry per machine (host.name) with a sample in the last 24 h, by name. `state` is `silent` when its newest sample is 10 minutes old or older: the current values are then null, never zero. Current values are the newest sample: CPU is 100 x (1 - idle) over all cores, memory the used state, load the 1-minute average with `cores` beside it, the fullest filesystem by mount, network the summed rate of physical interfaces in bytes per second. `points` is one bucket per 1 min (1h), 5 min (24h), 30 min (7d) or 2 h (30d), with CPU, memory and network; a bucket without a sample is absent. `reportingPct` is the share of buckets with a sample since the machine's first one in the range. 503 when ClickHouse is unavailable.",
         ),
       },
+      async ({ query, status, set }) => {
+        set.headers['cache-control'] = 'no-store'
+        const result = await attempt('overview', () =>
+          machinesOverview(ch, machineWindow(query.range, now())),
+        )
+        return result ?? status(503, UNAVAILABLE)
+      },
     )
     .get(
       '/detail',
-      async ({ query, status, set }) => {
-        set.headers['cache-control'] = 'no-store'
-        const result = await attempt('detail', async () => ({
-          machine: await machineDetail(ch, query.host, machineWindow(query.range, now())),
-        }))
-        if (result === null) return status(503, UNAVAILABLE)
-        return result.machine ?? status(404, { error: 'machine has not reported in 24 hours' })
-      },
       {
         query: DetailQuery,
         response: { 200: DetailSchema, 404: ErrorSchema, 503: ErrorSchema },
@@ -153,6 +145,14 @@ export function createMachinesRoutes({
           "One machine's series, filesystems and containers",
           'CPU, memory, network and disk IO per bucket (rates in bytes per second from the cumulative counters: a counter reset or a hole is a gap, never a spike), `gaps` (stretches of 10 minutes or more without a sample, plus an open one when silent now), the fill of every mount now, fullest first, and the top 6 containers by CPU over the last 5 minutes with memory in bytes (empty on a machine without Docker). 404 for a host that has not reported in 24 h, 503 when ClickHouse is unavailable.',
         ),
+      },
+      async ({ query, status, set }) => {
+        set.headers['cache-control'] = 'no-store'
+        const result = await attempt('detail', async () => ({
+          machine: await machineDetail(ch, query.host, machineWindow(query.range, now())),
+        }))
+        if (result === null) return status(503, UNAVAILABLE)
+        return result.machine ?? status(404, { error: 'machine has not reported in 24 hours' })
       },
     )
 }

@@ -1,6 +1,6 @@
 import { SpanStatusCode, trace, type Span } from '@opentelemetry/api'
 import type { ReadableSpan } from '@opentelemetry/sdk-trace-base'
-import { ElysiaCustomStatusResponse, StatusMap, type Elysia } from 'elysia'
+import { ElysiaStatus, StatusMap, type Elysia } from 'elysia'
 
 // @elysiajs/opentelemetry 1.4.x sets the server span to Ok when the handler stops, and the SDK treats Ok as
 // final, so a later setStatus(ERROR) does nothing. Its `http.response.status_code` is also wrong for a
@@ -40,8 +40,8 @@ export function noteErrorStatus(
   setStatus: number | keyof typeof StatusMap | undefined,
 ): void {
   const status =
-    error instanceof ElysiaCustomStatusResponse
-      ? Number(error.code)
+    error instanceof ElysiaStatus
+      ? Number(error.status)
       : typeof setStatus === 'string'
         ? StatusMap[setStatus]
         : (setStatus ?? 500)

@@ -253,15 +253,6 @@ export async function loadDemand(query: DemandParams) {
 // No prefix of its own: mounted inside `usageRoutes`, which supplies `/usage`.
 export const usageDemandRoutes = new Elysia().get(
   '/demand',
-  async ({ query }) =>
-    loadDemand({
-      ...resolveRange(query.range),
-      by: query.by,
-      top: query.top,
-      workflow: query.workflow,
-      purpose: toArray(query.purpose),
-      payer: toArray(query.payer),
-    }),
   {
     query: z.object({
       range: RangeEnum.default('7d'),
@@ -294,4 +285,13 @@ export const usageDemandRoutes = new Elysia().get(
       security: [{ BearerAuth: [] }],
     },
   },
+  async ({ query }) =>
+    loadDemand({
+      ...resolveRange(query.range),
+      by: query.by,
+      top: query.top,
+      workflow: query.workflow,
+      purpose: toArray(query.purpose),
+      payer: toArray(query.payer),
+    }),
 )

@@ -1,4 +1,5 @@
 import { Elysia } from 'elysia'
+import { repeatedQueryArrays } from '../lib/repeated-query.js'
 import { z } from 'zod'
 import { sql } from 'drizzle-orm'
 import { db } from '../db/index.js'
@@ -96,27 +97,9 @@ function metricExpr(metric: string) {
 }
 
 export const usageRoutes = new Elysia({ prefix: '/usage' })
+  .use(repeatedQueryArrays)
   .get(
     '/summary',
-    async () => {
-      const [bySourceRows, totalRows] = await Promise.all([
-        db.execute(sql`
-          SELECT source, COUNT(*)::int AS count FROM ${USAGE_ROWS} GROUP BY source
-        `),
-        db.execute(sql`
-          SELECT COUNT(*)::int AS count, MAX(ts)::text AS max_ts FROM ${USAGE_ROWS}
-        `),
-      ])
-      const totalRow = (totalRows as unknown as Array<{ count: number; max_ts: string | null }>)[0]
-
-      return {
-        total: Number(totalRow?.count ?? 0),
-        bySource: (bySourceRows as unknown as Array<{ source: string; count: number }>).map(
-          (r) => ({ source: r.source, count: Number(r.count) }),
-        ),
-        maxTs: totalRow?.max_ts ?? null,
-      }
-    },
     {
       response: {
         200: z.object({
@@ -133,9 +116,63 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async () => {
+      const [bySourceRows, totalRows] = await Promise.all([
+        db.execute(sql`
+        SELECT source, COUNT(*)::int AS count FROM ${USAGE_ROWS} GROUP BY source
+      `),
+        db.execute(sql`
+        SELECT COUNT(*)::int AS count, MAX(ts)::text AS max_ts FROM ${USAGE_ROWS}
+      `),
+      ])
+      const totalRow = (totalRows as unknown as Array<{ count: number; max_ts: string | null }>)[0]
+
+      return {
+        total: Number(totalRow?.count ?? 0),
+        bySource: (bySourceRows as unknown as Array<{ source: string; count: number }>).map(
+          (r) => ({ source: r.source, count: Number(r.count) }),
+        ),
+        maxTs: totalRow?.max_ts ?? null,
+      }
+    },
   )
   .get(
     '/timeseries',
+    {
+      query: z.object({
+        range: RangeEnum.default('30d'),
+        grain: GrainEnum.default('day'),
+        metric: MetricEnum,
+        groupBy: TimeseriesGroupByEnum.default('none'),
+        top: z.coerce.number().int().min(1).max(50).optional(),
+        sources: stringFilter,
+        machines: stringFilter,
+        billing: billingFilter,
+        workspace: workspaceFilter,
+        account: accountFilter,
+        iuKey: iuKeyFilter,
+        payer: payerFilter,
+        project: stringFilter,
+      }),
+      response: {
+        200: z.object({
+          buckets: z.array(
+            z.object({
+              bucket: z.string(),
+              groups: z.record(z.string(), z.number().nullable()),
+            }),
+          ),
+          groupKeys: z.array(z.string()),
+        }),
+      },
+      detail: {
+        tags: ['Usage Tracking'],
+        summary: 'Usage timeseries',
+        description:
+          'Bucketed usage timeseries. ?range=7d|30d|90d|all, ?grain=hour|day|week (hour reads at most 30 d; buckets are UTC instants `YYYY-MM-DDTHH:00:00Z`), ?metric=cost|tokens|tokens_input|tokens_output|tokens_cache_read|tokens_cache_write|errors|error_rate|latency_p95|cache_ratio (tokens excludes cache-read and is kept for old callers; tokens_output includes reasoning), ?groupBy=source|machine|model_norm|sub_tool|project|billing|account|iu_key|payer|outcome|none. Filter via sources[]/machines[]/billing[]/workspace[]/account[]/iuKey[]/payer[]/project[] (iuKey = the IU API key, personal|athena-team; groupBy=iu_key reads "(unset)" for non-IU rows and for an IU row of unknown key; payer = iu-sub|me-sub|me2-sub|iu-credit|me-credit|me2-credit|iu-api|iu-team-api|me-api|unknown, derived from billing + account + iu_key; project = normalized names, a <repo>-wt spelling folds to <repo>). Empty buckets are emitted as 0 (or null for error_rate/latency_p95/cache_ratio where there is no data; error_rate is errors / calls per bucket). NULL group keys bucket as the literal "(unset)". groupKeys is sorted by descending total over the window. ?top=N (additive metrics only) keeps the N largest keys and folds the rest into a trailing "other" key.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const range = query.range
       const grain = query.grain
@@ -167,27 +204,27 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
 
       if (groupBy === 'none') {
         const rows = await db.execute(sql`
-          WITH buckets AS (
-            SELECT generate_series(
-              ${utcBucket(grain, sql`${fromIso}::timestamptz`)},
-              ${utcBucket(grain, sql`${toIso}::timestamptz`)},
-              ${interval}
-            )::${bucketType} AS bucket
-          ),
-          data AS (
-            SELECT
-              ${utcBucket(grain, sql`ts`)}::${bucketType} AS bucket,
-              ${mExpr} AS value
-            FROM ${USAGE_ROWS}
-            WHERE ts >= ${fromIso} AND ts <= ${toIso}
-              ${filterSql}
-            GROUP BY 1
-          )
-          SELECT ${bucketText} AS bucket, d.value
-          FROM buckets b
-          LEFT JOIN data d ON d.bucket = b.bucket
-          ORDER BY b.bucket
-        `)
+        WITH buckets AS (
+          SELECT generate_series(
+            ${utcBucket(grain, sql`${fromIso}::timestamptz`)},
+            ${utcBucket(grain, sql`${toIso}::timestamptz`)},
+            ${interval}
+          )::${bucketType} AS bucket
+        ),
+        data AS (
+          SELECT
+            ${utcBucket(grain, sql`ts`)}::${bucketType} AS bucket,
+            ${mExpr} AS value
+          FROM ${USAGE_ROWS}
+          WHERE ts >= ${fromIso} AND ts <= ${toIso}
+            ${filterSql}
+          GROUP BY 1
+        )
+        SELECT ${bucketText} AS bucket, d.value
+        FROM buckets b
+        LEFT JOIN data d ON d.bucket = b.bucket
+        ORDER BY b.bucket
+      `)
 
         const defaultsToZero =
           metric !== 'latency_p95' && metric !== 'cache_ratio' && metric !== 'error_rate'
@@ -208,28 +245,28 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
 
       const col = groupColumnSql(groupBy)
       const rows = await db.execute(sql`
-        WITH buckets AS (
-          SELECT generate_series(
-            ${utcBucket(grain, sql`${fromIso}::timestamptz`)},
-            ${utcBucket(grain, sql`${toIso}::timestamptz`)},
-            ${interval}
-          )::${bucketType} AS bucket
-        ),
-        data AS (
-          SELECT
-            ${utcBucket(grain, sql`ts`)}::${bucketType} AS bucket,
-            COALESCE(${col}, '(unset)') AS group_key,
-            ${mExpr} AS value
-          FROM ${USAGE_ROWS}
-          WHERE ts >= ${fromIso} AND ts <= ${toIso}
-            ${filterSql}
-          GROUP BY 1, 2
-        )
-        SELECT ${bucketText} AS bucket, d.group_key, d.value
-        FROM buckets b
-        LEFT JOIN data d ON d.bucket = b.bucket
-        ORDER BY b.bucket, d.group_key
-      `)
+      WITH buckets AS (
+        SELECT generate_series(
+          ${utcBucket(grain, sql`${fromIso}::timestamptz`)},
+          ${utcBucket(grain, sql`${toIso}::timestamptz`)},
+          ${interval}
+        )::${bucketType} AS bucket
+      ),
+      data AS (
+        SELECT
+          ${utcBucket(grain, sql`ts`)}::${bucketType} AS bucket,
+          COALESCE(${col}, '(unset)') AS group_key,
+          ${mExpr} AS value
+        FROM ${USAGE_ROWS}
+        WHERE ts >= ${fromIso} AND ts <= ${toIso}
+          ${filterSql}
+        GROUP BY 1, 2
+      )
+      SELECT ${bucketText} AS bucket, d.group_key, d.value
+      FROM buckets b
+      LEFT JOIN data d ON d.bucket = b.bucket
+      ORDER BY b.bucket, d.group_key
+    `)
 
       const defaultsToZero =
         metric !== 'latency_p95' && metric !== 'cache_ratio' && metric !== 'error_rate'
@@ -297,41 +334,6 @@ export const usageRoutes = new Elysia({ prefix: '/usage' })
         })
 
       return { buckets, groupKeys: sortedGroupKeys }
-    },
-    {
-      query: z.object({
-        range: RangeEnum.default('30d'),
-        grain: GrainEnum.default('day'),
-        metric: MetricEnum,
-        groupBy: TimeseriesGroupByEnum.default('none'),
-        top: z.coerce.number().int().min(1).max(50).optional(),
-        sources: stringFilter,
-        machines: stringFilter,
-        billing: billingFilter,
-        workspace: workspaceFilter,
-        account: accountFilter,
-        iuKey: iuKeyFilter,
-        payer: payerFilter,
-        project: stringFilter,
-      }),
-      response: {
-        200: z.object({
-          buckets: z.array(
-            z.object({
-              bucket: z.string(),
-              groups: z.record(z.string(), z.number().nullable()),
-            }),
-          ),
-          groupKeys: z.array(z.string()),
-        }),
-      },
-      detail: {
-        tags: ['Usage Tracking'],
-        summary: 'Usage timeseries',
-        description:
-          'Bucketed usage timeseries. ?range=7d|30d|90d|all, ?grain=hour|day|week (hour reads at most 30 d; buckets are UTC instants `YYYY-MM-DDTHH:00:00Z`), ?metric=cost|tokens|tokens_input|tokens_output|tokens_cache_read|tokens_cache_write|errors|error_rate|latency_p95|cache_ratio (tokens excludes cache-read and is kept for old callers; tokens_output includes reasoning), ?groupBy=source|machine|model_norm|sub_tool|project|billing|account|iu_key|payer|outcome|none. Filter via sources[]/machines[]/billing[]/workspace[]/account[]/iuKey[]/payer[]/project[] (iuKey = the IU API key, personal|athena-team; groupBy=iu_key reads "(unset)" for non-IU rows and for an IU row of unknown key; payer = iu-sub|me-sub|me2-sub|iu-credit|me-credit|me2-credit|iu-api|iu-team-api|me-api|unknown, derived from billing + account + iu_key; project = normalized names, a <repo>-wt spelling folds to <repo>). Empty buckets are emitted as 0 (or null for error_rate/latency_p95/cache_ratio where there is no data; error_rate is errors / calls per bucket). NULL group keys bucket as the literal "(unset)". groupKeys is sorted by descending total over the window. ?top=N (additive metrics only) keeps the N largest keys and folds the rest into a trailing "other" key.',
-        security: [{ BearerAuth: [] }],
-      },
     },
   )
   .use(usageQuotaRoutes)

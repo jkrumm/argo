@@ -231,17 +231,6 @@ const CalendarEventSchema = z.object({
 export const m365Routes = new Elysia({ prefix: '/m365' })
   .get(
     '/calendar/upcoming',
-    async ({ query, set }) => {
-      try {
-        return await listUpcomingCalendarEvents(
-          query.days ?? 14,
-          query.from ? new Date(query.from) : undefined,
-        )
-      } catch (error) {
-        set.status = 503
-        return error instanceof Error ? error.message : 'M365 calendar error'
-      }
-    },
     {
       query: z.object({
         days: z.coerce
@@ -263,18 +252,20 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query, set }) => {
+      try {
+        return await listUpcomingCalendarEvents(
+          query.days ?? 14,
+          query.from ? new Date(query.from) : undefined,
+        )
+      } catch (error) {
+        set.status = 503
+        return error instanceof Error ? error.message : 'M365 calendar error'
+      }
+    },
   )
   .get(
     '/teams',
-    async ({ set }) => {
-      try {
-        const teams = await listJoinedTeams()
-        return { teams }
-      } catch (error) {
-        set.status = 503
-        return error instanceof Error ? error.message : 'M365 teams error'
-      }
-    },
     {
       response: { 200: z.object({ teams: z.array(TeamSchema) }), 503: z.string() },
       detail: {
@@ -285,18 +276,18 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ set }) => {
+      try {
+        const teams = await listJoinedTeams()
+        return { teams }
+      } catch (error) {
+        set.status = 503
+        return error instanceof Error ? error.message : 'M365 teams error'
+      }
+    },
   )
   .get(
     '/teams/:teamId/channels',
-    async ({ params, set }) => {
-      try {
-        const channels = await listTeamChannels(params.teamId)
-        return { channels }
-      } catch (error) {
-        set.status = error instanceof M365UpstreamError && error.status === 404 ? 404 : 503
-        return error instanceof Error ? error.message : 'M365 channels error'
-      }
-    },
     {
       params: z.object({
         teamId: z.string().describe('Team UUID from GET /m365/teams'),
@@ -314,23 +305,18 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ params, set }) => {
+      try {
+        const channels = await listTeamChannels(params.teamId)
+        return { channels }
+      } catch (error) {
+        set.status = error instanceof M365UpstreamError && error.status === 404 ? 404 : 503
+        return error instanceof Error ? error.message : 'M365 channels error'
+      }
+    },
   )
   .get(
     '/teams/:teamId/channels/:channelId/messages',
-    async ({ params, query, set }) => {
-      try {
-        const messages = await listChannelMessages({
-          teamId: params.teamId,
-          channelId: params.channelId,
-          top: query.top ?? 20,
-          includeSystem: query.includeSystem ?? false,
-        })
-        return { messages }
-      } catch (error) {
-        set.status = 503
-        return error instanceof Error ? error.message : 'M365 channel messages error'
-      }
-    },
     {
       params: z.object({
         teamId: z.string(),
@@ -360,18 +346,23 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ params, query, set }) => {
+      try {
+        const messages = await listChannelMessages({
+          teamId: params.teamId,
+          channelId: params.channelId,
+          top: query.top ?? 20,
+          includeSystem: query.includeSystem ?? false,
+        })
+        return { messages }
+      } catch (error) {
+        set.status = 503
+        return error instanceof Error ? error.message : 'M365 channel messages error'
+      }
+    },
   )
   .get(
     '/chats',
-    async ({ query, set }) => {
-      try {
-        const chats = await listChats({ top: query.top ?? 50 })
-        return { chats }
-      } catch (error) {
-        set.status = 503
-        return error instanceof Error ? error.message : 'M365 chats error'
-      }
-    },
     {
       query: z.object({
         top: z.coerce
@@ -394,22 +385,18 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query, set }) => {
+      try {
+        const chats = await listChats({ top: query.top ?? 50 })
+        return { chats }
+      } catch (error) {
+        set.status = 503
+        return error instanceof Error ? error.message : 'M365 chats error'
+      }
+    },
   )
   .get(
     '/chats/:chatId/messages',
-    async ({ params, query, set }) => {
-      try {
-        const messages = await listChatMessages({
-          chatId: params.chatId,
-          top: query.top ?? 20,
-          includeSystem: query.includeSystem ?? false,
-        })
-        return { messages }
-      } catch (error) {
-        set.status = 503
-        return error instanceof Error ? error.message : 'M365 chat messages error'
-      }
-    },
     {
       params: z.object({
         chatId: z
@@ -440,12 +427,22 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ params, query, set }) => {
+      try {
+        const messages = await listChatMessages({
+          chatId: params.chatId,
+          top: query.top ?? 20,
+          includeSystem: query.includeSystem ?? false,
+        })
+        return { messages }
+      } catch (error) {
+        set.status = 503
+        return error instanceof Error ? error.message : 'M365 chat messages error'
+      }
+    },
   )
   .get(
     '/labels',
-    ({ query }) => ({
-      labels: storeListLabels(query.label ? { label: query.label } : undefined),
-    }),
     {
       query: z.object({
         label: z
@@ -462,17 +459,12 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    ({ query }) => ({
+      labels: storeListLabels(query.label ? { label: query.label } : undefined),
+    }),
   )
   .post(
     '/labels',
-    async ({ body }) =>
-      storeUpsertLabel({
-        sourceId: body.sourceId,
-        kind: body.kind,
-        label: body.label,
-        displayName: body.displayName ?? null,
-        notes: body.notes ?? null,
-      }),
     {
       body: LabelUpsertBody,
       response: { 200: LabelSchema },
@@ -484,17 +476,17 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ body }) =>
+      storeUpsertLabel({
+        sourceId: body.sourceId,
+        kind: body.kind,
+        label: body.label,
+        displayName: body.displayName ?? null,
+        notes: body.notes ?? null,
+      }),
   )
   .delete(
     '/labels/:sourceId',
-    async ({ params, set }) => {
-      const ok = await storeDeleteLabel(params.sourceId)
-      if (!ok) {
-        set.status = 404
-        return 'Label not found'
-      }
-      return { ok: true }
-    },
     {
       params: z.object({
         sourceId: z.string().describe('Composite source id from LabelSchema.sourceId'),
@@ -508,17 +500,17 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ params, set }) => {
+      const ok = await storeDeleteLabel(params.sourceId)
+      if (!ok) {
+        set.status = 404
+        return 'Label not found'
+      }
+      return { ok: true }
+    },
   )
   .patch(
     '/tags/:tag',
-    async ({ params, body, set }) => {
-      const renamed = await storeRenameTag(params.tag, body.to)
-      if (renamed === 0) {
-        set.status = 404
-        return 'Tag not found'
-      }
-      return { updated: renamed }
-    },
     {
       params: z.object({
         tag: z.string().describe('Current tag name (URL-encode if it contains punctuation)'),
@@ -538,17 +530,17 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
-  )
-  .delete(
-    '/tags/:tag',
-    async ({ params, set }) => {
-      const removed = await storeDeleteTag(params.tag)
-      if (removed === 0) {
+    async ({ params, body, set }) => {
+      const renamed = await storeRenameTag(params.tag, body.to)
+      if (renamed === 0) {
         set.status = 404
         return 'Tag not found'
       }
-      return { removed }
+      return { updated: renamed }
     },
+  )
+  .delete(
+    '/tags/:tag',
     {
       params: z.object({
         tag: z.string().describe('Tag name to drop (URL-encode if it contains punctuation)'),
@@ -562,9 +554,57 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ params, set }) => {
+      const removed = await storeDeleteTag(params.tag)
+      if (removed === 0) {
+        set.status = 404
+        return 'Tag not found'
+      }
+      return { removed }
+    },
   )
   .get(
     '/important',
+    {
+      query: z.object({
+        label: z
+          .string()
+          .describe('Restrict to a single label (e.g. "alerts"). Omit to merge across all labels.')
+          .optional(),
+        top: z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(20)
+          .default(5)
+          .describe(
+            'Per-source message budget — how many messages to pull from each labeled chat/channel (default 5, max 20)',
+          )
+          .optional(),
+        limit: z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(200)
+          .default(100)
+          .describe('Final cap on the merged feed (default 100, max 200)')
+          .optional(),
+        includeSystem: QueryBool.default(false)
+          .describe('Include Graph system events. Default false — keeps the feed agent-friendly.')
+          .optional(),
+      }),
+      response: {
+        200: z.object({ messages: z.array(ImportantMessageSchema) }),
+        503: z.string(),
+      },
+      detail: {
+        tags: ['M365'],
+        summary: 'Unified message feed across user-labeled chats/channels',
+        description:
+          'Curated alternative to walking /m365/chats and /m365/teams: fetches the latest `top` user messages from every chat/channel labeled via POST /m365/labels, merges them, returns them sorted by createdAt desc. System events (join/leave, meeting events) are filtered by default; pass ?includeSystem=true to keep them. Payload is intentionally slim — `bodyHtml` is omitted (use the single-source endpoints if you need HTML). Each entry carries `source` + `sourceId` + `label` + the user-supplied `notes` so callers can route + decide by category and intent. Use `?label=alerts` to scope. Empty until labels exist. One revoked chat soft-fails — the rest of the feed still returns.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query, set }) => {
       try {
         const rows = storeListLabels(query.label ? { label: query.label } : undefined)
@@ -621,53 +661,9 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
         return error instanceof Error ? error.message : 'M365 important feed error'
       }
     },
-    {
-      query: z.object({
-        label: z
-          .string()
-          .describe('Restrict to a single label (e.g. "alerts"). Omit to merge across all labels.')
-          .optional(),
-        top: z.coerce
-          .number()
-          .int()
-          .min(1)
-          .max(20)
-          .default(5)
-          .describe(
-            'Per-source message budget — how many messages to pull from each labeled chat/channel (default 5, max 20)',
-          )
-          .optional(),
-        limit: z.coerce
-          .number()
-          .int()
-          .min(1)
-          .max(200)
-          .default(100)
-          .describe('Final cap on the merged feed (default 100, max 200)')
-          .optional(),
-        includeSystem: QueryBool.default(false)
-          .describe('Include Graph system events. Default false — keeps the feed agent-friendly.')
-          .optional(),
-      }),
-      response: {
-        200: z.object({ messages: z.array(ImportantMessageSchema) }),
-        503: z.string(),
-      },
-      detail: {
-        tags: ['M365'],
-        summary: 'Unified message feed across user-labeled chats/channels',
-        description:
-          'Curated alternative to walking /m365/chats and /m365/teams: fetches the latest `top` user messages from every chat/channel labeled via POST /m365/labels, merges them, returns them sorted by createdAt desc. System events (join/leave, meeting events) are filtered by default; pass ?includeSystem=true to keep them. Payload is intentionally slim — `bodyHtml` is omitted (use the single-source endpoints if you need HTML). Each entry carries `source` + `sourceId` + `label` + the user-supplied `notes` so callers can route + decide by category and intent. Use `?label=alerts` to scope. Empty until labels exist. One revoked chat soft-fails — the rest of the feed still returns.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .post(
     '/seed',
-    async ({ body }) => {
-      await seedTokens(body)
-      return { ok: true }
-    },
     {
       body: SeedBody,
       response: z.object({ ok: z.boolean() }),
@@ -678,5 +674,9 @@ export const m365Routes = new Elysia({ prefix: '/m365' })
           'INTERNAL endpoint used by the laptop bootstrap script (`bun m365:auth:prod`, runs apps/api/scripts/m365-bootstrap.ts) to install OAuth tokens after a manual SSO flow. Agents must NEVER call this — it expects raw OAuth grant payloads (clientId, access + refresh tokens, expiry, scope) that only the bootstrap script produces. Writes to /app/data/oauth-tokens.json. Required because the IU AAD app\'s redirect-URI allow-list only includes the MCP-inspector callback (localhost:6274), so the SSO dance happens on a laptop and the result is shipped here. When /m365/* routes return 503 "M365 not authenticated", the human user re-runs the bootstrap script — agents do not orchestrate this.',
         security: [{ BearerAuth: [] }],
       },
+    },
+    async ({ body }) => {
+      await seedTokens(body)
+      return { ok: true }
     },
   )

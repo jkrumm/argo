@@ -39,6 +39,34 @@ const QuotaPoint = z.object({
 export const usageQuotaRoutes = new Elysia()
   .get(
     '/quota',
+    {
+      query: z.object({
+        hours: HoursSchema,
+        account: z
+          .union([z.string().regex(ACCOUNT_PATTERN), z.array(z.string().regex(ACCOUNT_PATTERN))])
+          .optional(),
+      }),
+      response: {
+        200: z.object({
+          bucketMinutes: z.number().int(),
+          series: z.array(z.object({ account: z.string(), points: z.array(QuotaPoint) })),
+          resets: z.array(
+            z.object({
+              account: z.string(),
+              window: z.enum(['five_hour', 'seven_day']),
+              at: z.string().describe('ISO 8601 reset instant, binned to the bucket width'),
+            }),
+          ),
+        }),
+      },
+      detail: {
+        tags: ['Usage Tracking'],
+        summary: 'Claude account quota history',
+        description:
+          'Per-account 5-hour and weekly quota utilisation (percent, read from `usage.quota_samples`) over the last ?hours=1..8760 (default 168), bucketed taking the last sample in each bucket (15 minutes up to 72 h, 1 hour up to 30 d, 1 day beyond; `bucketMinutes` says which) (several machines sampling one account collapse to the latest). A null percent is a sample without a reading (auth failed), not zero. Buckets without any sample are absent, not zero-filled. `resets` lists window resets that fell inside the range (distinct reset instants reported by the samples, binned to the same bucket width), per account and window. Filter with account[]. Samples stamped in the future are ignored. Series are ordered by account, points by time.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const hours = query.hours
       const fromIso = new Date(Date.now() - hours * 3_600_000).toISOString()
@@ -56,41 +84,41 @@ export const usageQuotaRoutes = new Elysia()
 
       const [pointRows, resetRows] = await Promise.all([
         db.execute(sql`
-          SELECT account,
-                 extract(epoch FROM bucket)::bigint AS epoch,
-                 five_hour_pct,
-                 seven_day_pct
+        SELECT account,
+               extract(epoch FROM bucket)::bigint AS epoch,
+               five_hour_pct,
+               seven_day_pct
+        FROM (
+          SELECT DISTINCT ON (account, bucket) account, bucket, five_hour_pct, seven_day_pct
           FROM (
-            SELECT DISTINCT ON (account, bucket) account, bucket, five_hour_pct, seven_day_pct
-            FROM (
-              SELECT account, ${bin(sql`sampled_at`)} AS bucket, sampled_at, five_hour_pct, seven_day_pct
-              FROM usage.quota_samples
-              WHERE sampled_at >= ${fromIso}::timestamptz AND sampled_at <= now() ${accountSql}
-            ) s
-            ORDER BY account, bucket, sampled_at DESC
-          ) last
-          ORDER BY account, bucket
-        `),
+            SELECT account, ${bin(sql`sampled_at`)} AS bucket, sampled_at, five_hour_pct, seven_day_pct
+            FROM usage.quota_samples
+            WHERE sampled_at >= ${fromIso}::timestamptz AND sampled_at <= now() ${accountSql}
+          ) s
+          ORDER BY account, bucket, sampled_at DESC
+        ) last
+        ORDER BY account, bucket
+      `),
         db.execute(sql`
-          SELECT DISTINCT account, win, extract(epoch FROM at)::bigint AS epoch
-          FROM (
-            SELECT account, 'five_hour' AS win,
-                   ${bin(sql`five_hour_resets_at`)} AS at,
-                   five_hour_resets_at AS raw
-            FROM usage.quota_samples
-            WHERE sampled_at >= ${fromIso}::timestamptz AND sampled_at <= now() ${accountSql}
-              AND five_hour_resets_at IS NOT NULL
-            UNION ALL
-            SELECT account, 'seven_day' AS win,
-                   ${bin(sql`seven_day_resets_at`)} AS at,
-                   seven_day_resets_at AS raw
-            FROM usage.quota_samples
-            WHERE sampled_at >= ${fromIso}::timestamptz AND sampled_at <= now() ${accountSql}
-              AND seven_day_resets_at IS NOT NULL
-          ) r
-          WHERE raw >= ${fromIso}::timestamptz AND raw <= now()
-          ORDER BY epoch, account, win
-        `),
+        SELECT DISTINCT account, win, extract(epoch FROM at)::bigint AS epoch
+        FROM (
+          SELECT account, 'five_hour' AS win,
+                 ${bin(sql`five_hour_resets_at`)} AS at,
+                 five_hour_resets_at AS raw
+          FROM usage.quota_samples
+          WHERE sampled_at >= ${fromIso}::timestamptz AND sampled_at <= now() ${accountSql}
+            AND five_hour_resets_at IS NOT NULL
+          UNION ALL
+          SELECT account, 'seven_day' AS win,
+                 ${bin(sql`seven_day_resets_at`)} AS at,
+                 seven_day_resets_at AS raw
+          FROM usage.quota_samples
+          WHERE sampled_at >= ${fromIso}::timestamptz AND sampled_at <= now() ${accountSql}
+            AND seven_day_resets_at IS NOT NULL
+        ) r
+        WHERE raw >= ${fromIso}::timestamptz AND raw <= now()
+        ORDER BY epoch, account, win
+      `),
       ])
 
       const byAccount = new Map<string, z.infer<typeof QuotaPoint>[]>()
@@ -121,78 +149,9 @@ export const usageQuotaRoutes = new Elysia()
         })),
       }
     },
-    {
-      query: z.object({
-        hours: HoursSchema,
-        account: z
-          .union([z.string().regex(ACCOUNT_PATTERN), z.array(z.string().regex(ACCOUNT_PATTERN))])
-          .optional(),
-      }),
-      response: {
-        200: z.object({
-          bucketMinutes: z.number().int(),
-          series: z.array(z.object({ account: z.string(), points: z.array(QuotaPoint) })),
-          resets: z.array(
-            z.object({
-              account: z.string(),
-              window: z.enum(['five_hour', 'seven_day']),
-              at: z.string().describe('ISO 8601 reset instant, binned to the bucket width'),
-            }),
-          ),
-        }),
-      },
-      detail: {
-        tags: ['Usage Tracking'],
-        summary: 'Claude account quota history',
-        description:
-          'Per-account 5-hour and weekly quota utilisation (percent, read from `usage.quota_samples`) over the last ?hours=1..8760 (default 168), bucketed taking the last sample in each bucket (15 minutes up to 72 h, 1 hour up to 30 d, 1 day beyond; `bucketMinutes` says which) (several machines sampling one account collapse to the latest). A null percent is a sample without a reading (auth failed), not zero. Buckets without any sample are absent, not zero-filled. `resets` lists window resets that fell inside the range (distinct reset instants reported by the samples, binned to the same bucket width), per account and window. Filter with account[]. Samples stamped in the future are ignored. Series are ordered by account, points by time.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/quota-latest',
-    async ({ query }) => {
-      const accounts = toArray(query.account)
-      const accountSql =
-        accounts && accounts.length > 0
-          ? sql`AND account IN (${sql.join(
-              accounts.map((a) => sql`${a}`),
-              sql`, `,
-            )})`
-          : sql``
-      // The newest sample per account; the key has no row id, so machine breaks a same-instant tie.
-      const rows = (await db.execute(sql`
-        SELECT DISTINCT ON (account)
-               account,
-               sampled_at AS "sampledAt",
-               five_hour_pct AS "fiveHourPct",
-               seven_day_pct AS "sevenDayPct",
-               seven_day_resets_at AS "sevenDayResetsAt",
-               auth_ok AS "authOk"
-        FROM usage.quota_samples
-        WHERE sampled_at <= now() ${accountSql}
-        ORDER BY account, sampled_at DESC, machine DESC
-      `)) as unknown as Array<{
-        account: string
-        sampledAt: string
-        fiveHourPct: number | null
-        sevenDayPct: number | null
-        sevenDayResetsAt: string | null
-        authOk: boolean | null
-      }>
-
-      return {
-        accounts: rows.map((r) => ({
-          account: r.account,
-          sampledAt: stringToIso(r.sampledAt),
-          fiveHourPct: r.fiveHourPct === null ? null : Number(r.fiveHourPct),
-          sevenDayPct: r.sevenDayPct === null ? null : Number(r.sevenDayPct),
-          sevenDayResetsAt: r.sevenDayResetsAt === null ? null : stringToIso(r.sevenDayResetsAt),
-          authOk: r.authOk ?? false,
-        })),
-      }
-    },
     {
       query: z.object({
         account: z
@@ -224,73 +183,50 @@ export const usageQuotaRoutes = new Elysia()
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query }) => {
+      const accounts = toArray(query.account)
+      const accountSql =
+        accounts && accounts.length > 0
+          ? sql`AND account IN (${sql.join(
+              accounts.map((a) => sql`${a}`),
+              sql`, `,
+            )})`
+          : sql``
+      // The newest sample per account; the key has no row id, so machine breaks a same-instant tie.
+      const rows = (await db.execute(sql`
+      SELECT DISTINCT ON (account)
+             account,
+             sampled_at AS "sampledAt",
+             five_hour_pct AS "fiveHourPct",
+             seven_day_pct AS "sevenDayPct",
+             seven_day_resets_at AS "sevenDayResetsAt",
+             auth_ok AS "authOk"
+      FROM usage.quota_samples
+      WHERE sampled_at <= now() ${accountSql}
+      ORDER BY account, sampled_at DESC, machine DESC
+    `)) as unknown as Array<{
+        account: string
+        sampledAt: string
+        fiveHourPct: number | null
+        sevenDayPct: number | null
+        sevenDayResetsAt: string | null
+        authOk: boolean | null
+      }>
+
+      return {
+        accounts: rows.map((r) => ({
+          account: r.account,
+          sampledAt: stringToIso(r.sampledAt),
+          fiveHourPct: r.fiveHourPct === null ? null : Number(r.fiveHourPct),
+          sevenDayPct: r.sevenDayPct === null ? null : Number(r.sevenDayPct),
+          sevenDayResetsAt: r.sevenDayResetsAt === null ? null : stringToIso(r.sevenDayResetsAt),
+          authOk: r.authOk ?? false,
+        })),
+      }
+    },
   )
   .get(
     '/account-picks/summary',
-    async ({ query }) => {
-      const hours = query.hours
-      const fromIso = new Date(Date.now() - hours * 3_600_000).toISOString()
-      const bucketHours = hours <= HOURLY_PICKS_MAX_HOURS ? 1 : 24
-      const width = `${bucketHours} hours`
-
-      const [countRows, seriesRows] = await Promise.all([
-        db.execute(sql`
-          SELECT lane, picked, reason, count(*)::int AS n, count(*) FILTER (WHERE stale)::int AS stale_n
-          FROM usage.account_picks
-          WHERE ts >= ${fromIso}::timestamptz AND ts <= now()
-          GROUP BY lane, picked, reason
-          ORDER BY lane, picked, reason
-        `),
-        db.execute(sql`
-          SELECT extract(epoch FROM date_bin(${width}::interval, ts, ${BIN_ORIGIN}))::bigint AS epoch,
-                 ${query.groupBy === 'reason' ? sql.raw('reason') : sql.raw('picked')} AS picked,
-                 count(*)::int AS n
-          FROM usage.account_picks
-          WHERE ts >= ${fromIso}::timestamptz AND ts <= now()
-          GROUP BY 1, 2
-          ORDER BY 1, 2
-        `),
-      ])
-
-      const counts = (
-        countRows as unknown as Array<{
-          lane: string
-          picked: string
-          reason: string
-          n: number
-          stale_n: number
-        }>
-      ).map((r) => ({
-        lane: r.lane,
-        picked: r.picked,
-        reason: r.reason,
-        count: Number(r.n),
-        staleCount: Number(r.stale_n),
-      }))
-
-      const buckets = new Map<string, Record<string, number>>()
-      const pickedKeys = new Set<string>()
-      for (const r of seriesRows as unknown as Array<{
-        epoch: unknown
-        picked: string
-        n: number
-      }>) {
-        const at = epochToIso(r.epoch)
-        const row = buckets.get(at) ?? {}
-        row[r.picked] = Number(r.n)
-        buckets.set(at, row)
-        pickedKeys.add(r.picked)
-      }
-
-      return {
-        total: counts.reduce((sum, c) => sum + c.count, 0),
-        bucketHours,
-        counts,
-        lanes: laneSpills(counts),
-        pickedKeys: Array.from(pickedKeys).toSorted(),
-        series: Array.from(buckets, ([at, picks]) => ({ at, picks })),
-      }
-    },
     {
       query: z.object({
         hours: HoursSchema,
@@ -334,37 +270,73 @@ export const usageQuotaRoutes = new Elysia()
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query }) => {
+      const hours = query.hours
+      const fromIso = new Date(Date.now() - hours * 3_600_000).toISOString()
+      const bucketHours = hours <= HOURLY_PICKS_MAX_HOURS ? 1 : 24
+      const width = `${bucketHours} hours`
+
+      const [countRows, seriesRows] = await Promise.all([
+        db.execute(sql`
+        SELECT lane, picked, reason, count(*)::int AS n, count(*) FILTER (WHERE stale)::int AS stale_n
+        FROM usage.account_picks
+        WHERE ts >= ${fromIso}::timestamptz AND ts <= now()
+        GROUP BY lane, picked, reason
+        ORDER BY lane, picked, reason
+      `),
+        db.execute(sql`
+        SELECT extract(epoch FROM date_bin(${width}::interval, ts, ${BIN_ORIGIN}))::bigint AS epoch,
+               ${query.groupBy === 'reason' ? sql.raw('reason') : sql.raw('picked')} AS picked,
+               count(*)::int AS n
+        FROM usage.account_picks
+        WHERE ts >= ${fromIso}::timestamptz AND ts <= now()
+        GROUP BY 1, 2
+        ORDER BY 1, 2
+      `),
+      ])
+
+      const counts = (
+        countRows as unknown as Array<{
+          lane: string
+          picked: string
+          reason: string
+          n: number
+          stale_n: number
+        }>
+      ).map((r) => ({
+        lane: r.lane,
+        picked: r.picked,
+        reason: r.reason,
+        count: Number(r.n),
+        staleCount: Number(r.stale_n),
+      }))
+
+      const buckets = new Map<string, Record<string, number>>()
+      const pickedKeys = new Set<string>()
+      for (const r of seriesRows as unknown as Array<{
+        epoch: unknown
+        picked: string
+        n: number
+      }>) {
+        const at = epochToIso(r.epoch)
+        const row = buckets.get(at) ?? {}
+        row[r.picked] = Number(r.n)
+        buckets.set(at, row)
+        pickedKeys.add(r.picked)
+      }
+
+      return {
+        total: counts.reduce((sum, c) => sum + c.count, 0),
+        bucketHours,
+        counts,
+        lanes: laneSpills(counts),
+        pickedKeys: Array.from(pickedKeys).toSorted(),
+        series: Array.from(buckets, ([at, picks]) => ({ at, picks })),
+      }
+    },
   )
   .get(
     '/account-picks',
-    async ({ query }) => {
-      const fromIso = new Date(Date.now() - query.hours * 3_600_000).toISOString()
-      const rows = await db.execute(sql`
-        SELECT ts, lane, picked, reason, stale, snapshot
-        FROM usage.account_picks
-        WHERE ts >= ${fromIso}::timestamptz AND ts <= now()
-        ORDER BY ts
-      `)
-      return {
-        picks: (
-          rows as unknown as Array<{
-            ts: string | Date
-            lane: string
-            picked: string
-            reason: string
-            stale: boolean
-            snapshot: unknown
-          }>
-        ).map((r) => ({
-          ts: new Date(r.ts).toISOString(),
-          lane: r.lane,
-          picked: r.picked,
-          reason: r.reason,
-          stale: r.stale,
-          snapshot: snapshotOf(r.snapshot),
-        })),
-      }
-    },
     {
       query: z.object({ hours: z.coerce.number().int().min(1).max(504).default(168) }),
       response: {
@@ -392,68 +364,37 @@ export const usageQuotaRoutes = new Elysia()
         security: [{ BearerAuth: [] }],
       },
     },
-  )
-  .get(
-    '/routing/windows',
     async ({ query }) => {
       const fromIso = new Date(Date.now() - query.hours * 3_600_000).toISOString()
       const rows = await db.execute(sql`
-        WITH w AS (
-          SELECT account, 'five_hour' AS win, date_trunc('minute', five_hour_resets_at) AS reset_at,
-                 (array_agg(five_hour_pct ORDER BY sampled_at DESC) FILTER (WHERE five_hour_pct IS NOT NULL))[1] AS pct,
-                 max(sampled_at) FILTER (WHERE five_hour_pct IS NOT NULL) AS last_sample
-          FROM usage.quota_samples
-          WHERE five_hour_resets_at >= ${fromIso}::timestamptz AND five_hour_resets_at <= now()
-            AND sampled_at < five_hour_resets_at
-            AND sampled_at >= ${fromIso}::timestamptz - interval '5 hours'
-          GROUP BY 1, 2, 3
-          UNION ALL
-          SELECT account, 'seven_day', date_trunc('minute', seven_day_resets_at),
-                 (array_agg(seven_day_pct ORDER BY sampled_at DESC) FILTER (WHERE seven_day_pct IS NOT NULL))[1],
-                 max(sampled_at) FILTER (WHERE seven_day_pct IS NOT NULL)
-          FROM usage.quota_samples
-          WHERE seven_day_resets_at >= ${fromIso}::timestamptz AND seven_day_resets_at <= now()
-            AND sampled_at < seven_day_resets_at
-            AND sampled_at >= ${fromIso}::timestamptz - interval '7 days'
-          GROUP BY 1, 2, 3
-        )
-        , n AS (
-          SELECT w.*, lead(w.reset_at) OVER (PARTITION BY w.account, w.win ORDER BY w.reset_at) AS next_reset
-          FROM w
-        )
-        SELECT n.account, n.win, n.reset_at, n.pct, n.last_sample,
-               CASE WHEN n.win = 'five_hour' THEN (
-                 SELECT min(p.ts) FROM usage.account_picks p
-                 WHERE p.picked = n.account AND p.ts >= n.reset_at
-                   AND p.ts < COALESCE(n.next_reset, now())
-               ) END AS first_pick
-        FROM n
-        ORDER BY n.reset_at, n.account, n.win
-      `)
-      const iso = (v: unknown) =>
-        v === null || v === undefined ? null : new Date(v as string).toISOString()
-      const windows: QuotaWindow[] = (rows as unknown as Array<Record<string, unknown>>).map(
-        (r) => {
-          const resetAt = iso(r['reset_at'])!
-          const pct = r['pct'] === null || r['pct'] === undefined ? null : Number(r['pct'])
-          const firstPickAt = iso(r['first_pick'])
-          return {
-            account: String(r['account']),
-            window: r['win'] === 'five_hour' ? 'five_hour' : 'seven_day',
-            resetAt,
-            pctAtReset: pct,
-            unusedPct: pct === null ? null : Math.max(0, 100 - pct),
-            lastSampleAt: iso(r['last_sample']),
-            firstPickAt,
-            minutesToFirstPick:
-              firstPickAt === null
-                ? null
-                : (Date.parse(firstPickAt) - Date.parse(resetAt)) / 60_000,
-          }
-        },
-      )
-      return { windows, summary: windowSummary(windows) }
+      SELECT ts, lane, picked, reason, stale, snapshot
+      FROM usage.account_picks
+      WHERE ts >= ${fromIso}::timestamptz AND ts <= now()
+      ORDER BY ts
+    `)
+      return {
+        picks: (
+          rows as unknown as Array<{
+            ts: string | Date
+            lane: string
+            picked: string
+            reason: string
+            stale: boolean
+            snapshot: unknown
+          }>
+        ).map((r) => ({
+          ts: new Date(r.ts).toISOString(),
+          lane: r.lane,
+          picked: r.picked,
+          reason: r.reason,
+          stale: r.stale,
+          snapshot: snapshotOf(r.snapshot),
+        })),
+      }
     },
+  )
+  .get(
+    '/routing/windows',
     {
       query: z.object({ hours: z.coerce.number().int().min(1).max(2160).default(504) }),
       response: {
@@ -490,5 +431,64 @@ export const usageQuotaRoutes = new Elysia()
           'One row per account and quota window (from `usage.quota_samples` and `usage.account_picks`) (five_hour | seven_day) that reset in the last ?hours=1..2160 (default 504 = 21 d): pctAtReset is the percent used in the last sample before the reset (lastSampleAt says how old it was), unusedPct = 100 − pctAtReset (capacity that expired unused). For five_hour windows, firstPickAt / minutesToFirstPick is the first picker decision for that account at or after the reset and before the account’s next 5 h reset (null: not picked in that span), so one pick never counts for two windows. `summary` aggregates per account and window: resets, median/mean unused percent, median minutes to the first pick, and five-hour resets never picked after. A window only appears once a sample reported its reset instant.',
         security: [{ BearerAuth: [] }],
       },
+    },
+    async ({ query }) => {
+      const fromIso = new Date(Date.now() - query.hours * 3_600_000).toISOString()
+      const rows = await db.execute(sql`
+      WITH w AS (
+        SELECT account, 'five_hour' AS win, date_trunc('minute', five_hour_resets_at) AS reset_at,
+               (array_agg(five_hour_pct ORDER BY sampled_at DESC) FILTER (WHERE five_hour_pct IS NOT NULL))[1] AS pct,
+               max(sampled_at) FILTER (WHERE five_hour_pct IS NOT NULL) AS last_sample
+        FROM usage.quota_samples
+        WHERE five_hour_resets_at >= ${fromIso}::timestamptz AND five_hour_resets_at <= now()
+          AND sampled_at < five_hour_resets_at
+          AND sampled_at >= ${fromIso}::timestamptz - interval '5 hours'
+        GROUP BY 1, 2, 3
+        UNION ALL
+        SELECT account, 'seven_day', date_trunc('minute', seven_day_resets_at),
+               (array_agg(seven_day_pct ORDER BY sampled_at DESC) FILTER (WHERE seven_day_pct IS NOT NULL))[1],
+               max(sampled_at) FILTER (WHERE seven_day_pct IS NOT NULL)
+        FROM usage.quota_samples
+        WHERE seven_day_resets_at >= ${fromIso}::timestamptz AND seven_day_resets_at <= now()
+          AND sampled_at < seven_day_resets_at
+          AND sampled_at >= ${fromIso}::timestamptz - interval '7 days'
+        GROUP BY 1, 2, 3
+      )
+      , n AS (
+        SELECT w.*, lead(w.reset_at) OVER (PARTITION BY w.account, w.win ORDER BY w.reset_at) AS next_reset
+        FROM w
+      )
+      SELECT n.account, n.win, n.reset_at, n.pct, n.last_sample,
+             CASE WHEN n.win = 'five_hour' THEN (
+               SELECT min(p.ts) FROM usage.account_picks p
+               WHERE p.picked = n.account AND p.ts >= n.reset_at
+                 AND p.ts < COALESCE(n.next_reset, now())
+             ) END AS first_pick
+      FROM n
+      ORDER BY n.reset_at, n.account, n.win
+    `)
+      const iso = (v: unknown) =>
+        v === null || v === undefined ? null : new Date(v as string).toISOString()
+      const windows: QuotaWindow[] = (rows as unknown as Array<Record<string, unknown>>).map(
+        (r) => {
+          const resetAt = iso(r['reset_at'])!
+          const pct = r['pct'] === null || r['pct'] === undefined ? null : Number(r['pct'])
+          const firstPickAt = iso(r['first_pick'])
+          return {
+            account: String(r['account']),
+            window: r['win'] === 'five_hour' ? 'five_hour' : 'seven_day',
+            resetAt,
+            pctAtReset: pct,
+            unusedPct: pct === null ? null : Math.max(0, 100 - pct),
+            lastSampleAt: iso(r['last_sample']),
+            firstPickAt,
+            minutesToFirstPick:
+              firstPickAt === null
+                ? null
+                : (Date.parse(firstPickAt) - Date.parse(resetAt)) / 60_000,
+          }
+        },
+      )
+      return { windows, summary: windowSummary(windows) }
     },
   )

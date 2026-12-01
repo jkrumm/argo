@@ -38,6 +38,19 @@ const RecoverySeriesPointSchema = z.object({
 export const recoveryRoutes = new Elysia({ prefix: '/recovery' })
   .get(
     '',
+    {
+      query: WindowQuerySchema,
+      response: RecoverySnapshotSchema,
+      detail: {
+        tags: ['Garmin Health'],
+        summary: 'Recovery score snapshot for most recent date in window',
+        description:
+          "Weighted composite: HRV (40%) + Sleep (35%) + RHR (25%), with strain-debt penalty from yesterday's activity score. " +
+          'Ceiling = 90th percentile of activity scores in window (floored at 500). ' +
+          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
 
@@ -110,22 +123,21 @@ export const recoveryRoutes = new Elysia({ prefix: '/recovery' })
         penalty: result.penalty,
       }
     },
-    {
-      query: WindowQuerySchema,
-      response: RecoverySnapshotSchema,
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'Recovery score snapshot for most recent date in window',
-        description:
-          "Weighted composite: HRV (40%) + Sleep (35%) + RHR (25%), with strain-debt penalty from yesterday's activity score. " +
-          'Ceiling = 90th percentile of activity scores in window (floored at 500). ' +
-          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/series',
+    {
+      query: WindowQuerySchema,
+      response: z.object({ points: z.array(RecoverySeriesPointSchema) }),
+      detail: {
+        tags: ['Garmin Health'],
+        summary: 'Daily recovery score series for charting',
+        description:
+          'One recovery score per day in the window. Uses window-wide HRV/RHR baselines and 90th-percentile ' +
+          'activity ceiling for strain-debt. Includes sleep score and body battery high for chart context.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
 
@@ -158,17 +170,5 @@ export const recoveryRoutes = new Elysia({ prefix: '/recovery' })
       }))
 
       return { points: recoveryScoreSeries(input) }
-    },
-    {
-      query: WindowQuerySchema,
-      response: z.object({ points: z.array(RecoverySeriesPointSchema) }),
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'Daily recovery score series for charting',
-        description:
-          'One recovery score per day in the window. Uses window-wide HRV/RHR baselines and 90th-percentile ' +
-          'activity ceiling for strain-debt. Includes sleep score and body battery high for chart context.',
-        security: [{ BearerAuth: [] }],
-      },
     },
   )

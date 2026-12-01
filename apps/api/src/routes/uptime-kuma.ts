@@ -56,14 +56,18 @@ const SnapshotSchema = z.object({
 
 export const uptimeKumaRoutes = new Elysia({ prefix: '/uptime-kuma' })
 
-  .get('/monitors', () => uptimeKumaClient.getSnapshot(), {
-    response: SnapshotSchema,
-    detail: {
-      tags: ['Infrastructure'],
-      summary: 'Live UptimeKuma monitor snapshot (held in memory via long-lived socket)',
-      description:
-        'Returns the in-memory snapshot maintained by a persistent socket.io connection to UptimeKuma. ' +
-        'Includes a `status` field (warming|ready|stale) and `lastUpdatedAt` so callers can reason about freshness.',
-      security: [{ BearerAuth: [] }],
+  .get(
+    '/monitors',
+    {
+      response: SnapshotSchema,
+      detail: {
+        tags: ['Infrastructure'],
+        summary: 'Live UptimeKuma monitor snapshot (held in memory via long-lived socket)',
+        description:
+          'Returns the in-memory snapshot maintained by a persistent socket.io connection to UptimeKuma. ' +
+          'Includes a `status` field (warming|ready|stale) and `lastUpdatedAt` so callers can reason about freshness.',
+        security: [{ BearerAuth: [] }],
+      },
     },
-  })
+    () => uptimeKumaClient.getSnapshot(),
+  )

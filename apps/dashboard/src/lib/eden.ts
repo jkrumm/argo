@@ -1,4 +1,4 @@
-import { treaty } from '@elysiajs/eden'
+import { treaty } from '@elysia/eden'
 import type { App } from '@argo/api'
 import { getToken } from './auth'
 import { apiBase } from './api-base'

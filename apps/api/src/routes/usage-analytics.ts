@@ -86,52 +86,6 @@ function foldFlow(rows: FlowRow[], lens: 'cost' | 'tokens', top: number): FlowRo
 
 export const usageAnalyticsRoutes = new Elysia().get(
   '/flow',
-  async ({ query }) => {
-    const { fromIso, toIso } = resolveRange(query.range)
-    const filterSql = buildFilterSql({
-      sources: toArray(query.sources),
-      machines: toArray(query.machines),
-      billing: toArray(query.billing),
-      workspace: toArray(query.workspace),
-      account: toArray(query.account),
-      iuKey: toArray(query.iuKey),
-      payer: toArray(query.payer),
-      project: toArray(query.project),
-    })
-    const raw = rowsOf<Record<string, unknown>>(
-      await db.execute(sql`
-          SELECT
-            source,
-            COALESCE(sub_tool, ${UNSET_TOOL}) AS sub_tool,
-            COALESCE(model_norm, ${UNKNOWN_MODEL}) AS model,
-            COALESCE(SUM(cost_usd), 0)::float AS cost,
-            COALESCE(SUM(input_tokens::bigint), 0)::float AS input,
-            COALESCE(SUM(output_tokens::bigint), 0)::float AS output,
-            COALESCE(SUM(cache_read_tokens::bigint), 0)::float AS cache_read,
-            COALESCE(SUM(cache_write_tokens::bigint), 0)::float AS cache_write,
-            COALESCE(SUM(reasoning_tokens::bigint), 0)::float AS reasoning,
-            COUNT(*)::int AS calls
-          FROM ${USAGE_ROWS}
-          WHERE ts >= ${fromIso} AND ts <= ${toIso}
-            ${filterSql}
-          GROUP BY source, 2, 3
-        `),
-    )
-    const rows: FlowRow[] = raw.map((r) => ({
-      source: String(r['source']),
-      subTool: String(r['sub_tool']),
-      model: String(r['model']),
-      cost: Number(r['cost']),
-      input: Number(r['input']),
-      output: Number(r['output']),
-      cacheRead: Number(r['cache_read']),
-      cacheWrite: Number(r['cache_write']),
-      reasoning: Number(r['reasoning']),
-      calls: Number(r['calls']),
-    }))
-    const total = rows.reduce((sum, r) => sum + lensValue(r, query.lens), 0)
-    return { total, rows: foldFlow(rows, query.lens, query.top) }
-  },
   {
     query: z.object({
       range: RangeEnum.default('30d'),
@@ -154,5 +108,51 @@ export const usageAnalyticsRoutes = new Elysia().get(
         'One row per (source, sub_tool, model_norm) with cost, the four token classes (input is fresh uncached input, output excludes reasoning, cache-read and cache-write are separate) and call count. ?lens=cost|tokens picks the ranking and `total`: dollars, or all token classes including cache-read. At most ?top rows (default 200): the tail is summed into one trailing row named "other" so the rows still add up to the total. A NULL sub_tool reads "(unset)", a NULL model "(unknown model)". Filters as /usage/timeseries (incl. iuKey[]).',
       security: [{ BearerAuth: [] }],
     },
+  },
+  async ({ query }) => {
+    const { fromIso, toIso } = resolveRange(query.range)
+    const filterSql = buildFilterSql({
+      sources: toArray(query.sources),
+      machines: toArray(query.machines),
+      billing: toArray(query.billing),
+      workspace: toArray(query.workspace),
+      account: toArray(query.account),
+      iuKey: toArray(query.iuKey),
+      payer: toArray(query.payer),
+      project: toArray(query.project),
+    })
+    const raw = rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT
+          source,
+          COALESCE(sub_tool, ${UNSET_TOOL}) AS sub_tool,
+          COALESCE(model_norm, ${UNKNOWN_MODEL}) AS model,
+          COALESCE(SUM(cost_usd), 0)::float AS cost,
+          COALESCE(SUM(input_tokens::bigint), 0)::float AS input,
+          COALESCE(SUM(output_tokens::bigint), 0)::float AS output,
+          COALESCE(SUM(cache_read_tokens::bigint), 0)::float AS cache_read,
+          COALESCE(SUM(cache_write_tokens::bigint), 0)::float AS cache_write,
+          COALESCE(SUM(reasoning_tokens::bigint), 0)::float AS reasoning,
+          COUNT(*)::int AS calls
+        FROM ${USAGE_ROWS}
+        WHERE ts >= ${fromIso} AND ts <= ${toIso}
+          ${filterSql}
+        GROUP BY source, 2, 3
+      `),
+    )
+    const rows: FlowRow[] = raw.map((r) => ({
+      source: String(r['source']),
+      subTool: String(r['sub_tool']),
+      model: String(r['model']),
+      cost: Number(r['cost']),
+      input: Number(r['input']),
+      output: Number(r['output']),
+      cacheRead: Number(r['cache_read']),
+      cacheWrite: Number(r['cache_write']),
+      reasoning: Number(r['reasoning']),
+      calls: Number(r['calls']),
+    }))
+    const total = rows.reduce((sum, r) => sum + lensValue(r, query.lens), 0)
+    return { total, rows: foldFlow(rows, query.lens, query.top) }
   },
 )

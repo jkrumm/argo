@@ -95,12 +95,6 @@ export function createRefreshRoute({
 } = {}) {
   return new Elysia().post(
     '/refresh',
-    async () => {
-      const running = refresh()
-      const status = await readStatus()
-      // The run's own `in_progress=1` write may not have landed yet.
-      return running ? { ...status, in_progress: true } : status
-    },
     {
       response: SyncStatusSchema,
       detail: {
@@ -111,12 +105,33 @@ export function createRefreshRoute({
         security: [{ BearerAuth: [] }],
       },
     },
+    async () => {
+      const running = refresh()
+      const status = await readStatus()
+      // The run's own `in_progress=1` write may not have landed yet.
+      return running ? { ...status, in_progress: true } : status
+    },
   )
 }
 
 export const dailyMetricsRoutes = new Elysia({ prefix: '/daily-metrics' })
   .get(
     '/summary',
+    {
+      query: WindowQuerySchema,
+      response: DailyMetricsSummarySchema,
+      detail: {
+        tags: ['Garmin Health'],
+        summary: 'Daily metrics health summary',
+        description:
+          'Server-computed rolling stats for HRV, resting HR, sleep score, and stress. ' +
+          'ma7 = average of the 7 most-recent non-null values in the window; ma30 = 30 most-recent. ' +
+          'Trend: ma7 vs ma30 — if ma7 > ma30 by >0.5% → "up"; if ma7 < ma30 by >0.5% → "down"; else "flat". ' +
+          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
+          'Example: GET /daily-metrics/summary?window=30d',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
 
@@ -139,24 +154,22 @@ export const dailyMetricsRoutes = new Elysia({ prefix: '/daily-metrics' })
         stress: computeStats(rows.map((r) => r.avg_stress)),
       }
     },
-    {
-      query: WindowQuerySchema,
-      response: DailyMetricsSummarySchema,
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'Daily metrics health summary',
-        description:
-          'Server-computed rolling stats for HRV, resting HR, sleep score, and stress. ' +
-          'ma7 = average of the 7 most-recent non-null values in the window; ma30 = 30 most-recent. ' +
-          'Trend: ma7 vs ma30 — if ma7 > ma30 by >0.5% → "up"; if ma7 < ma30 by >0.5% → "down"; else "flat". ' +
-          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
-          'Example: GET /daily-metrics/summary?window=30d',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/series',
+    {
+      query: WindowQuerySchema,
+      response: z.object({ points: z.array(DailyMetricsSeriesPointSchema) }),
+      detail: {
+        tags: ['Garmin Health'],
+        summary: 'Daily metrics time series',
+        description:
+          'One data point per day for charting HRV, resting HR, sleep score, stress, steps, active kcal, and sleep duration. ' +
+          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
+          'Example: GET /daily-metrics/series?window=90d',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
 
@@ -223,28 +236,19 @@ export const dailyMetricsRoutes = new Elysia({ prefix: '/daily-metrics' })
         })),
       }
     },
+  )
+  .get(
+    '/sync-status',
     {
-      query: WindowQuerySchema,
-      response: z.object({ points: z.array(DailyMetricsSeriesPointSchema) }),
+      response: SyncStatusSchema,
       detail: {
         tags: ['Garmin Health'],
-        summary: 'Daily metrics time series',
+        summary: 'Get garmin-sync state',
         description:
-          'One data point per day for charting HRV, resting HR, sleep score, stress, steps, active kcal, and sleep duration. ' +
-          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
-          'Example: GET /daily-metrics/series?window=90d',
+          'Returns the state of garmin-sync: whether a sync is currently running (in_progress), and timestamps + status of the last run. A sync runs every 6 hours and on POST /daily-metrics/refresh, which starts it at once; refresh_requested is no longer queued and stays false. Use this to gate UI buttons or to verify a refresh actually ran.',
         security: [{ BearerAuth: [] }],
       },
     },
+    async () => readSyncStatus(),
   )
-  .get('/sync-status', async () => readSyncStatus(), {
-    response: SyncStatusSchema,
-    detail: {
-      tags: ['Garmin Health'],
-      summary: 'Get garmin-sync state',
-      description:
-        'Returns the state of garmin-sync: whether a sync is currently running (in_progress), and timestamps + status of the last run. A sync runs every 6 hours and on POST /daily-metrics/refresh, which starts it at once; refresh_requested is no longer queued and stays false. Use this to gate UI buttons or to verify a refresh actually ran.',
-      security: [{ BearerAuth: [] }],
-    },
-  })
   .use(createRefreshRoute())

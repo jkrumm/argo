@@ -20,7 +20,7 @@ const secretDigest = digest(env.API_SECRET)
 // Authorization header directly because the `bearer` plugin derives its value
 // after `transform`.
 export const authGuard = new Elysia({ name: 'auth' }).onTransform(
-  { as: 'scoped' },
+  'plugin',
   ({ request, status }) => {
     const header = request.headers.get('authorization')
     const token = header?.startsWith('Bearer ') ? header.slice(7) : null

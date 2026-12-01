@@ -61,10 +61,6 @@ const SummarySchema = z.object({
 export const readingRoutes = new Elysia({ prefix: '/reading' })
   .get(
     '',
-    async () => {
-      await pullStatsForPageOpen()
-      return buildReadingShelf()
-    },
     {
       response: {
         200: z.object({
@@ -80,9 +76,38 @@ export const readingRoutes = new Elysia({ prefix: '/reading' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async () => {
+      await pullStatsForPageOpen()
+      return buildReadingShelf()
+    },
   )
   .get(
     '/unmatched',
+    {
+      response: {
+        200: z.object({
+          unmatched: z.array(
+            z.object({
+              bookKey: z.string(),
+              readingTitle: z.string().nullable(),
+              readingAuthor: z.string().nullable(),
+              currentPercent: z.number(),
+              candidateBookId: z.number().int().nullable(),
+              candidateTitle: z.string().nullable(),
+              candidateAuthors: z.array(z.string()),
+              candidateCoverUrl: z.string().nullable(),
+            }),
+          ),
+        }),
+      },
+      detail: {
+        tags: ['Reading'],
+        summary: 'List unconfirmed book matches',
+        description:
+          'Returns reading-stat rows whose book_sync_map entry has confirmed=0 — books the matcher found a Hardcover candidate for but could not auto-confirm, plus books with no candidate at all. Includes the telemetry title/author and the candidate book metadata. Use `POST /reading/match` to confirm a specific entry. Ordered by most-recently-read first.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async () => {
       const rows = await db
         .select({
@@ -115,49 +140,42 @@ export const readingRoutes = new Elysia({ prefix: '/reading' })
         })),
       }
     },
+  )
+  .post(
+    '/sync',
     {
       response: {
         200: z.object({
-          unmatched: z.array(
-            z.object({
-              bookKey: z.string(),
-              readingTitle: z.string().nullable(),
-              readingAuthor: z.string().nullable(),
-              currentPercent: z.number(),
-              candidateBookId: z.number().int().nullable(),
-              candidateTitle: z.string().nullable(),
-              candidateAuthors: z.array(z.string()),
-              candidateCoverUrl: z.string().nullable(),
-            }),
-          ),
+          upserted: z.number().int().describe('Shelf rows pulled from Hardcover and upserted'),
+          errors: z.number().int().describe('Errors encountered during the sync run'),
         }),
       },
       detail: {
         tags: ['Reading'],
-        summary: 'List unconfirmed book matches',
+        summary: 'Trigger a Hardcover shelf sync',
         description:
-          'Returns reading-stat rows whose book_sync_map entry has confirmed=0 — books the matcher found a Hardcover candidate for but could not auto-confirm, plus books with no candidate at all. Includes the telemetry title/author and the candidate book metadata. Use `POST /reading/match` to confirm a specific entry. Ordered by most-recently-read first.',
+          'Runs the Hardcover shelf pull on demand — the same job the daily cron runs — and upserts books and shelf rows into the read-model. Idempotent and guarded against concurrent runs (a run already in progress is skipped). Returns the number of shelf rows processed and any errors. Use this to reflect Hardcover changes immediately instead of waiting for the scheduled sync.',
         security: [{ BearerAuth: [] }],
       },
     },
+    async () => runHardcoverSync(),
   )
-  .post('/sync', async () => runHardcoverSync(), {
-    response: {
-      200: z.object({
-        upserted: z.number().int().describe('Shelf rows pulled from Hardcover and upserted'),
-        errors: z.number().int().describe('Errors encountered during the sync run'),
-      }),
-    },
-    detail: {
-      tags: ['Reading'],
-      summary: 'Trigger a Hardcover shelf sync',
-      description:
-        'Runs the Hardcover shelf pull on demand — the same job the daily cron runs — and upserts books and shelf rows into the read-model. Idempotent and guarded against concurrent runs (a run already in progress is skipped). Returns the number of shelf rows processed and any errors. Use this to reflect Hardcover changes immediately instead of waiting for the scheduled sync.',
-      security: [{ BearerAuth: [] }],
-    },
-  })
   .post(
     '/match',
+    {
+      body: z.object({ bookKey: z.string() }),
+      response: {
+        200: z.object({ confirmed: z.boolean(), bookKey: z.string() }),
+        404: z.object({ confirmed: z.boolean(), bookKey: z.string(), error: z.string() }),
+      },
+      detail: {
+        tags: ['Reading'],
+        summary: 'Confirm a book match',
+        description:
+          'Sets confirmed=1 on the book_sync_map row for the given bookKey, promoting the candidate Hardcover book to a confirmed match. The next reconcile run will then write status/date back to Hardcover. Returns 404 if the bookKey has no map entry or no candidate was found by the matcher.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ body, set }) => {
       const existing = await db
         .select({
@@ -188,19 +206,5 @@ export const readingRoutes = new Elysia({ prefix: '/reading' })
         .where(eq(bookSyncMap.book_key, body.bookKey))
 
       return { confirmed: true, bookKey: body.bookKey }
-    },
-    {
-      body: z.object({ bookKey: z.string() }),
-      response: {
-        200: z.object({ confirmed: z.boolean(), bookKey: z.string() }),
-        404: z.object({ confirmed: z.boolean(), bookKey: z.string(), error: z.string() }),
-      },
-      detail: {
-        tags: ['Reading'],
-        summary: 'Confirm a book match',
-        description:
-          'Sets confirmed=1 on the book_sync_map row for the given bookKey, promoting the candidate Hardcover book to a confirmed match. The next reconcile run will then write status/date back to Hardcover. Returns 404 if the bookKey has no map entry or no candidate was found by the matcher.',
-        security: [{ BearerAuth: [] }],
-      },
     },
   )

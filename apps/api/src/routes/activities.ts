@@ -34,6 +34,27 @@ const ActivitySchema = z.object({
 
 export const activitiesRoutes = new Elysia({ prefix: '/activities' }).get(
   '',
+  {
+    query: z.object({
+      page: z.coerce.number().int().min(1).default(1).optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
+      sort: z.enum(['start_time_local', 'date', 'duration_sec', 'calories']).optional(),
+      order: z.enum(['asc', 'desc']).default('desc').optional(),
+      dateFrom: z.string().optional(),
+      dateTo: z.string().optional(),
+    }),
+    response: z.object({
+      data: z.array(ActivitySchema),
+      total: z.number().int(),
+    }),
+    detail: {
+      tags: ['Garmin Health'],
+      summary: 'List Garmin activities',
+      description:
+        'Returns paginated Garmin activity sessions (raw events, not per-day rollups). Each row has start time, type, duration, distance, calories, heart-rate zones, and training-effect labels. `page` is 1-indexed, `limit` ≤ 200. Filter by dateFrom/dateTo (YYYY-MM-DD). Sort: start_time_local (default), date, duration_sec, calories.',
+      security: [{ BearerAuth: [] }],
+    },
+  },
   async ({ query }) => {
     const page = query.page ?? 1
     const limit = query.limit ?? 50
@@ -68,26 +89,5 @@ export const activitiesRoutes = new Elysia({ prefix: '/activities' }).get(
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
-  },
-  {
-    query: z.object({
-      page: z.coerce.number().int().min(1).default(1).optional(),
-      limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
-      sort: z.enum(['start_time_local', 'date', 'duration_sec', 'calories']).optional(),
-      order: z.enum(['asc', 'desc']).default('desc').optional(),
-      dateFrom: z.string().optional(),
-      dateTo: z.string().optional(),
-    }),
-    response: z.object({
-      data: z.array(ActivitySchema),
-      total: z.number().int(),
-    }),
-    detail: {
-      tags: ['Garmin Health'],
-      summary: 'List Garmin activities',
-      description:
-        'Returns paginated Garmin activity sessions (raw events, not per-day rollups). Each row has start time, type, duration, distance, calories, heart-rate zones, and training-effect labels. `page` is 1-indexed, `limit` ≤ 200. Filter by dateFrom/dateTo (YYYY-MM-DD). Sort: start_time_local (default), date, duration_sec, calories.',
-      security: [{ BearerAuth: [] }],
-    },
   },
 )

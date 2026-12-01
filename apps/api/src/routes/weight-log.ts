@@ -56,6 +56,24 @@ const WeightLogSummarySchema = z.object({
 export const weightLogRoutes = new Elysia({ prefix: '/weight-log' })
   .get(
     '/summary',
+    {
+      query: WindowQuerySchema,
+      response: WeightLogSummarySchema,
+      detail: {
+        tags: ['Garmin Health'],
+        summary: 'Body weight summary',
+        description:
+          'Server-computed rolling weight stats, folded to one entry per calendar day ' +
+          '(same-day weigh-ins are averaged) before any average or delta is computed. ' +
+          'ma7/ma30 = average of most-recent 7/30 daily entries. ' +
+          'weeklyDelta = latest − oldest within last 7 daily entries (positive = gaining). ' +
+          'monthlyDelta = latest − oldest within last 30 daily entries. ' +
+          'Trend: ma7 vs ma30 — up >0.5% = gaining, down >0.5% = losing. ' +
+          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
+          'Example: GET /weight-log/summary?window=90d',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
 
@@ -108,44 +126,9 @@ export const weightLogRoutes = new Elysia({ prefix: '/weight-log' })
 
       return { ...stats, weeklyDelta, monthlyDelta, kgPerWeek, phase, intensity }
     },
-    {
-      query: WindowQuerySchema,
-      response: WeightLogSummarySchema,
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'Body weight summary',
-        description:
-          'Server-computed rolling weight stats, folded to one entry per calendar day ' +
-          '(same-day weigh-ins are averaged) before any average or delta is computed. ' +
-          'ma7/ma30 = average of most-recent 7/30 daily entries. ' +
-          'weeklyDelta = latest − oldest within last 7 daily entries (positive = gaining). ' +
-          'monthlyDelta = latest − oldest within last 30 daily entries. ' +
-          'Trend: ma7 vs ma30 — up >0.5% = gaining, down >0.5% = losing. ' +
-          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
-          'Example: GET /weight-log/summary?window=90d',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/series',
-    async ({ query }) => {
-      const { from: fromStr, to: toStr } = parseDateWindow(query)
-
-      const rawRows = await db
-        .select({ date: weightLog.date, weight_kg: weightLog.weight_kg })
-        .from(weightLog)
-        .where(and(gte(weightLog.date, fromStr), lte(weightLog.date, toStr)))
-        .orderBy(asc(weightLog.date))
-
-      // Multiple weigh-ins on the same calendar day are averaged into one point —
-      // `weightLog` has no unique index on `date`, and without this fold two
-      // same-day rows would silently collapse onto one x position in the chart
-      // (last write wins) with no error or warning.
-      const points = foldWeightByDate(rawRows).map((r) => ({ date: r.date, weightKg: r.weight_kg }))
-
-      return { points }
-    },
     {
       query: WindowQuerySchema,
       response: z.object({
@@ -167,18 +150,26 @@ export const weightLogRoutes = new Elysia({ prefix: '/weight-log' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query }) => {
+      const { from: fromStr, to: toStr } = parseDateWindow(query)
+
+      const rawRows = await db
+        .select({ date: weightLog.date, weight_kg: weightLog.weight_kg })
+        .from(weightLog)
+        .where(and(gte(weightLog.date, fromStr), lte(weightLog.date, toStr)))
+        .orderBy(asc(weightLog.date))
+
+      // Multiple weigh-ins on the same calendar day are averaged into one point —
+      // `weightLog` has no unique index on `date`, and without this fold two
+      // same-day rows would silently collapse onto one x position in the chart
+      // (last write wins) with no error or warning.
+      const points = foldWeightByDate(rawRows).map((r) => ({ date: r.date, weightKg: r.weight_kg }))
+
+      return { points }
+    },
   )
   .post(
     '',
-    async ({ body, set }) => {
-      const [result] = await db
-        .insert(weightLog)
-        .values({ date: body.date, weight_kg: body.weight_kg })
-        .onConflictDoUpdate({ target: weightLog.date, set: { weight_kg: body.weight_kg } })
-        .returning({ id: weightLog.id })
-      set.status = 201
-      return { id: result!.id }
-    },
     {
       body: z.object({
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -194,5 +185,14 @@ export const weightLogRoutes = new Elysia({ prefix: '/weight-log' })
           '(one entry per day; later submits replace earlier ones). Otherwise a new row is inserted and its id returned.',
         security: [{ BearerAuth: [] }],
       },
+    },
+    async ({ body, set }) => {
+      const [result] = await db
+        .insert(weightLog)
+        .values({ date: body.date, weight_kg: body.weight_kg })
+        .onConflictDoUpdate({ target: weightLog.date, set: { weight_kg: body.weight_kg } })
+        .returning({ id: weightLog.id })
+      set.status = 201
+      return { id: result!.id }
     },
   )

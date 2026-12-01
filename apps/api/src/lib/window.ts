@@ -1,5 +1,4 @@
 import { t } from 'elysia'
-import { FormatRegistry } from 'elysia/type-system'
 import { z } from 'zod'
 import { DATE_RE, addDays, isCalendarDate, localDate } from './local-date.js'
 
@@ -26,10 +25,12 @@ export const WindowQuerySchema = z.object({
 })
 
 // Spike S2: the same query on Elysia's `t`, beside the Zod one the other routes keep.
-FormatRegistry.Set('calendar-date', isCalendarDate)
-
 const DateParamT = (what: string) =>
-  t.String({ pattern: DATE_RE.source, format: 'calendar-date', description: what })
+  t.Refine(
+    t.String({ pattern: DATE_RE.source, description: what }),
+    isCalendarDate,
+    () => 'must be a real calendar date',
+  )
 
 export const WindowQueryT = t.Object({
   window: t.Optional(

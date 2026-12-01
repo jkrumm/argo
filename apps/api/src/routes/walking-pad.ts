@@ -282,6 +282,26 @@ async function recomputeAchievements(
 export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
   .post(
     '/sessions',
+    {
+      body: WalkingPadSessionInputSchema,
+      response: {
+        200: z.object({
+          uuid: z.string().uuid(),
+          achievements: z.array(NewAchievementSchema),
+        }),
+        201: z.object({
+          uuid: z.string().uuid(),
+          achievements: z.array(NewAchievementSchema),
+        }),
+      },
+      detail: {
+        tags: ['WalkingPad'],
+        summary: 'Upsert a WalkingPad session',
+        description:
+          'Idempotent insert-or-replace keyed on `uuid`. Called by the `king-smith-walkingpad-mac` Go daemon to sync each closed treadmill session — a duplicate POST overwrites the row (the daemon is the source of truth and may re-emit totals after a crash mid-flush). Returns 201 on first insert, 200 when the row already existed. Per-second sample rows are not synced — they stay in the daemon-local SQLite. Timestamps must be UTC ISO 8601 with a `Z` suffix. The response also includes any new achievements unlocked by this session (first_walk, longest_*, streak_*, distance_milestone_*, weekly_distance_pr, …) — the dashboard polls GET /walking-pad/achievements to surface them. For reads use GET /walking-pad/sessions (paginated list) or GET /walking-pad/sessions/summary (windowed totals).',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ body, set }) => {
       // Idempotent upsert on uuid — the daemon retries on transient failures.
       // A second POST with the same uuid overwrites the row (the daemon is the
@@ -319,39 +339,9 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
       set.status = existing.length === 0 ? 201 : 200
       return { uuid: body.uuid, achievements: achievements.map((a) => ({ ...a })) }
     },
-    {
-      body: WalkingPadSessionInputSchema,
-      response: {
-        200: z.object({
-          uuid: z.string().uuid(),
-          achievements: z.array(NewAchievementSchema),
-        }),
-        201: z.object({
-          uuid: z.string().uuid(),
-          achievements: z.array(NewAchievementSchema),
-        }),
-      },
-      detail: {
-        tags: ['WalkingPad'],
-        summary: 'Upsert a WalkingPad session',
-        description:
-          'Idempotent insert-or-replace keyed on `uuid`. Called by the `king-smith-walkingpad-mac` Go daemon to sync each closed treadmill session — a duplicate POST overwrites the row (the daemon is the source of truth and may re-emit totals after a crash mid-flush). Returns 201 on first insert, 200 when the row already existed. Per-second sample rows are not synced — they stay in the daemon-local SQLite. Timestamps must be UTC ISO 8601 with a `Z` suffix. The response also includes any new achievements unlocked by this session (first_walk, longest_*, streak_*, distance_milestone_*, weekly_distance_pr, …) — the dashboard polls GET /walking-pad/achievements to surface them. For reads use GET /walking-pad/sessions (paginated list) or GET /walking-pad/sessions/summary (windowed totals).',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .delete(
     '/sessions/:uuid',
-    async ({ params }) => {
-      const result = await db
-        .delete(walkingPadSessions)
-        .where(eq(walkingPadSessions.uuid, params.uuid))
-        .returning({ uuid: walkingPadSessions.uuid })
-      // Clear the live snapshot if it referenced the deleted row — mirrors the
-      // upsert path so the dashboard doesn't keep polling a ghost session.
-      if (liveSnapshot !== null && liveSnapshot.uuid === params.uuid) liveSnapshot = null
-      return { uuid: params.uuid, deleted: result.length > 0 }
-    },
     {
       params: z.object({ uuid: z.string().uuid() }),
       response: z.object({
@@ -368,9 +358,37 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ params }) => {
+      const result = await db
+        .delete(walkingPadSessions)
+        .where(eq(walkingPadSessions.uuid, params.uuid))
+        .returning({ uuid: walkingPadSessions.uuid })
+      // Clear the live snapshot if it referenced the deleted row — mirrors the
+      // upsert path so the dashboard doesn't keep polling a ghost session.
+      if (liveSnapshot !== null && liveSnapshot.uuid === params.uuid) liveSnapshot = null
+      return { uuid: params.uuid, deleted: result.length > 0 }
+    },
   )
   .get(
     '/sessions',
+    {
+      query: z.object({
+        page: z.coerce.number().int().min(1).default(1).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
+        order: z.enum(['asc', 'desc']).default('desc').optional(),
+      }),
+      response: z.object({
+        data: z.array(WalkingPadSessionSchema),
+        total: z.number().int(),
+      }),
+      detail: {
+        tags: ['WalkingPad'],
+        summary: 'List WalkingPad sessions',
+        description:
+          'Paginated list of closed treadmill sessions ordered by `started_at`. `page` is 1-indexed, `limit` ≤ 200, `order` defaults to `desc` (newest first). Each row is a single completed session as upserted by the daemon — there is no per-second sample data here. For aggregated totals over a date window use GET /walking-pad/sessions/summary; sessions are created by the daemon via POST /walking-pad/sessions.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const page = query.page ?? 1
       const limit = query.limit ?? 50
@@ -394,27 +412,20 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
     },
-    {
-      query: z.object({
-        page: z.coerce.number().int().min(1).default(1).optional(),
-        limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
-        order: z.enum(['asc', 'desc']).default('desc').optional(),
-      }),
-      response: z.object({
-        data: z.array(WalkingPadSessionSchema),
-        total: z.number().int(),
-      }),
-      detail: {
-        tags: ['WalkingPad'],
-        summary: 'List WalkingPad sessions',
-        description:
-          'Paginated list of closed treadmill sessions ordered by `started_at`. `page` is 1-indexed, `limit` ≤ 200, `order` defaults to `desc` (newest first). Each row is a single completed session as upserted by the daemon — there is no per-second sample data here. For aggregated totals over a date window use GET /walking-pad/sessions/summary; sessions are created by the daemon via POST /walking-pad/sessions.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/sessions/summary',
+    {
+      query: WindowQuerySchema,
+      response: WalkingPadSummarySchema,
+      detail: {
+        tags: ['WalkingPad'],
+        summary: 'WalkingPad session totals over a window',
+        description:
+          'Aggregated totals (session count, duration, distance, steps, kcal, mean session length) across closed sessions whose `started_at` falls inside the requested window. Accepts `?window=7d|30d|90d|all` (default 30d) or `?from=ISO&to=ISO`. `avg_session_min` is null when the window has no sessions. For individual session rows use GET /walking-pad/sessions. Example: GET /walking-pad/sessions/summary?window=7d',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from, to } = parseWindow(query)
       const rows = await db
@@ -449,20 +460,22 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
         avg_session_min,
       }
     },
-    {
-      query: WindowQuerySchema,
-      response: WalkingPadSummarySchema,
-      detail: {
-        tags: ['WalkingPad'],
-        summary: 'WalkingPad session totals over a window',
-        description:
-          'Aggregated totals (session count, duration, distance, steps, kcal, mean session length) across closed sessions whose `started_at` falls inside the requested window. Accepts `?window=7d|30d|90d|all` (default 30d) or `?from=ISO&to=ISO`. `avg_session_min` is null when the window has no sessions. For individual session rows use GET /walking-pad/sessions. Example: GET /walking-pad/sessions/summary?window=7d',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/sessions/series',
+    {
+      query: WindowQuerySchema.extend({
+        bucket: z.enum(['day', 'week']).default('day').optional(),
+      }),
+      response: SeriesResponseSchema,
+      detail: {
+        tags: ['WalkingPad'],
+        summary: 'WalkingPad time-bucketed series for charts',
+        description:
+          'Per-day or per-week aggregates across the requested window: sessions, duration_s, distance_m, steps, kcal, distance-weighted avg_speed_kmh. Empty buckets are returned with zero counts so charts can render gaps explicitly. Both buckets key on YYYY-MM-DD: `bucket=day` is the day, `bucket=week` is the Monday week-start of each Mon–Sun calendar week. Use this for daily-activity bars, weekly-volume bars, pace-trend lines, and sparkline grids.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from, to } = parseWindow(query)
       const bucket = query.bucket ?? 'day'
@@ -478,35 +491,9 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
       const points = bucketSessions(rows as WalkingPadSessionRow[], bucket, from, to)
       return { bucket, points }
     },
-    {
-      query: WindowQuerySchema.extend({
-        bucket: z.enum(['day', 'week']).default('day').optional(),
-      }),
-      response: SeriesResponseSchema,
-      detail: {
-        tags: ['WalkingPad'],
-        summary: 'WalkingPad time-bucketed series for charts',
-        description:
-          'Per-day or per-week aggregates across the requested window: sessions, duration_s, distance_m, steps, kcal, distance-weighted avg_speed_kmh. Empty buckets are returned with zero counts so charts can render gaps explicitly. Both buckets key on YYYY-MM-DD: `bucket=day` is the day, `bucket=week` is the Monday week-start of each Mon–Sun calendar week. Use this for daily-activity bars, weekly-volume bars, pace-trend lines, and sparkline grids.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/sessions/hour-of-day',
-    async ({ query }) => {
-      const { from, to } = parseWindow(query)
-      const rows = await db
-        .select()
-        .from(walkingPadSessions)
-        .where(
-          and(
-            gte(walkingPadSessions.started_at, from.toISOString()),
-            lte(walkingPadSessions.started_at, to.toISOString()),
-          ),
-        )
-      return hourOfDayMatrix(rows as WalkingPadSessionRow[])
-    },
     {
       query: WindowQuerySchema,
       response: z.object({
@@ -521,12 +508,8 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
         security: [{ BearerAuth: [] }],
       },
     },
-  )
-  .get(
-    '/sessions/length-histogram',
     async ({ query }) => {
       const { from, to } = parseWindow(query)
-      const metric = (query.metric ?? 'duration') as SessionHistogramMetric
       const rows = await db
         .select()
         .from(walkingPadSessions)
@@ -536,11 +519,11 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
             lte(walkingPadSessions.started_at, to.toISOString()),
           ),
         )
-      return {
-        metric,
-        buckets: sessionDistributionHistogram(rows as WalkingPadSessionRow[], metric),
-      }
+      return hourOfDayMatrix(rows as WalkingPadSessionRow[])
     },
+  )
+  .get(
+    '/sessions/length-histogram',
     {
       query: WindowQuerySchema.extend({
         metric: z
@@ -560,9 +543,37 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query }) => {
+      const { from, to } = parseWindow(query)
+      const metric = (query.metric ?? 'duration') as SessionHistogramMetric
+      const rows = await db
+        .select()
+        .from(walkingPadSessions)
+        .where(
+          and(
+            gte(walkingPadSessions.started_at, from.toISOString()),
+            lte(walkingPadSessions.started_at, to.toISOString()),
+          ),
+        )
+      return {
+        metric,
+        buckets: sessionDistributionHistogram(rows as WalkingPadSessionRow[], metric),
+      }
+    },
   )
   .get(
     '/sessions/heroes',
+    {
+      query: WindowQuerySchema,
+      response: HeroesResponseSchema,
+      detail: {
+        tags: ['WalkingPad'],
+        summary: 'WalkingPad hero stats (volume, pace, streak)',
+        description:
+          'Three composite cards for the dashboard top row: volume direction (this window vs equal-length prior window), pace direction (distance-weighted avg km/h delta), streak (consecutive UTC days with ≥1 real session, plus best-ever, momentum, sessions-this-week). `insufficient` direction means there is no prior data to compare against.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from, to } = parseWindow(query)
       const windowMs = to.getTime() - from.getTime()
@@ -597,20 +608,26 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
         new Date(),
       )
     },
-    {
-      query: WindowQuerySchema,
-      response: HeroesResponseSchema,
-      detail: {
-        tags: ['WalkingPad'],
-        summary: 'WalkingPad hero stats (volume, pace, streak)',
-        description:
-          'Three composite cards for the dashboard top row: volume direction (this window vs equal-length prior window), pace direction (distance-weighted avg km/h delta), streak (consecutive UTC days with ≥1 real session, plus best-ever, momentum, sessions-this-week). `insufficient` direction means there is no prior data to compare against.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/achievements',
+    {
+      query: z.object({
+        since: z
+          .string()
+          .optional()
+          .describe('ISO 8601; return only achievements unlocked at or after this timestamp.'),
+        limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
+      }),
+      response: z.object({ data: z.array(AchievementSchema) }),
+      detail: {
+        tags: ['WalkingPad'],
+        summary: 'List unlocked WalkingPad achievements',
+        description:
+          'Newest-first list of unlocked WalkingPad achievements. Pass `?since=ISO` to fetch only unlocks after a known watermark — the dashboard uses this to detect new unlocks and trigger toast + confetti. Achievement types include first_walk, longest_distance, longest_duration, most_steps, fastest_avg_speed, multi_walk_day, streak_3/7/14/30, distance_milestone_10/50/100/250/500/1000_km, and weekly_distance_pr.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const limit = query.limit ?? 50
       const since = query.since
@@ -633,37 +650,9 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
         })),
       }
     },
-    {
-      query: z.object({
-        since: z
-          .string()
-          .optional()
-          .describe('ISO 8601; return only achievements unlocked at or after this timestamp.'),
-        limit: z.coerce.number().int().min(1).max(200).default(50).optional(),
-      }),
-      response: z.object({ data: z.array(AchievementSchema) }),
-      detail: {
-        tags: ['WalkingPad'],
-        summary: 'List unlocked WalkingPad achievements',
-        description:
-          'Newest-first list of unlocked WalkingPad achievements. Pass `?since=ISO` to fetch only unlocks after a known watermark — the dashboard uses this to detect new unlocks and trigger toast + confetti. Achievement types include first_walk, longest_distance, longest_duration, most_steps, fastest_avg_speed, multi_walk_day, streak_3/7/14/30, distance_milestone_10/50/100/250/500/1000_km, and weekly_distance_pr.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .post(
     '/live',
-    ({ body }) => {
-      // Single in-memory snapshot. The daemon POSTs every ~1s while a session
-      // is active; we overwrite. On session end the daemon POSTs `state: ended`
-      // once, then stops — we treat that as the clear signal.
-      if (body.state === 'ended') {
-        liveSnapshot = null
-        return { ok: true as const, cleared: true }
-      }
-      liveSnapshot = { ...body, received_at: new Date().toISOString() }
-      return { ok: true as const, cleared: false }
-    },
     {
       body: LiveSnapshotSchema,
       response: z.object({ ok: z.literal(true), cleared: z.boolean() }),
@@ -675,18 +664,20 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
         security: [{ BearerAuth: [] }],
       },
     },
+    ({ body }) => {
+      // Single in-memory snapshot. The daemon POSTs every ~1s while a session
+      // is active; we overwrite. On session end the daemon POSTs `state: ended`
+      // once, then stops — we treat that as the clear signal.
+      if (body.state === 'ended') {
+        liveSnapshot = null
+        return { ok: true as const, cleared: true }
+      }
+      liveSnapshot = { ...body, received_at: new Date().toISOString() }
+      return { ok: true as const, cleared: false }
+    },
   )
   .get(
     '/live',
-    () => {
-      if (liveSnapshot === null) return { snapshot: null }
-      const ageMs = Date.now() - new Date(liveSnapshot.sample_at).getTime()
-      if (ageMs > LIVE_TTL_MS) {
-        liveSnapshot = null
-        return { snapshot: null }
-      }
-      return { snapshot: { ...liveSnapshot, age_s: Math.round(ageMs / 1000) } }
-    },
     {
       response: LiveResponseSchema,
       detail: {
@@ -696,5 +687,14 @@ export const walkingPadRoutes = new Elysia({ prefix: '/walking-pad' })
           'Returns `{ snapshot: <live row> | null }`. The snapshot is null when no session is running (or the last snapshot is older than 15s). The dashboard polls this every ~2s while the WalkingPad tab is active. `age_s` lets consumers render a "stale" indicator if the daemon falters mid-session. The envelope shape exists so the response is always a non-empty JSON object (a bare `null` return serializes to an empty body, which trips Eden Treaty). Closed sessions are not visible here — list them via GET /walking-pad/sessions.',
         security: [{ BearerAuth: [] }],
       },
+    },
+    () => {
+      if (liveSnapshot === null) return { snapshot: null }
+      const ageMs = Date.now() - new Date(liveSnapshot.sample_at).getTime()
+      if (ageMs > LIVE_TTL_MS) {
+        liveSnapshot = null
+        return { snapshot: null }
+      }
+      return { snapshot: { ...liveSnapshot, age_s: Math.round(ageMs / 1000) } }
     },
   )

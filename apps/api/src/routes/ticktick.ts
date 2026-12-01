@@ -86,24 +86,23 @@ const ProjectSchema = z.object({
 
 export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  .get('/projects', () => ticktickOps.getProjects() as any, {
-    response: z.object({ data: z.array(ProjectSchema) }),
-    detail: {
-      tags: ['Productivity'],
-      summary: 'List TickTick projects',
-      description:
-        'Returns all TickTick projects (lists) visible to the authenticated TickTick account. Use the project.id values returned here to drill into tasks via GET /ticktick/projects/{projectId}/data.',
-      security: [{ BearerAuth: [] }],
+  .get(
+    '/projects',
+    {
+      response: z.object({ data: z.array(ProjectSchema) }),
+      detail: {
+        tags: ['Productivity'],
+        summary: 'List TickTick projects',
+        description:
+          'Returns all TickTick projects (lists) visible to the authenticated TickTick account. Use the project.id values returned here to drill into tasks via GET /ticktick/projects/{projectId}/data.',
+        security: [{ BearerAuth: [] }],
+      },
     },
-  })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    () => ticktickOps.getProjects() as any,
+  )
   .get(
     '/projects/:projectId/data',
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    async ({ params }) =>
-      normalizeSdkResponse(
-        (await ticktickOps.getProjectData(params.projectId)) as Record<string, unknown>,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ) as any,
     {
       params: z.object({ projectId: z.string() }),
       response: z.object({
@@ -122,18 +121,16 @@ export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
         security: [{ BearerAuth: [] }],
       },
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    async ({ params }) =>
+      normalizeSdkResponse(
+        (await ticktickOps.getProjectData(params.projectId)) as Record<string, unknown>,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ) as any,
   )
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   .post(
     '/tasks',
-    async ({ body }) =>
-      normalizeSdkResponse(
-        (await ticktickOps.createTask(normalizeDueDate(body as Record<string, unknown>))) as Record<
-          string,
-          unknown
-        >,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ) as any,
     {
       body: z
         .object({
@@ -160,10 +157,17 @@ export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ body }) =>
+      normalizeSdkResponse(
+        (await ticktickOps.createTask(normalizeDueDate(body as Record<string, unknown>))) as Record<
+          string,
+          unknown
+        >,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ) as any,
   )
   .delete(
     '/projects/:projectId/tasks/:taskId',
-    ({ params }) => ticktickOps.deleteTask(params.projectId, params.taskId),
     {
       params: z.object({ projectId: z.string(), taskId: z.string() }),
       response: z.object({ data: z.unknown() }),
@@ -175,4 +179,5 @@ export const ticktickRoutes = new Elysia({ prefix: '/ticktick' })
         security: [{ BearerAuth: [] }],
       },
     },
+    ({ params }) => ticktickOps.deleteTask(params.projectId, params.taskId),
   )

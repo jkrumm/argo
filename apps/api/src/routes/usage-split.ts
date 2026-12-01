@@ -73,60 +73,6 @@ const RHYTHM_METRIC = {
 export const usageSplitRoutes = new Elysia()
   .get(
     '/split',
-    async ({ query }) => {
-      const current = resolveRange(query.range)
-      const days = RANGE_DAYS[query.range]
-      const priorFrom =
-        days === null ? null : new Date(Date.parse(current.fromIso) - days * DAY_MS).toISOString()
-      // A prior window reaching before the data floor is not comparable: every key would read as growth.
-      const hasPrior = priorFrom !== null && priorFrom >= USAGE_DATA_FLOOR_ISO
-      const from = hasPrior && priorFrom !== null ? priorFrom : current.fromIso
-      const col = sql.raw(SPLIT_COLUMN[query.by])
-      const filterSql = buildFilterSql({
-        workspace: toArray(query.workspace),
-        iuKey: toArray(query.iuKey),
-        payer: toArray(query.payer),
-        project: toArray(query.project),
-        subTool: toArray(query.subTool),
-      })
-      // A model-less row (Athena teamchat reports cost without a model) reads like the flow's "(unknown model)".
-      const emptyKey = query.by === 'model_norm' ? SPLIT_UNKNOWN_MODEL_KEY : SPLIT_UNSET_KEY
-      const cur = sql`ts >= ${current.fromIso}`
-      const raw = rowsOf<Record<string, unknown>>(
-        await db.execute(sql`
-          SELECT
-            COALESCE(NULLIF(${col}, ''), ${emptyKey}) AS key,
-            ${PAYER_EXPR} AS payer,
-            COALESCE(SUM(cost_usd) FILTER (WHERE ${cur}), 0)::float AS cost,
-            COALESCE(SUM(${FRESH_SQL}) FILTER (WHERE ${cur}), 0)::float AS fresh,
-            COALESCE(SUM(cache_read_tokens::bigint) FILTER (WHERE ${cur}), 0)::float AS cache_read,
-            COALESCE(SUM(output_tokens::bigint + reasoning_tokens::bigint) FILTER (WHERE ${cur}), 0)::float AS output,
-            (COUNT(*) FILTER (WHERE ${cur}))::int AS calls,
-            COALESCE(SUM(cost_usd) FILTER (WHERE ts < ${current.fromIso}), 0)::float AS prior_cost,
-            COALESCE(SUM(${FRESH_SQL}) FILTER (WHERE ts < ${current.fromIso}), 0)::float AS prior_fresh
-          FROM ${USAGE_ROWS}
-          WHERE ts >= ${from} AND ts <= ${current.toIso}
-            ${filterSql}
-          GROUP BY 1, 2
-        `),
-      )
-      const cells: SplitCell[] = raw.map((r) => ({
-        key: String(r['key']),
-        payer: String(r['payer']),
-        cost: Number(r['cost']),
-        fresh: Number(r['fresh']),
-        cacheRead: Number(r['cache_read']),
-        output: Number(r['output']),
-        calls: Number(r['calls']),
-        priorCost: Number(r['prior_cost']),
-        priorFresh: Number(r['prior_fresh']),
-      }))
-      return {
-        window: { from: current.fromIso, to: current.toIso },
-        prior: hasPrior && priorFrom !== null ? { from: priorFrom, to: current.fromIso } : null,
-        ...foldSplit({ cells, lens: query.lens, top: query.top, hasPrior }),
-      }
-    },
     {
       query: z.object({
         by: z.enum(['project', 'sub_tool', 'model_norm', 'lane']).default('project'),
@@ -162,39 +108,63 @@ export const usageSplitRoutes = new Elysia()
         security: [{ BearerAuth: [] }],
       },
     },
-  )
-  .get(
-    '/rhythm',
     async ({ query }) => {
-      const { fromIso, toIso } = resolveRange(query.range)
-      const tz = safeTimeZone(query.tz)
-      const local = sql`(ts AT TIME ZONE ${tz})`
+      const current = resolveRange(query.range)
+      const days = RANGE_DAYS[query.range]
+      const priorFrom =
+        days === null ? null : new Date(Date.parse(current.fromIso) - days * DAY_MS).toISOString()
+      // A prior window reaching before the data floor is not comparable: every key would read as growth.
+      const hasPrior = priorFrom !== null && priorFrom >= USAGE_DATA_FLOOR_ISO
+      const from = hasPrior && priorFrom !== null ? priorFrom : current.fromIso
+      const col = sql.raw(SPLIT_COLUMN[query.by])
       const filterSql = buildFilterSql({
         workspace: toArray(query.workspace),
         iuKey: toArray(query.iuKey),
         payer: toArray(query.payer),
         project: toArray(query.project),
+        subTool: toArray(query.subTool),
       })
+      // A model-less row (Athena teamchat reports cost without a model) reads like the flow's "(unknown model)".
+      const emptyKey = query.by === 'model_norm' ? SPLIT_UNKNOWN_MODEL_KEY : SPLIT_UNSET_KEY
+      const cur = sql`ts >= ${current.fromIso}`
       const raw = rowsOf<Record<string, unknown>>(
         await db.execute(sql`
-          SELECT
-            (extract(isodow FROM ${local})::int - 1) AS dow,
-            extract(hour FROM ${local})::int AS hour,
-            ${RHYTHM_METRIC[query.metric]}::float AS value
-          FROM ${USAGE_ROWS}
-          WHERE ts >= ${fromIso} AND ts <= ${toIso}
-            ${filterSql}
-          GROUP BY 1, 2
-        `),
+        SELECT
+          COALESCE(NULLIF(${col}, ''), ${emptyKey}) AS key,
+          ${PAYER_EXPR} AS payer,
+          COALESCE(SUM(cost_usd) FILTER (WHERE ${cur}), 0)::float AS cost,
+          COALESCE(SUM(${FRESH_SQL}) FILTER (WHERE ${cur}), 0)::float AS fresh,
+          COALESCE(SUM(cache_read_tokens::bigint) FILTER (WHERE ${cur}), 0)::float AS cache_read,
+          COALESCE(SUM(output_tokens::bigint + reasoning_tokens::bigint) FILTER (WHERE ${cur}), 0)::float AS output,
+          (COUNT(*) FILTER (WHERE ${cur}))::int AS calls,
+          COALESCE(SUM(cost_usd) FILTER (WHERE ts < ${current.fromIso}), 0)::float AS prior_cost,
+          COALESCE(SUM(${FRESH_SQL}) FILTER (WHERE ts < ${current.fromIso}), 0)::float AS prior_fresh
+        FROM ${USAGE_ROWS}
+        WHERE ts >= ${from} AND ts <= ${current.toIso}
+          ${filterSql}
+        GROUP BY 1, 2
+      `),
       )
-      const values = new Map(raw.map((r) => [`${r['dow']}:${r['hour']}`, Number(r['value'])]))
-      const cells = Array.from({ length: 7 * 24 }, (_, i) => {
-        const dow = Math.floor(i / 24)
-        const hour = i % 24
-        return { dow, hour, value: values.get(`${dow}:${hour}`) ?? 0 }
-      })
-      return { tz, window: { from: fromIso, to: toIso }, cells }
+      const cells: SplitCell[] = raw.map((r) => ({
+        key: String(r['key']),
+        payer: String(r['payer']),
+        cost: Number(r['cost']),
+        fresh: Number(r['fresh']),
+        cacheRead: Number(r['cache_read']),
+        output: Number(r['output']),
+        calls: Number(r['calls']),
+        priorCost: Number(r['prior_cost']),
+        priorFresh: Number(r['prior_fresh']),
+      }))
+      return {
+        window: { from: current.fromIso, to: current.toIso },
+        prior: hasPrior && priorFrom !== null ? { from: priorFrom, to: current.fromIso } : null,
+        ...foldSplit({ cells, lens: query.lens, top: query.top, hasPrior }),
+      }
     },
+  )
+  .get(
+    '/rhythm',
     {
       query: z.object({
         range: RangeEnum.default('30d'),
@@ -221,5 +191,35 @@ export const usageSplitRoutes = new Elysia()
           'Sum of ?metric (cost USD | tokens = fresh tokens | tokens_cache_read) per weekday (dow 0 = Monday … 6 = Sunday) and hour of day (0–23) in the IANA time zone ?tz (default Europe/Berlin; an unknown zone reads as UTC, echoed in `tz`) over the rolling ?range window. Always 168 cells, empty ones 0. Filter by payer[], workspace[], iuKey[] and project[].',
         security: [{ BearerAuth: [] }],
       },
+    },
+    async ({ query }) => {
+      const { fromIso, toIso } = resolveRange(query.range)
+      const tz = safeTimeZone(query.tz)
+      const local = sql`(ts AT TIME ZONE ${tz})`
+      const filterSql = buildFilterSql({
+        workspace: toArray(query.workspace),
+        iuKey: toArray(query.iuKey),
+        payer: toArray(query.payer),
+        project: toArray(query.project),
+      })
+      const raw = rowsOf<Record<string, unknown>>(
+        await db.execute(sql`
+        SELECT
+          (extract(isodow FROM ${local})::int - 1) AS dow,
+          extract(hour FROM ${local})::int AS hour,
+          ${RHYTHM_METRIC[query.metric]}::float AS value
+        FROM ${USAGE_ROWS}
+        WHERE ts >= ${fromIso} AND ts <= ${toIso}
+          ${filterSql}
+        GROUP BY 1, 2
+      `),
+      )
+      const values = new Map(raw.map((r) => [`${r['dow']}:${r['hour']}`, Number(r['value'])]))
+      const cells = Array.from({ length: 7 * 24 }, (_, i) => {
+        const dow = Math.floor(i / 24)
+        const hour = i % 24
+        return { dow, hour, value: values.get(`${dow}:${hour}`) ?? 0 }
+      })
+      return { tz, window: { from: fromIso, to: toIso }, cells }
     },
   )

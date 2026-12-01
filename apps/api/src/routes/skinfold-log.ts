@@ -1,4 +1,5 @@
-import { Elysia, t, type TSchema } from 'elysia'
+import { Elysia, t } from 'elysia'
+import type { TSchema } from 'typebox'
 import { asc, desc, eq, count, and, gte, lte } from 'drizzle-orm'
 import { db } from '../db/index.js'
 import { skinfoldLog } from '../db/schema.js'
@@ -68,6 +69,27 @@ const SkinfoldSummarySchema = t.Object({
 export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
   .get(
     '/summary',
+    {
+      query: WindowQueryT,
+      response: SkinfoldSummarySchema,
+      detail: {
+        tags: ['Garmin Health'],
+        summary: 'Skinfold caliper summary',
+        description:
+          'Server-computed rolling skinfold-thickness stats from manual caliper readings. ' +
+          'Each date is reduced to a session average across sites before rolling stats are computed. ' +
+          'ma7/ma30 = average of most-recent 7/30 dated averages. ' +
+          'weeklyDelta = latest − oldest within last 7 dated averages (positive = increasing/fatter). ' +
+          'monthlyDelta = latest − oldest within last 30 dated averages. ' +
+          'Trend: ma7 vs ma30 — down (>0.5% lower) is the good direction (leaner). ' +
+          'direction classifies the trailing 28-day mm/week slope: reducing (good), increasing, or stable. ' +
+          'perSite returns the latest reading per registered site within the window. ' +
+          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
+          'For raw per-date readings use GET /skinfold-log/series; for pagination use GET /skinfold-log. ' +
+          'Example: GET /skinfold-log/summary?window=90d',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
 
@@ -134,54 +156,9 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
 
       return { ...stats, weeklyDelta, monthlyDelta, mmPerWeek, direction, perSite }
     },
-    {
-      query: WindowQueryT,
-      response: SkinfoldSummarySchema,
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'Skinfold caliper summary',
-        description:
-          'Server-computed rolling skinfold-thickness stats from manual caliper readings. ' +
-          'Each date is reduced to a session average across sites before rolling stats are computed. ' +
-          'ma7/ma30 = average of most-recent 7/30 dated averages. ' +
-          'weeklyDelta = latest − oldest within last 7 dated averages (positive = increasing/fatter). ' +
-          'monthlyDelta = latest − oldest within last 30 dated averages. ' +
-          'Trend: ma7 vs ma30 — down (>0.5% lower) is the good direction (leaner). ' +
-          'direction classifies the trailing 28-day mm/week slope: reducing (good), increasing, or stable. ' +
-          'perSite returns the latest reading per registered site within the window. ' +
-          'Accept `?window=7d|30d|90d|all` (default 30d) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. ' +
-          'For raw per-date readings use GET /skinfold-log/series; for pagination use GET /skinfold-log. ' +
-          'Example: GET /skinfold-log/summary?window=90d',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/series',
-    async ({ query }) => {
-      const { from: fromStr, to: toStr } = parseDateWindow(query)
-
-      const rows = await db
-        .select({ date: skinfoldLog.date, site: skinfoldLog.site, value_mm: skinfoldLog.value_mm })
-        .from(skinfoldLog)
-        .where(and(gte(skinfoldLog.date, fromStr), lte(skinfoldLog.date, toStr)))
-        .orderBy(asc(skinfoldLog.date))
-
-      const byDate = new Map<string, { site: string; value_mm: number }[]>()
-      for (const r of rows) {
-        const readings = byDate.get(r.date) ?? []
-        readings.push({ site: r.site, value_mm: r.value_mm })
-        byDate.set(r.date, readings)
-      }
-
-      const points = [...byDate.entries()].map(([date, readings]) => ({
-        date,
-        average: sessionAverage(readings),
-        readings: readings.map((r) => ({ site: r.site as SkinfoldSite, valueMm: r.value_mm })),
-      }))
-
-      return { points }
-    },
     {
       query: WindowQueryT,
       response: t.Object({
@@ -206,9 +183,53 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query }) => {
+      const { from: fromStr, to: toStr } = parseDateWindow(query)
+
+      const rows = await db
+        .select({ date: skinfoldLog.date, site: skinfoldLog.site, value_mm: skinfoldLog.value_mm })
+        .from(skinfoldLog)
+        .where(and(gte(skinfoldLog.date, fromStr), lte(skinfoldLog.date, toStr)))
+        .orderBy(asc(skinfoldLog.date))
+
+      const byDate = new Map<string, { site: string; value_mm: number }[]>()
+      for (const r of rows) {
+        const readings = byDate.get(r.date) ?? []
+        readings.push({ site: r.site, value_mm: r.value_mm })
+        byDate.set(r.date, readings)
+      }
+
+      const points = [...byDate.entries()].map(([date, readings]) => ({
+        date,
+        average: sessionAverage(readings),
+        readings: readings.map((r) => ({ site: r.site as SkinfoldSite, valueMm: r.value_mm })),
+      }))
+
+      return { points }
+    },
   )
   .get(
     '',
+    {
+      query: t.Object({
+        page: t.Optional(t.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, default: 1 })),
+        limit: t.Optional(t.Integer({ minimum: 1, maximum: 200, default: 50 })),
+        sort: t.Optional(t.UnionEnum(['date', 'site', 'value_mm'], { default: undefined })),
+        order: t.Optional(t.UnionEnum(['asc', 'desc'], { default: 'desc' })),
+      }),
+      response: t.Object({
+        data: t.Array(SkinfoldLogSchema),
+        // Not `t.Integer()`: on 1.4 it is a coercing union that also accepts the string "1".
+        total: t.Number({ multipleOf: 1 }),
+      }),
+      detail: {
+        tags: ['Garmin Health'],
+        summary: 'List skinfold readings',
+        description:
+          'Returns paginated raw caliper readings (manual input), one row per site per date. `page` is 1-indexed, `limit` ≤ 200. Sort: date (default, newest first), site, value_mm. For rolling averages and trend classification use GET /skinfold-log/summary; for per-date charting use GET /skinfold-log/series.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const page = query.page ?? 1
       const limit = query.limit ?? 50
@@ -236,45 +257,9 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       return { data: rows as any, total: Number(countResult[0]?.count ?? 0) }
     },
-    {
-      query: t.Object({
-        page: t.Optional(t.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER, default: 1 })),
-        limit: t.Optional(t.Integer({ minimum: 1, maximum: 200, default: 50 })),
-        sort: t.Optional(t.UnionEnum(['date', 'site', 'value_mm'], { default: undefined })),
-        order: t.Optional(t.UnionEnum(['asc', 'desc'], { default: 'desc' })),
-      }),
-      response: t.Object({
-        data: t.Array(SkinfoldLogSchema),
-        // Not `t.Integer()`: on 1.4 it is a coercing union that also accepts the string "1".
-        total: t.Number({ multipleOf: 1 }),
-      }),
-      detail: {
-        tags: ['Garmin Health'],
-        summary: 'List skinfold readings',
-        description:
-          'Returns paginated raw caliper readings (manual input), one row per site per date. `page` is 1-indexed, `limit` ≤ 200. Sort: date (default, newest first), site, value_mm. For rolling averages and trend classification use GET /skinfold-log/summary; for per-date charting use GET /skinfold-log/series.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .post(
     '',
-    async ({ body, set }) => {
-      await db.transaction(async (tx) => {
-        for (const reading of body.readings) {
-          await tx
-            .insert(skinfoldLog)
-            .values({ date: body.date, site: reading.site, value_mm: reading.value_mm })
-            .onConflictDoUpdate({
-              target: [skinfoldLog.date, skinfoldLog.site],
-              set: { value_mm: reading.value_mm },
-            })
-        }
-      })
-
-      set.status = 201
-      return { date: body.date, upserted: body.readings.length }
-    },
     {
       body: t.Object({
         date: t.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
@@ -297,22 +282,25 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ body, set }) => {
+      await db.transaction(async (tx) => {
+        for (const reading of body.readings) {
+          await tx
+            .insert(skinfoldLog)
+            .values({ date: body.date, site: reading.site, value_mm: reading.value_mm })
+            .onConflictDoUpdate({
+              target: [skinfoldLog.date, skinfoldLog.site],
+              set: { value_mm: reading.value_mm },
+            })
+        }
+      })
+
+      set.status = 201
+      return { date: body.date, upserted: body.readings.length }
+    },
   )
   .delete(
     '/:id',
-    async ({ params, set }) => {
-      const [existing] = await db
-        .select()
-        .from(skinfoldLog)
-        .where(eq(skinfoldLog.id, Number(params.id)))
-      if (!existing) {
-        set.status = 404
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return 'Not found' as any
-      }
-      await db.delete(skinfoldLog).where(eq(skinfoldLog.id, Number(params.id)))
-      return { id: Number(params.id) }
-    },
     {
       params: t.Object({
         id: t.Integer({ exclusiveMinimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
@@ -328,5 +316,18 @@ export const skinfoldLogRoutes = new Elysia({ prefix: '/skinfold-log' })
           'Removes a single skinfold caliper reading by id. Returns 404 if no reading with that id exists, 200 with the deleted id on success. Deletes are hard — there is no soft-delete column.',
         security: [{ BearerAuth: [] }],
       },
+    },
+    async ({ params, set }) => {
+      const [existing] = await db
+        .select()
+        .from(skinfoldLog)
+        .where(eq(skinfoldLog.id, Number(params.id)))
+      if (!existing) {
+        set.status = 404
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return 'Not found' as any
+      }
+      await db.delete(skinfoldLog).where(eq(skinfoldLog.id, Number(params.id)))
+      return { id: Number(params.id) }
     },
   )

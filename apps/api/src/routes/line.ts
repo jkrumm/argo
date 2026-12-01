@@ -153,11 +153,6 @@ export function createLineRoutes({
   return new Elysia({ prefix: '/line' })
     .get(
       '/now',
-      async ({ status, set }) => {
-        set.headers['cache-control'] = 'no-store'
-        const result = await attempt('now', () => lineNow(ch, now()))
-        return result ?? status(503, UNAVAILABLE)
-      },
       {
         response: responses(NowSchema),
         detail: detail(
@@ -165,14 +160,14 @@ export function createLineRoutes({
           "The internet line's state from linewatch's export in ClickHouse. `state` is `up` while a probe sample is under 3 minutes old and no exported outage is open, `down` while one is open, and `stale` when the newest sample is older (the collector, the export or the line itself stopped: unknown, not up). `lastOutage` is the newest internet-scope outage (start, end, seconds); `router` and `speedTest` are the newest router sync/noise reading and speed test. Times are Unix seconds, rates Mbit/s, noise margin dB. 503 when ClickHouse is unavailable.",
         ),
       },
+      async ({ status, set }) => {
+        set.headers['cache-control'] = 'no-store'
+        const result = await attempt('now', () => lineNow(ch, now()))
+        return result ?? status(503, UNAVAILABLE)
+      },
     )
     .get(
       '/uptime',
-      async ({ query, status, set }) => {
-        set.headers['cache-control'] = 'no-store'
-        const result = await attempt('uptime', () => uptime(ch, windowRange(query.window, now())))
-        return result ?? status(503, UNAVAILABLE)
-      },
       {
         query: WindowQuery,
         response: responses(UptimeSchema),
@@ -181,16 +176,14 @@ export function createLineRoutes({
           'Internet-scope outages in the window, newest first, and the share of the window without one. An outage straddling the window start is clipped to it; an open outage counts up to now. The percentage is `100 x (1 - downtimeS / window seconds)`. Window: 24h, 7d, 30d or 90d. 503 when ClickHouse is unavailable.',
         ),
       },
+      async ({ query, status, set }) => {
+        set.headers['cache-control'] = 'no-store'
+        const result = await attempt('uptime', () => uptime(ch, windowRange(query.window, now())))
+        return result ?? status(503, UNAVAILABLE)
+      },
     )
     .get(
       '/latency',
-      async ({ query, status, set }) => {
-        set.headers['cache-control'] = 'no-store'
-        const result = await attempt('latency', () =>
-          latencyByTarget(ch, windowRange(query.window, now())),
-        )
-        return result ?? status(503, UNAVAILABLE)
-      },
       {
         query: WindowQuery,
         response: responses(LatencySchema),
@@ -199,16 +192,16 @@ export function createLineRoutes({
           "Per target (gateway, cloudflare, google, quad9): the window's loss and median RTT, and one point per bucket (5 min for 24h, 1 h for 7d, 6 h for 30d, 1 UTC day for 90d). Loss is `100 x (1 - received / sent)` over the 30-second probe cycles; RTT is the median of the per-cycle median round-trip time in ms. Window: 24h, 7d, 30d or 90d. 503 when ClickHouse is unavailable.",
         ),
       },
-    )
-    .get(
-      '/router',
       async ({ query, status, set }) => {
         set.headers['cache-control'] = 'no-store'
-        const result = await attempt('router', () =>
-          routerLine(ch, windowRange(query.window, now())),
+        const result = await attempt('latency', () =>
+          latencyByTarget(ch, windowRange(query.window, now())),
         )
         return result ?? status(503, UNAVAILABLE)
       },
+    )
+    .get(
+      '/router',
       {
         query: WindowQuery,
         response: responses(RouterSchema),
@@ -217,16 +210,16 @@ export function createLineRoutes({
           'The G.fast line as the router reports it, averaged per bucket: sync rate down and up in Mbit/s, noise margin down and up in dB. History starts when the router export started, so a long window can be shorter than asked. Window: 24h, 7d, 30d or 90d. 503 when ClickHouse is unavailable.',
         ),
       },
-    )
-    .get(
-      '/speedtests',
       async ({ query, status, set }) => {
         set.headers['cache-control'] = 'no-store'
-        const result = await attempt('speedtests', () =>
-          speedTests(ch, windowRange(query.window, now())),
+        const result = await attempt('router', () =>
+          routerLine(ch, windowRange(query.window, now())),
         )
         return result ?? status(503, UNAVAILABLE)
       },
+    )
+    .get(
+      '/speedtests',
       {
         query: WindowQuery,
         response: responses(SpeedSchema),
@@ -234,6 +227,13 @@ export function createLineRoutes({
           'Speed test runs',
           'Every successful hourly speed test in the window, oldest first: download and upload in Mbit/s, idle ping in ms. Window: 24h, 7d, 30d or 90d. 503 when ClickHouse is unavailable.',
         ),
+      },
+      async ({ query, status, set }) => {
+        set.headers['cache-control'] = 'no-store'
+        const result = await attempt('speedtests', () =>
+          speedTests(ch, windowRange(query.window, now())),
+        )
+        return result ?? status(503, UNAVAILABLE)
       },
     )
 }

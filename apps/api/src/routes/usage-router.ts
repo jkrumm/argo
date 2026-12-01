@@ -255,7 +255,6 @@ export async function loadRouter({ fromIso, toIso }: { fromIso: string; toIso: s
 // No prefix of its own: mounted inside `usageRoutes`, which supplies `/usage`.
 export const usageRouterRoutes = new Elysia().get(
   '/router',
-  async ({ query }) => loadRouter(resolveRange(query.range)),
   {
     query: z.object({ range: RangeEnum.default('7d') }),
     response: {
@@ -295,4 +294,5 @@ export const usageRouterRoutes = new Elysia().get(
       security: [{ BearerAuth: [] }],
     },
   },
+  async ({ query }) => loadRouter(resolveRange(query.range)),
 )

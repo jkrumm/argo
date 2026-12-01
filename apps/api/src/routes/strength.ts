@@ -278,6 +278,19 @@ const METRIC_UNITS: Record<z.infer<typeof MetricKeyEnum>, z.infer<typeof MetricU
 export const strengthRoutes = new Elysia({ prefix: '/workouts' })
   .get(
     '/summary/heroes',
+    {
+      query: ExercisesQuerySchema,
+      response: HeroesResponseSchema,
+      detail: {
+        tags: ['Strength'],
+        summary: 'Strength tracker hero composites',
+        description:
+          'Composite hero metrics: strength direction, load quality, balance ratios, and readiness ' +
+          '(readiness is null when fewer than 7 daily-metric rows in the last 90 days). ' +
+          'Accepts `?exercises=` comma list (default bench_press,deadlift,squat,pull_ups) and standard window params.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
       const exIds = parseExercises(query.exercises)
@@ -347,37 +360,9 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
         readiness,
       }
     },
-    {
-      query: ExercisesQuerySchema,
-      response: HeroesResponseSchema,
-      detail: {
-        tags: ['Strength'],
-        summary: 'Strength tracker hero composites',
-        description:
-          'Composite hero metrics: strength direction, load quality, balance ratios, and readiness ' +
-          '(readiness is null when fewer than 7 daily-metric rows in the last 90 days). ' +
-          'Accepts `?exercises=` comma list (default bench_press,deadlift,squat,pull_ups) and standard window params.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/summary/series-detailed',
-    async ({ query }) => {
-      const { from: fromStr, to: toStr } = parseDateWindow(query)
-      const exIds = parseExercises(query.exercises)
-      const rows = await loadWorkoutsRange(fromStr, toStr)
-      const byEx = groupByExercise(rows)
-      const bwAt = await loadBodyweightResolver()
-
-      const byExercise = exIds.map((exId) => {
-        const list = byEx.get(exId) ?? []
-        const points = buildOneRmSeries(list, bwAt)
-        const name = list[0]?.exercise_name ?? exId
-        return { exercise_id: exId, exercise_name: name, points }
-      })
-      return { byExercise }
-    },
     {
       query: ExercisesQuerySchema,
       response: z.object({
@@ -398,9 +383,6 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
         security: [{ BearerAuth: [] }],
       },
     },
-  )
-  .get(
-    '/summary/weekly-volume',
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
       const exIds = parseExercises(query.exercises)
@@ -410,15 +392,15 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
 
       const byExercise = exIds.map((exId) => {
         const list = byEx.get(exId) ?? []
-        return {
-          exercise_id: exId,
-          exercise_name: list[0]?.exercise_name ?? exId,
-          landmarks: volumeLandmarks(list),
-          points: buildWeeklyVolumeSeries(list, bwAt),
-        }
+        const points = buildOneRmSeries(list, bwAt)
+        const name = list[0]?.exercise_name ?? exId
+        return { exercise_id: exId, exercise_name: name, points }
       })
       return { byExercise }
     },
+  )
+  .get(
+    '/summary/weekly-volume',
     {
       query: ExercisesQuerySchema,
       response: z.object({
@@ -440,9 +422,47 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query }) => {
+      const { from: fromStr, to: toStr } = parseDateWindow(query)
+      const exIds = parseExercises(query.exercises)
+      const rows = await loadWorkoutsRange(fromStr, toStr)
+      const byEx = groupByExercise(rows)
+      const bwAt = await loadBodyweightResolver()
+
+      const byExercise = exIds.map((exId) => {
+        const list = byEx.get(exId) ?? []
+        return {
+          exercise_id: exId,
+          exercise_name: list[0]?.exercise_name ?? exId,
+          landmarks: volumeLandmarks(list),
+          points: buildWeeklyVolumeSeries(list, bwAt),
+        }
+      })
+      return { byExercise }
+    },
   )
   .get(
     '/summary/training-load',
+    {
+      query: ExercisesQuerySchema,
+      response: z.object({
+        byExercise: z.array(
+          z.object({
+            exercise_id: z.string(),
+            exercise_name: z.string(),
+            points: z.array(TrainingLoadPointSchema),
+          }),
+        ),
+      }),
+      detail: {
+        tags: ['Strength'],
+        summary: 'Per-exercise ACWR training-load series',
+        description:
+          'ACWR = EWMA(4) / EWMA(16) of weekly tonnage per exercise. Zones: undertrained (<0.8), optimal ' +
+          '(0.8..1.3), caution (1.3..1.5), danger (>1.5).',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
       const exIds = parseExercises(query.exercises)
@@ -465,29 +485,26 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
       })
       return { byExercise }
     },
-    {
-      query: ExercisesQuerySchema,
-      response: z.object({
-        byExercise: z.array(
-          z.object({
-            exercise_id: z.string(),
-            exercise_name: z.string(),
-            points: z.array(TrainingLoadPointSchema),
-          }),
-        ),
-      }),
-      detail: {
-        tags: ['Strength'],
-        summary: 'Per-exercise ACWR training-load series',
-        description:
-          'ACWR = EWMA(4) / EWMA(16) of weekly tonnage per exercise. Zones: undertrained (<0.8), optimal ' +
-          '(0.8..1.3), caution (1.3..1.5), danger (>1.5).',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/summary/records',
+    {
+      query: ExercisesQuerySchema.extend({
+        metric: z
+          .enum(['all', 'max_weight', 'estimated_1rm', 'total_volume', 'total_reps', 'work_sets'])
+          .optional()
+          .describe('Filter by a single metric; default = all'),
+      }),
+      response: z.object({ records: z.array(PRRecordSchema) }),
+      detail: {
+        tags: ['Strength'],
+        summary: 'Running-max personal records',
+        description:
+          'Per exercise + metric, emits a PR every time the running max is beaten. The very first session per ' +
+          'metric is skipped (it would always be a PR by definition). Sorted by date descending.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
       const exIds = parseExercises(query.exercises)
@@ -529,34 +546,9 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
       records.sort((a, b) => b.date.localeCompare(a.date))
       return { records }
     },
-    {
-      query: ExercisesQuerySchema.extend({
-        metric: z
-          .enum(['all', 'max_weight', 'estimated_1rm', 'total_volume', 'total_reps', 'work_sets'])
-          .optional()
-          .describe('Filter by a single metric; default = all'),
-      }),
-      response: z.object({ records: z.array(PRRecordSchema) }),
-      detail: {
-        tags: ['Strength'],
-        summary: 'Running-max personal records',
-        description:
-          'Per exercise + metric, emits a PR every time the running max is beaten. The very first session per ' +
-          'metric is skipped (it would always be a PR by definition). Sorted by date descending.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/summary/composite/:exerciseId',
-    async ({ params, query }) => {
-      const { from: fromStr, to: toStr } = parseDateWindow(query)
-      const rows = await loadWorkoutsRange(fromStr, toStr)
-      const exRows = rows.filter((w) => w.exercise_id === params.exerciseId)
-      const bwAt = await loadBodyweightResolver()
-      const points = buildCompositeSeries(exRows, bwAt)
-      return { points }
-    },
     {
       params: z.object({ exerciseId: z.string() }),
       query: WindowQuerySchema,
@@ -571,17 +563,17 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ params, query }) => {
+      const { from: fromStr, to: toStr } = parseDateWindow(query)
+      const rows = await loadWorkoutsRange(fromStr, toStr)
+      const exRows = rows.filter((w) => w.exercise_id === params.exerciseId)
+      const bwAt = await loadBodyweightResolver()
+      const points = buildCompositeSeries(exRows, bwAt)
+      return { points }
+    },
   )
   .get(
     '/summary/relative-progression',
-    async ({ query }) => {
-      const { from: fromStr, to: toStr } = parseDateWindow(query)
-      const exIds = parseExercises(query.exercises)
-      const rows = await loadWorkoutsRange(fromStr, toStr)
-      const byEx = groupByExercise(rows)
-      const points = buildRelativeProgressionSeries(byEx, exIds)
-      return { points }
-    },
     {
       query: ExercisesQuerySchema,
       response: z.object({
@@ -600,9 +592,29 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async ({ query }) => {
+      const { from: fromStr, to: toStr } = parseDateWindow(query)
+      const exIds = parseExercises(query.exercises)
+      const rows = await loadWorkoutsRange(fromStr, toStr)
+      const byEx = groupByExercise(rows)
+      const points = buildRelativeProgressionSeries(byEx, exIds)
+      return { points }
+    },
   )
   .get(
     '/summary/sparklines',
+    {
+      query: ExercisesQuerySchema,
+      response: z.object({ byExercise: z.array(SparklineRowSchema) }),
+      detail: {
+        tags: ['Strength'],
+        summary: 'Compact sparkline arrays per exercise',
+        description:
+          'Last 20 e1RM, last 10 weekly volume totals, last 15 INOL values. ' +
+          '`vel` = latest %/day velocity. `dir` = strength direction.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
       const exIds = parseExercises(query.exercises)
@@ -621,21 +633,21 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
       })
       return { byExercise }
     },
-    {
-      query: ExercisesQuerySchema,
-      response: z.object({ byExercise: z.array(SparklineRowSchema) }),
-      detail: {
-        tags: ['Strength'],
-        summary: 'Compact sparkline arrays per exercise',
-        description:
-          'Last 20 e1RM, last 10 weekly volume totals, last 15 INOL values. ' +
-          '`vel` = latest %/day velocity. `dir` = strength direction.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/summary/readiness',
+    {
+      query: WindowQuerySchema,
+      response: z.object({ points: z.array(ReadinessPointSchema) }),
+      detail: {
+        tags: ['Strength'],
+        summary: 'Per-day strength readiness from Garmin recovery + fatigue debt',
+        description:
+          'Garmin recovery score (HRV/Sleep/RHR) penalised by recent strength-session INOL within 48h. ' +
+          'Returns empty points when fewer than 7 daily-metric rows in the window.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const { from: fromStr, to: toStr } = parseDateWindow(query)
       const dailyRows = await db
@@ -659,21 +671,23 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
       const points = buildReadinessSeries(dailyRows as DailyMetricRow[], rows, bwAt)
       return { points }
     },
-    {
-      query: WindowQuerySchema,
-      response: z.object({ points: z.array(ReadinessPointSchema) }),
-      detail: {
-        tags: ['Strength'],
-        summary: 'Per-day strength readiness from Garmin recovery + fatigue debt',
-        description:
-          'Garmin recovery score (HRV/Sleep/RHR) penalised by recent strength-session INOL within 48h. ' +
-          'Returns empty points when fewer than 7 daily-metric rows in the window.',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/summary/alignment',
+    {
+      query: ExercisesOnlyQuerySchema,
+      response: z.object({
+        grid: z.array(z.array(AlignmentCellSchema)),
+      }),
+      detail: {
+        tags: ['Strength'],
+        summary: '3×3 training-recovery alignment matrix',
+        description:
+          'Buckets each session of the active exercises by (recovery score row, ACWR column) using a 90-day ' +
+          'lookback dataset. Returns a 3×3 grid (high/normal/low × under/optimal/caution).',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const today = todayStr()
       const fromStr = daysAgo(90)
@@ -701,23 +715,25 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
       const grid = buildAlignmentMatrix(readiness, byEx, exIds, today)
       return { grid }
     },
-    {
-      query: ExercisesOnlyQuerySchema,
-      response: z.object({
-        grid: z.array(z.array(AlignmentCellSchema)),
-      }),
-      detail: {
-        tags: ['Strength'],
-        summary: '3×3 training-recovery alignment matrix',
-        description:
-          'Buckets each session of the active exercises by (recovery score row, ACWR column) using a 90-day ' +
-          'lookback dataset. Returns a 3×3 grid (high/normal/low × under/optimal/caution).',
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .get(
     '/summary/deload-signal',
+    {
+      query: ExercisesOnlyQuerySchema,
+      response: z.object({
+        verdict: DeloadVerdictEnum,
+        activeSignals: z.array(z.string()),
+        physioAvailable: z.boolean(),
+      }),
+      detail: {
+        tags: ['Strength'],
+        summary: 'Deload signal verdict + active signal list',
+        description:
+          'Combines stall, overload, fatigue, and physio signals over the trailing 90 days. >=2 active → deload, ' +
+          '=1 → monitor, =0 → progress.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ query }) => {
       const today = todayStr()
       const fromStr = daysAgo(90)
@@ -742,21 +758,5 @@ export const strengthRoutes = new Elysia({ prefix: '/workouts' })
 
       const res = deloadSignal(byEx, dailyRows as DailyMetricRow[], exIds, today)
       return res
-    },
-    {
-      query: ExercisesOnlyQuerySchema,
-      response: z.object({
-        verdict: DeloadVerdictEnum,
-        activeSignals: z.array(z.string()),
-        physioAvailable: z.boolean(),
-      }),
-      detail: {
-        tags: ['Strength'],
-        summary: 'Deload signal verdict + active signal list',
-        description:
-          'Combines stall, overload, fatigue, and physio signals over the trailing 90 days. >=2 active → deload, ' +
-          '=1 → monitor, =0 → progress.',
-        security: [{ BearerAuth: [] }],
-      },
     },
   )

@@ -43,11 +43,6 @@ const normalized = sql`jsonb_build_object('drafts', coalesce(${workoutDraft.stat
 export const workoutDraftRoutes = new Elysia({ prefix: '/workout-draft' })
   .get(
     '',
-    async () => {
-      const [row] = await db.select().from(workoutDraft).where(eq(workoutDraft.id, 1))
-      if (!row) return { drafts: {}, updated_at: null }
-      return { drafts: readDrafts(row.state, Date.now()), updated_at: row.updated_at }
-    },
     {
       response: ResponseSchema,
       detail: {
@@ -58,9 +53,26 @@ export const workoutDraftRoutes = new Elysia({ prefix: '/workout-draft' })
         security: [{ BearerAuth: [] }],
       },
     },
+    async () => {
+      const [row] = await db.select().from(workoutDraft).where(eq(workoutDraft.id, 1))
+      if (!row) return { drafts: {}, updated_at: null }
+      return { drafts: readDrafts(row.state, Date.now()), updated_at: row.updated_at }
+    },
   )
   .put(
     '/:exerciseId',
+    {
+      params: z.object({ exerciseId: z.string().min(1) }),
+      body: DraftSchema.omit({ updated_at: true }),
+      response: ResponseSchema,
+      detail: {
+        tags: ['Strength'],
+        summary: 'Save the in-progress draft for one exercise',
+        description:
+          "Upserts the draft for a single exercise_id — send the whole draft ({ date, sets, completedCount }), not a patch. updated_at is stamped server-side, so callers must not send it. Only this exercise's key is written, so concurrent drafts for other exercises are never disturbed; the same exercise is last-write-wins with no merge. Returns the full draft map after the write. This does NOT log a workout — use POST /workouts for that, then DELETE /workout-draft/{exerciseId} to clear the scratch state.",
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ params, body }) => {
       const now = new Date().toISOString()
       const draft = { ...body, updated_at: now }
@@ -80,21 +92,20 @@ export const workoutDraftRoutes = new Elysia({ prefix: '/workout-draft' })
         .returning()
       return { drafts: readDrafts(saved?.state, Date.now()), updated_at: saved?.updated_at ?? now }
     },
-    {
-      params: z.object({ exerciseId: z.string().min(1) }),
-      body: DraftSchema.omit({ updated_at: true }),
-      response: ResponseSchema,
-      detail: {
-        tags: ['Strength'],
-        summary: 'Save the in-progress draft for one exercise',
-        description:
-          "Upserts the draft for a single exercise_id — send the whole draft ({ date, sets, completedCount }), not a patch. updated_at is stamped server-side, so callers must not send it. Only this exercise's key is written, so concurrent drafts for other exercises are never disturbed; the same exercise is last-write-wins with no merge. Returns the full draft map after the write. This does NOT log a workout — use POST /workouts for that, then DELETE /workout-draft/{exerciseId} to clear the scratch state.",
-        security: [{ BearerAuth: [] }],
-      },
-    },
   )
   .delete(
     '/:exerciseId',
+    {
+      params: z.object({ exerciseId: z.string().min(1) }),
+      response: ResponseSchema,
+      detail: {
+        tags: ['Strength'],
+        summary: 'Clear the in-progress draft for one exercise',
+        description:
+          'Removes one exercise_id from the draft map — what the dashboard calls after POST /workouts succeeds, so the session that was just logged stops being offered as unsaved work on the other device. Idempotent: deleting a draft that is not there is a no-op. Returns the remaining draft map.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
     async ({ params }) => {
       const now = new Date().toISOString()
       const [saved] = await db
@@ -108,16 +119,5 @@ export const workoutDraftRoutes = new Elysia({ prefix: '/workout-draft' })
       // No row at all means nothing was ever drafted — already the desired state.
       if (!saved) return { drafts: {}, updated_at: null }
       return { drafts: readDrafts(saved.state, Date.now()), updated_at: saved.updated_at }
-    },
-    {
-      params: z.object({ exerciseId: z.string().min(1) }),
-      response: ResponseSchema,
-      detail: {
-        tags: ['Strength'],
-        summary: 'Clear the in-progress draft for one exercise',
-        description:
-          'Removes one exercise_id from the draft map — what the dashboard calls after POST /workouts succeeds, so the session that was just logged stops being offered as unsaved work on the other device. Idempotent: deleting a draft that is not there is a no-op. Returns the remaining draft map.',
-        security: [{ BearerAuth: [] }],
-      },
     },
   )

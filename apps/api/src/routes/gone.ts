@@ -76,21 +76,16 @@ const DISCOVERY = 'https://argo.jkrumm.com/api/'
 const gone = new Elysia()
 
 for (const [method, path] of GONE_ROUTES) {
-  gone.route(
-    method,
-    path,
-    ({ set }) => {
-      set.status = 410
-      return {
-        error: 'Gone',
-        message: `${method} ${path} was removed from Argo`,
-        removedOn: REMOVED_ON,
-        docs: DOCS,
-        discovery: DISCOVERY,
-      }
-    },
-    { detail: { hide: true } },
-  )
+  gone.route(method, path, { detail: { hide: true } }, ({ set }) => {
+    set.status = 410
+    return {
+      error: 'Gone',
+      message: `${method} ${path} was removed from Argo`,
+      removedOn: REMOVED_ON,
+      docs: DOCS,
+      discovery: DISCOVERY,
+    }
+  })
 }
 
 export const goneRoutes = gone
