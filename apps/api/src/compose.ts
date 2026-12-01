@@ -5,6 +5,7 @@ import { UptimeKumaClient } from './clients/uptime-kuma.js'
 import { createStrengthStores } from './adapters/strength-postgres.js'
 import { startCronJobs } from './cron/index.js'
 import { createProductivityPorts } from './clients/productivity.js'
+import { createUsageSource } from './adapters/usage-source.js'
 import { createDb, adoptDatabase } from './db/index.js'
 import { createLiveSnapshotStore } from './lib/walking-pad-live.js'
 import { createWalkingPadStore } from './lib/walking-pad-store.js'
@@ -32,6 +33,7 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
     db: database.db,
     clock: () => new Date(),
     log,
+    usage: createUsageSource(database.db),
     telemetry,
     clickhouse: createClickHouse({
       url: config.CLICKHOUSE_URL,

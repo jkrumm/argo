@@ -21,7 +21,7 @@ import { activitiesRoutes } from './routes/activities.js'
 import { weightLogRoutes } from './routes/weight-log.js'
 import { skinfoldLogRoutes } from './routes/skinfold-log.js'
 import { walkingPadRoutes } from './routes/walking-pad.js'
-import { usageRoutes } from './routes/usage.js'
+import { createUsageRoutes } from './routes/usage.js'
 import { readingRoutes } from './routes/reading.js'
 import { userProfileRoutes } from './routes/user-profile.js'
 import { createGymRoutes } from './routes/gym.js'
@@ -257,7 +257,7 @@ export function createApp(deps: AppDeps) {
       .use(createGymRoutes(deps))
       .use(createWorkoutDraftRoutes(deps))
       .use(walkingPadRoutes(deps))
-      .use(usageRoutes)
+      .use(createUsageRoutes(deps))
       .use(readingRoutes)
       .use(relaysRoutes(deps))
       .use(mailRoutes)

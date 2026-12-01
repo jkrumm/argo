@@ -6,6 +6,7 @@ import type { OpsPorts } from './ops.js'
 import type { RelaysPorts } from './relays.js'
 import type { WalkingPadPorts } from './walking-pad.js'
 import type { StrengthPorts } from './strength.js'
+import type { UsagePorts } from './usage.js'
 
 export type Clock = () => Date
 
@@ -27,4 +28,5 @@ export type AppDeps = CoreDeps &
   RelaysPorts &
   WalkingPadPorts &
   ProductivityPorts &
-  StrengthPorts
+  StrengthPorts &
+  UsagePorts

@@ -23,6 +23,9 @@ import type {
   TickTickAnswer,
 } from './productivity.js'
 import { fakeStrength } from './fake-strength.js'
+import { fakeUsageSource } from './usage-fake.js'
+
+export { fakeUsageSource }
 
 export const FAKE_API_SECRET = 'fake-secret'
 
@@ -168,6 +171,7 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     ticktick: fakeTickTick(),
     oauthStates: fakeOAuthStates(),
     ...strength,
+    usage: fakeUsageSource(),
     ...overrides,
   }
 }
