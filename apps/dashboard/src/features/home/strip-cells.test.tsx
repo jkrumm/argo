@@ -8,6 +8,7 @@ import { recoveryFooter } from './model'
 import {
   acwrCell,
   acwrCellGap,
+  mailCell,
   recoveryCellGap,
   meetingCell,
   recoveryCaption,
@@ -41,6 +42,19 @@ const reading = (over: Partial<RecoveryReading> = {}): RecoveryReading => ({
   isToday: true,
   last: null,
   ...over,
+})
+
+describe('mail cell', () => {
+  it('counts the topics that need the owner', () => {
+    expect(mailCell({ count: 3, more: false }, false)).toMatchObject({ value: '3', unit: 'topics' })
+    expect(mailCell({ count: 1, more: false }, false)).toMatchObject({ value: '1', unit: 'topic' })
+    expect(mailCell({ count: 0, more: false }, false).value).toBe('0')
+  })
+
+  it('says why there is no count', () => {
+    expect(said(mailCell(null, false))).toBe('mail unavailable')
+    expect(said(mailCell(null, true))).toBe('loading mail')
+  })
 })
 
 describe('Garmin cadence on Home: once per screen', () => {

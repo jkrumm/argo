@@ -4,6 +4,8 @@ import { Anchor, Group, Stack, Text } from '@mantine/core'
 import { IconExternalLink } from '@tabler/icons-react'
 import { PageBar, StatGroup, PageSummary } from 'basalt-ui'
 import { calendarQueries } from '../../lib/queries/calendar'
+import { mailQueries } from '../../lib/queries/mail'
+import { needsMeOf } from '../mail/model'
 import { RECOVERY_DAYS, allocateForms, lastScored, windowCopyDays } from '../garmin-health/model'
 import { VISIBLE_DATE_MIN } from '../garmin-health/constants'
 import { recoveryQueries, trainingLoadQueries } from '../../lib/queries/daily-metrics'
@@ -32,7 +34,14 @@ import {
 } from './model'
 import { garminStore, toApiWindow } from '../../lib/window-stores'
 import { applyVisibilityFilter } from '../garmin-health/visibility'
-import { acwrCell, acwrCellGap, meetingCell, recoveryCell, recoveryCellGap } from './strip-cells'
+import {
+  acwrCell,
+  acwrCellGap,
+  mailCell,
+  meetingCell,
+  recoveryCell,
+  recoveryCellGap,
+} from './strip-cells'
 import classes from './home.module.css'
 
 /** The Garmin page's default window, the fallback for a dateless custom range. */
@@ -77,6 +86,13 @@ export function TodayPage() {
   const recoveryNow = useQuery(recoveryQueries.summary(garminParams))
   const recoverySeries = useQuery(recoveryQueries.series(garminParams))
   const loadQuery = useQuery(trainingLoadQueries.summary(garminParams))
+
+  const mailQuery = useQuery(mailQueries.needsMe())
+  const mailNeeds = shotEmpty
+    ? { count: 0, more: false }
+    : mailQuery.data === undefined
+      ? null
+      : needsMeOf(mailQuery.data)
 
   // ── Calendar ───────────────────────────────────────────────────────────────────────────────
   // Under the shot's `empty` the sources answered with nothing: the real empty agenda, not the unknown one.
@@ -163,9 +179,10 @@ export function TodayPage() {
         <StatGroup
           variant="strip"
           label="Today at a glance"
-          cols={3}
+          cols={4}
           cells={[
             meetingCell(agenda, next, later, now),
+            mailCell(mailNeeds, mailQuery.isPending),
             recoveryCell(recovery, recoveryNow.isPending, recoverySeriesState, recoveryForm),
             acwrCell(
               acwr,

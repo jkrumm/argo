@@ -6,6 +6,7 @@
 /body-composition
 /calendar
 /tasks
+/mail
 /garmin-health
 /m365-explorer
 /reading

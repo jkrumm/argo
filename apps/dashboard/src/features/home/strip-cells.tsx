@@ -1,5 +1,8 @@
 import { NBSP, glue, withUnit } from '../../lib/format'
-import { Box } from '@mantine/core'
+import { Anchor, Box } from '@mantine/core'
+import { Link } from '@tanstack/react-router'
+import { needsMeValue, type NeedsMe } from '../mail/model'
+import { mailStore } from '../../lib/window-stores'
 import { DayAxis } from './strip-visuals'
 import { Meter, type StatStripCell } from 'basalt-ui'
 import { Sparkline } from 'basalt-ui/charts'
@@ -98,6 +101,36 @@ export function meetingCell(
           ? 'no more meetings today'
           : `in a meeting until ${clockOf(current.endMs)}`
         : withName(next.title, `${remaining}${NBSP}remaining`),
+  }
+}
+
+// ── Mail ─────────────────────────────────────────────────────────────────────────────────────
+
+const mailLink = (
+  <Anchor
+    size="xs"
+    renderRoot={(props) => <Link {...props} to="/mail" search={mailStore.linkSearch} />}
+  >
+    Open mail
+  </Anchor>
+)
+
+/** How many open mail topics ask for the owner. `null`: not read (`loading` says which). */
+export function mailCell(needs: NeedsMe | null, loading: boolean): StatStripCell {
+  const base = { key: 'mail', caption: 'Mail · needs you', action: mailLink }
+  if (needs === null) {
+    return {
+      ...base,
+      value: null,
+      ...(loading
+        ? { footer: 'loading mail' }
+        : { state: { kind: 'empty' as const, reason: 'mail unavailable' } }),
+    }
+  }
+  return {
+    ...base,
+    value: needsMeValue(needs),
+    unit: needs.count === 1 && !needs.more ? 'topic' : 'topics',
   }
 }
 

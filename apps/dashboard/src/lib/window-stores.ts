@@ -441,6 +441,14 @@ export const machinesStore = createSearchStore({
   range: { '1h': '1 H', '24h': '24 H', '7d': '7 D', '30d': '30 D' },
 })
 
+/** The Mail page's one control: whether low-importance topics are listed too. */
+export const mailStore = createSearchStore({
+  key: 'mail',
+  fields: {
+    all: field.boolean(false),
+  },
+})
+
 const LINE_WINDOW_VALUES = ['24h', '7d', '30d', '90d'] as const
 
 /** The Line page's one control: how far back every card reads (the API's `window`; no custom range). */

@@ -11,6 +11,7 @@ Routes live in `src/routes/`. The generated route tree (`src/routeTree.gen.ts`) 
 - `astro-window.tsx` — Astro Window page
 - `body-composition.tsx` — Body Composition page
 - `calendar.tsx` — Calendar page (the same Google re-auth banner, `features/calendar/reauth-banner.tsx`)
+- `mail.index.tsx` / `mail.$id.tsx` — Mail (`features/mail/`): the open topics email-gateway ranks (title, sender organisation, message count, last date, summary; "needs you" marked), low-importance ones only with the "Show all" switch, "Load more" by cursor; a topic lists its messages oldest first with their summaries and a link to the original in the gateway's `/app`. Today counts the topics that need the owner. Read-only; `docs/api/mail.md`
 - `tasks.tsx` — Tasks page (`features/tasks/`): open TickTick tasks in four groups (Overdue, Today, Next 7 days, Later with the undated ones), each split by project, the inbox first (`lists.ts`: TickTick's project list omits it). Complete is one click and optimistic, put back on a failure; delete asks first; quick add puts a task with a date into the inbox. Writes in `mutations.ts`, their cache rules in `optimistic.ts`
 - `garmin-health.tsx` — Garmin Health page
 - `m365-explorer.tsx` — M365 Explorer page

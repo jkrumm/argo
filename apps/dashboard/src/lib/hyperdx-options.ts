@@ -1,10 +1,10 @@
 /**
- * The HyperDX browser SDK options that keep the finance vault's plaintext out of ClickStack (which
- * runs on the VPS; the vault's data stays on the mini). Split out of `hyperdx.ts` so a test can pin
+ * The HyperDX browser SDK options that keep the finance vault's plaintext, document ids and mail out
+ * of ClickStack (which runs on the VPS; that data stays on the mini). Split out of `hyperdx.ts` so a test can pin
  * them without initialising the SDK.
  */
 
-/** rrweb skips every element with this class: the finance layout root carries it. */
+/** rrweb skips every element with this class: the finance layout root and the mail pages carry it. */
 export const HYPERDX_BLOCK_CLASS = 'hdx-block'
 
 /**
@@ -19,4 +19,6 @@ export const HYPERDX_IGNORE_URLS: RegExp[] = [
   /\/api\/finance\//,
   // Document requests carry the id (date, issuer, title) in the path.
   /\/api\/paper\//,
+  // Mail topics: titles, senders and summaries are in the responses.
+  /\/api\/mail\//,
 ]

@@ -3,7 +3,7 @@ rows:
   - key: be-argo-cut
     issue: 3783
   - key: be-argo-delete
-    title: "Argo: delete the files behind 410 routes that got no request in 30 days"
+    title: 'Argo: delete the files behind 410 routes that got no request in 30 days'
     after: [be-argo-cut]
     after_needs: shipped
     after_days: 30
@@ -29,3 +29,22 @@ rows:
         Dead entries leave the 410 table with their files: a permanent list of dead paths helps nobody.
       Context: |-
         Part of the backend standard plan (brain vault, wiki/engineering/lenses-2026-11/backend-standard-plan.md), stage 2, row be-argo-delete. Each row is one revert.
+  - key: argo-mail-basalt-parts
+    title: "Argo mail: build /mail from basalt-ui's MailList and MailThread"
+    kind: chore
+    after: [basalt-ui:rc-release]
+    after_needs: shipped
+    facts:
+      why: |-
+        /mail was built from the parts of basalt-ui 2.29.0 because no release exported MailList and MailThread. A hand-built list and reader drift from the library's mail pattern.
+      what: |-
+        apps/dashboard/src/features/mail/ (topics-page.tsx, topic-page.tsx, mail.module.css and its .d.ts).
+      change: |-
+        Once Argo's pinned basalt-ui exports MailList and MailThread, render the topic list with MailList and the reader with MailThread, and delete the CSS module. Keep the "Show all" switch, the needs-you marker, the links to the gateway's /app and the HYPERDX_BLOCK_CLASS roots.
+      acceptance: |-
+        - /mail and a topic render with MailList and MailThread; features/mail has no own row CSS.
+        - make check, make deploy and make verify pass; screenshots of /mail and a topic, light and dark.
+      decided: |-
+        basalt-ui mail parts when published, this row until then: the filer's (Issue 4112).
+      not: |-
+        Porting Argo to basalt-ui 3.x: the owner files that port. If Argo still pins 2.x, wait for the port (factory issue defer) instead of doing it here.

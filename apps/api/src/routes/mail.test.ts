@@ -117,10 +117,11 @@ const failure = async (read: Promise<unknown>) =>
     (error: unknown) => (error instanceof EmailGatewayError ? error.reason : 'other'),
   )
 
+const emptyList = () => Response.json({ rows: [], nextCursor: null })
+
 describe('email-gateway client', () => {
   type Seen = { url: string; auth: string | null }
   let seen: Seen[] = []
-  const emptyList = () => Response.json({ rows: [], nextCursor: null })
   let reply: () => Response = emptyList
   let server: ReturnType<typeof Bun.serve>
   const client = () =>
