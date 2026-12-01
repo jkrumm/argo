@@ -1,4 +1,6 @@
 import { Box, Stack, Text } from '@mantine/core'
+import { LockedPage } from '../components/locked-section'
+import { useVaultLocked } from '../lib/vault'
 import { BarList, Section, StatGroup } from 'basalt-ui'
 import type { StatStripCell } from 'basalt-ui'
 import { date } from 'basalt-ui/format'
@@ -32,7 +34,7 @@ const UPCOMING_SHOWN = 10
 
 const rowId = (r: RecurringRow) => `${r.merchant}#${r.series}`
 
-export function RecurringPage() {
+function UnlockedRecurringPage() {
   const meta = useMeta()
   const recurring = useRecurring(true)
   const now = useNow()
@@ -280,5 +282,16 @@ export function RecurringPage() {
       </Section>
       {open !== null && <RecurringModal row={open} onClose={() => setOpen(null)} />}
     </Box>
+  )
+}
+
+export function RecurringPage() {
+  return useVaultLocked() ? (
+    <LockedPage
+      what="Recurring payments"
+      why="Recurring payments are listed by name: they stay encrypted until you unlock the vault."
+    />
+  ) : (
+    <UnlockedRecurringPage />
   )
 }

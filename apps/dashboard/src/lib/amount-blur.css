@@ -1,0 +1,5 @@
+/* The privacy screen (lib/amount-blur.ts): blurs the elements it marked while it is up. */
+html[data-blur-amounts] [data-amount] {
+  filter: blur(0.35em);
+  user-select: none;
+}

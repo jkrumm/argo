@@ -1,4 +1,6 @@
 import { Box, Button, Stack, Text } from '@mantine/core'
+import { LockedPage } from '../components/locked-section'
+import { useVaultLocked } from '../lib/vault'
 import { IconWand } from '@tabler/icons-react'
 import { PageSummary } from 'basalt-ui'
 import { emit, overlays } from 'basalt-ui/commands'
@@ -80,7 +82,7 @@ function categoryOptions(categories: readonly Category[] | undefined) {
   ])
 }
 
-export function TransactionsPage() {
+function UnlockedTransactionsPage() {
   const meta = useMeta()
   const filters = finStore.useValues()
   const [, setSort] = useField(finStore.field.sort)
@@ -324,5 +326,16 @@ export function TransactionsPage() {
         />
       )}
     </Box>
+  )
+}
+
+export function TransactionsPage() {
+  return useVaultLocked() ? (
+    <LockedPage
+      what="Transactions"
+      why="Bookings are the vault's own rows: they stay encrypted until you unlock it."
+    />
+  ) : (
+    <UnlockedTransactionsPage />
   )
 }

@@ -1,5 +1,6 @@
 import { Box, Button, Text } from '@mantine/core'
-import { useRef } from 'react'
+import type { UseQueryResult } from '@tanstack/react-query'
+import { useRef, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { BarList, DeltaBadge } from 'basalt-ui'
 import { Bars, Sparkline } from 'basalt-ui/charts'
@@ -7,14 +8,19 @@ import type { BarsBar } from 'basalt-ui/charts'
 import { BasaltDataTable, createColumnHelper } from 'basalt-ui/table'
 import { VX } from 'basalt-ui/tokens'
 import { useCategoryMonths, useMerchants, useMonthStatus } from '../api/queries'
-import type { CategoryMonth, Category, Month } from '../api/types'
+import { useSummary } from '../api/summary'
+import type { CategoryMonth, Category, Month, RangeQuery } from '../api/types'
+import { FinanceBar } from '../components/finance-bar'
+import { LockedSection } from '../components/locked-section'
+import { isNoSummary, NoSummaryState, SummaryNote } from '../components/summary-note'
 import { NoDataState } from '../components/no-data-state'
 import { QueryCard } from '../components/query-card'
 import { RangeBar } from '../components/range-bar'
-import { NONE, merchantFilter, merchantLabel, topLabel } from '../lib/categories'
+import { NONE, merchantFilter, merchantLabel, topLabel, topOf } from '../lib/categories'
 import { deltaEur, eur, eurCompact, gainTone } from '../lib/format'
 import { everyNth, monthName, monthTick, monthsBetween } from '../lib/months'
 import { useRange } from '../lib/use-range'
+import { useVaultLocked } from '../lib/vault'
 import { FINANCE_SPLIT } from '../../../lib/series'
 import { FILTERS_CLEARED, finStore } from '../../../lib/window-stores'
 import classes from '../components/finance.module.css'
@@ -78,25 +84,45 @@ const BARS: BarsBar<MonthTotal>[] = [
 
 const col = createColumnHelper<SpendRow>()
 
-export function SpendingPage() {
-  const { range, noData, meta } = useRange()
-  const cats = useCategoryMonths(range)
+type MerchantsContext = {
+  focus: string
+  focusLabel: string
+  /** The spending of the focus (or of everything); null while the focus has none in the range. */
+  total: number | null
+  clearFocus: () => void
+}
+
+type SpendingViewProps = {
+  bar: ReactNode
+  note?: ReactNode
+  range: RangeQuery | null
+  /** The query behind the cards' pending and failed states. */
+  cats: UseQueryResult
+  /** The expense rows of the range, per category and month. */
+  rows: CategoryMonth[] | undefined
+  categories: readonly Category[] | undefined
+  /** The last month of the range is still running: a change against it would read as a saving. */
+  running: boolean
+  /** The merchants card, or the lock that stands in for it: merchants are bookings. */
+  merchants: (context: MerchantsContext) => ReactNode
+}
+
+function SpendingView({
+  bar,
+  note,
+  range,
+  cats,
+  rows: monthRows,
+  categories,
+  running,
+  merchants,
+}: SpendingViewProps) {
   const merchantsRef = useRef<HTMLDivElement>(null)
-  const current = useMonthStatus('')
-  const filters = finStore.useValues()
   const [focus, setFocus] = useField(finStore.field.focus)
-  const categories: readonly Category[] | undefined = meta.data?.categories
-  const merchants = useMerchants(
-    range === null ? null : { ...range, ...(focus !== '' && { category: focus }) },
-  )
-  if (noData) return <NoDataState />
 
   const months = range === null ? [] : monthsBetween(range.from, range.to)
-  // The running month is partial: a change against it would read as a saving that is just a date.
-  const running =
-    current.data !== undefined && current.data.days_left > 0 && range?.to === current.data.month
   const complete = running ? months.length - 1 : months.length
-  const rows = spendRows(cats.data ?? [], months, complete)
+  const rows = spendRows(monthRows ?? [], months, complete)
   const grandTotal = rows.reduce((sum, r) => sum + r.total, 0)
   const focused = rows.find((r) => r.key === focus)
   const focusLabel =
@@ -111,31 +137,6 @@ export function SpendingPage() {
   const seriesTotal = series.reduce((sum, m) => sum + m.spent, 0)
   const lastChange = (series[complete - 1]?.spent ?? 0) - (series[complete - 2]?.spent ?? 0)
   const seriesAvg = Math.round(seriesTotal / Math.max(series.length, 1))
-
-  const merchantItems = (merchants.data ?? [])
-    .filter((m) => m.amount_cents < 0)
-    .toSorted((a, b) => a.amount_cents - b.amount_cents)
-    .slice(0, MERCHANTS_SHOWN)
-    .map((m) => ({
-      key: m.merchant,
-      label: merchantLabel(m.merchant),
-      value: -m.amount_cents,
-      secondary: (
-        <Link
-          className={classes.quietLink}
-          to="/finance/transactions"
-          search={{
-            ...FILTERS_CLEARED,
-            from: filters.from,
-            to: filters.to,
-            category: focus === NONE ? '' : focus,
-            merchant: merchantFilter(m.merchant),
-          }}
-        >
-          {m.n} {m.n === 1 ? 'booking' : 'bookings'}
-        </Link>
-      ),
-    }))
 
   const lastCompleteLabel =
     complete >= 2 ? `${monthTick(months[complete - 1] ?? '')} change` : 'Change'
@@ -199,7 +200,8 @@ export function SpendingPage() {
 
   return (
     <Box className={classes.page}>
-      <RangeBar />
+      {bar}
+      {note}
       <Box className={`${classes.split} ${classes.splitWide}`}>
         <BasaltDataTable
           title="Where does the money go?"
@@ -232,41 +234,12 @@ export function SpendingPage() {
           )}
         />
         <Box ref={merchantsRef}>
-          <QueryCard
-            title={
-              focus === ''
-                ? 'Which merchants take the most?'
-                : `Where exactly does ${focusLabel} go?`
-            }
-            info="Merchants summed over the selected months, largest first."
-            query={merchants}
-            empty={merchantItems.length === 0 ? 'No merchant spending in this selection.' : false}
-            content
-            actions={
-              focus === '' ? undefined : (
-                <Button variant="default" onClick={() => setFocus('')}>
-                  All categories
-                </Button>
-              )
-            }
-            facts={
-              focused === undefined && focus !== ''
-                ? undefined
-                : {
-                    value: eur(focused?.total ?? grandTotal),
-                    unit: 'spent',
-                    period: `${focusLabel}, ${range === null ? '' : `${monthTick(range.from)} to ${monthTick(range.to)}`}`,
-                  }
-            }
-          >
-            <BarList
-              label={`Top merchants of ${focusLabel}, in euros`}
-              items={merchantItems}
-              format={eur}
-              loading={merchants.isPending}
-              loadingRows={MERCHANTS_SHOWN}
-            />
-          </QueryCard>
+          {merchants({
+            focus,
+            focusLabel,
+            total: focused === undefined && focus !== '' ? null : (focused?.total ?? grandTotal),
+            clearFocus: () => setFocus(''),
+          })}
         </Box>
       </Box>
       <QueryCard
@@ -305,4 +278,133 @@ export function SpendingPage() {
       </QueryCard>
     </Box>
   )
+}
+
+/** Merchants are bookings summed: the open vault only. */
+function MerchantsCard({
+  context: { focus, focusLabel, total, clearFocus },
+  range,
+}: {
+  context: MerchantsContext
+  range: RangeQuery | null
+}) {
+  const filters = finStore.useValues()
+  const merchants = useMerchants(
+    range === null ? null : { ...range, ...(focus !== '' && { category: focus }) },
+  )
+  const merchantItems = (merchants.data ?? [])
+    .filter((m) => m.amount_cents < 0)
+    .toSorted((a, b) => a.amount_cents - b.amount_cents)
+    .slice(0, MERCHANTS_SHOWN)
+    .map((m) => ({
+      key: m.merchant,
+      label: merchantLabel(m.merchant),
+      value: -m.amount_cents,
+      secondary: (
+        <Link
+          className={classes.quietLink}
+          to="/finance/transactions"
+          search={{
+            ...FILTERS_CLEARED,
+            from: filters.from,
+            to: filters.to,
+            category: focus === NONE ? '' : focus,
+            merchant: merchantFilter(m.merchant),
+          }}
+        >
+          {m.n} {m.n === 1 ? 'booking' : 'bookings'}
+        </Link>
+      ),
+    }))
+
+  return (
+    <QueryCard
+      title={
+        focus === '' ? 'Which merchants take the most?' : `Where exactly does ${focusLabel} go?`
+      }
+      info="Merchants summed over the selected months, largest first."
+      query={merchants}
+      empty={merchantItems.length === 0 ? 'No merchant spending in this selection.' : false}
+      content
+      actions={
+        focus === '' ? undefined : (
+          <Button variant="default" onClick={clearFocus}>
+            All categories
+          </Button>
+        )
+      }
+      facts={
+        total === null
+          ? undefined
+          : {
+              value: eur(total),
+              unit: 'spent',
+              period: `${focusLabel}, ${range === null ? '' : `${monthTick(range.from)} to ${monthTick(range.to)}`}`,
+            }
+      }
+    >
+      <BarList
+        label={`Top merchants of ${focusLabel}, in euros`}
+        items={merchantItems}
+        format={eur}
+        loading={merchants.isPending}
+        loadingRows={MERCHANTS_SHOWN}
+      />
+    </QueryCard>
+  )
+}
+
+function UnlockedSpending() {
+  const { range, noData, meta } = useRange()
+  const cats = useCategoryMonths(range)
+  const current = useMonthStatus('')
+  if (noData) return <NoDataState />
+  return (
+    <SpendingView
+      bar={<RangeBar />}
+      range={range}
+      cats={cats}
+      rows={cats.data}
+      categories={meta.data?.categories}
+      // The running month is partial: a change against it would read as a saving that is just a date.
+      running={
+        current.data !== undefined && current.data.days_left > 0 && range?.to === current.data.month
+      }
+      merchants={(context) => <MerchantsCard context={context} range={range} />}
+    />
+  )
+}
+
+/** Locked: the summary's expenses per category and month; the merchants stay behind the unlock. */
+function LockedSpending() {
+  const summary = useSummary()
+  if (isNoSummary(summary.error)) return <NoSummaryState />
+  const data = summary.data
+  const rows: CategoryMonth[] = (data?.spend ?? []).map((row) => ({
+    month: row.month,
+    category: row.category,
+    top_category: row.category === null ? null : topOf(row.category),
+    kind: 'expense',
+    amount_cents: row.amount_cents,
+    n: 0,
+  }))
+  const months = rows.map((row) => row.month).toSorted()
+  const first = months.at(0)
+  const last = months.at(-1)
+  return (
+    <SpendingView
+      bar={<FinanceBar />}
+      note={<SummaryNote generatedAt={data?.generated_at} />}
+      range={first === undefined || last === undefined ? null : { from: first, to: last }}
+      cats={summary}
+      rows={rows}
+      categories={undefined}
+      running={last !== undefined && last === data?.budget.month}
+      merchants={() => <LockedSection what="Merchants" />}
+    />
+  )
+}
+
+export function SpendingPage() {
+  return useVaultLocked() ? <LockedSpending /> : <UnlockedSpending />
 }

@@ -2,8 +2,9 @@
 
 `/finance/depot` is where the owner reads a price chart next to his own trades. It replaces the habit of keeping the chart in TradingView
 and marking buys and sells by hand: the market store, the depot and the hand-kept orders of the vault (`~/SourceRoot/finances`, contract
-`docs/service.md` §Chart routes) are all served, so the page reads them in instead of asking him to draw them. Behind the finance gate like
-its siblings; the market routes (bars, lists, search, series) answer while the vault is locked, the depot and drawing routes need it open.
+`docs/service.md` §Chart routes) are all served, so the page reads them in instead of asking him to draw them. The market routes (bars, lists, search,
+series, quotes and the quote stream) answer while the vault is locked, so the chart works locked; the depot, trade, order, plan and
+drawing routes need it open and are not asked for while it is locked (Details shows the summary's value history and an inline unlock).
 
 ## Question and decision
 
@@ -175,7 +176,7 @@ The card header carries the **all-time high**: its value in the chart's currency
 - One JSON document per instrument, `{ v: 1, drawings: [...], foreign: [...], roles: { <id>: 'accent' | 'buy' | 'sell' } }`; the server never reads it. A document without `roles` (the first version) reads as all accent.
 - Saved about 500 ms after the last change (flushed on instrument switch, unmount and when the tab hides); a failed save is
   reported and retried with the next change while the instrument stays open. Leaving it (or a vault lock that
-  drops the page to the unlock screen) with a save pending and failing loses that last change: the document is not kept
+  drops the page to its locked view) with a save pending and failing loses that last change: the document is not kept
   outside the page.
 - An entry the package cannot read after an upgrade (no id back from `importJSON`) moves to `foreign`, is offered to the package again at
   every load and written back on every save: never dropped.

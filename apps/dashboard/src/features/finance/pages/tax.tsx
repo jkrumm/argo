@@ -1,4 +1,6 @@
 import { Box, Button, Group, Text } from '@mantine/core'
+import { LockedPage } from '../components/locked-section'
+import { useVaultLocked } from '../lib/vault'
 import { BarList } from 'basalt-ui'
 import { Bars } from 'basalt-ui/charts'
 import type { BarsBar } from 'basalt-ui/charts'
@@ -129,7 +131,7 @@ function QueueRow({
   )
 }
 
-export function TaxPage() {
+function UnlockedTaxPage() {
   const meta = useMeta()
   const [selected] = useField(finStore.field.year)
   const filters = finStore.useValues()
@@ -344,5 +346,16 @@ export function TaxPage() {
         />
       )}
     </Box>
+  )
+}
+
+export function TaxPage() {
+  return useVaultLocked() ? (
+    <LockedPage
+      what="Tax items"
+      why="Tax tags and their bookings stay encrypted until you unlock the vault."
+    />
+  ) : (
+    <UnlockedTaxPage />
   )
 }

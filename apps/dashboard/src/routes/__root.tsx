@@ -16,6 +16,7 @@ import { CrashFallback } from '../lib/error-boundary'
 import { TimerNavWidget, useTimerEngine } from '../components/timer-nav'
 import { useSidebarBadges } from '../components/app-shell/use-sidebar-badges'
 import { useSidebarBlocks } from '../components/app-shell/use-sidebar-blocks'
+import { AmountBlurHost, AmountBlurToggle } from '../components/app-shell/amount-blur-toggle'
 import { NAV } from '../lib/nav'
 
 export const Route = createRootRouteWithContext<BasaltRouterContext>()({
@@ -94,6 +95,7 @@ function RootLayout() {
       ),
       mobile: 'more',
     },
+    { key: 'blur', node: <AmountBlurToggle />, mobile: 'more' },
     { key: 'theme', node: <ThemeToggle />, mobile: 'hidden' },
   ]
 
@@ -121,6 +123,7 @@ function RootLayout() {
       // Must stay `argo-sidebar`: it keys the `basalt:argo-sidebar` envelope already in users' browsers.
       storageKey="argo-sidebar"
     >
+      <AmountBlurHost />
       <Outlet />
     </BasaltShell>
   )

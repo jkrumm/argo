@@ -4,19 +4,19 @@ import { useEffect } from 'react'
 import { EmptyState } from 'basalt-ui'
 import { FinanceApiError } from './api/client'
 import { ReadDueBanner } from './components/read-due-banner'
-import { UnlockScreen } from './components/unlock-screen'
 import { HyperDX } from '../../lib/hyperdx'
 import { HYPERDX_BLOCK_CLASS } from '../../lib/hyperdx-options'
 import { pauseSessionRecording } from './lib/recorder'
 import { useVaultStatus } from './lib/vault'
 
 /**
- * The gate every finance page sits behind. The status query decides what renders: the unlock screen
- * while the vault is locked (including after a 423 or an idle lock), the pages while it is open.
+ * The frame of every finance page. The status query decides what the pages show, not whether they
+ * show: a locked vault (including after a 423 or an idle lock) leaves the charts on the summary and
+ * puts an inline unlock in place of each detail; an open one gives the pages their full data.
  * Polling lives and dies with this component, so it runs only while a finance page is open.
  */
 export function FinanceLayout() {
-  // Everything below (unlock screen, status errors, every page) is kept out of HyperDX: no session
+  // Everything below (unlock forms, status errors, every page, the summary) is kept out of HyperDX: no session
   // replay while it is mounted, and the root is blocked from any recording that is still running.
   useEffect(() => pauseSessionRecording(HyperDX), [])
   return (
@@ -61,10 +61,9 @@ function FinanceGate() {
       />
     )
   }
-  if (status.data.locked) return <UnlockScreen blockedUntil={status.data.unlock_blocked_until} />
   return (
     <>
-      <ReadDueBanner />
+      {!status.data.locked && <ReadDueBanner />}
       <Outlet />
     </>
   )

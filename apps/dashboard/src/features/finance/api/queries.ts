@@ -285,18 +285,21 @@ export const useIndexSeries = (
     placeholderData: keepPreviousData,
   })
 
-export const usePositions = () =>
+/** The vault routes below are asked only with `enabled`: a locked vault answers 423, which would drop the market data with it. */
+export const usePositions = (enabled = true) =>
   useQuery({
     queryKey: [...DEPOT_KEY, 'positions'],
     queryFn: () => financeGet<DepotPositions>('/depot/positions'),
+    enabled,
     staleTime: 60_000,
   })
 
 /** The ING savings plans with their history, as finances last read or set them. Read only: a plan changes at ING. */
-export const usePlans = () =>
+export const usePlans = (enabled = true) =>
   useQuery({
     queryKey: [...DEPOT_KEY, 'plans'],
     queryFn: () => financeGet<DepotPlans>('/depot/plans'),
+    enabled,
     staleTime: 60_000,
   })
 

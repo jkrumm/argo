@@ -9,6 +9,7 @@ import { FilterSet, SelectFilter } from 'basalt-ui/controls'
 import { date } from 'basalt-ui/format'
 import { VX, alpha } from 'basalt-ui/tokens'
 import { createElement } from 'react'
+import { useSummary } from '../api/summary'
 import {
   useAllTransactions,
   useCategoryMonths,
@@ -17,16 +18,20 @@ import {
   useOverview,
   useTransactions,
 } from '../api/queries'
-import type { CashflowMonth, MonthStatus } from '../api/types'
+import type { CashflowMonth, CategoryMonth, MonthStatus } from '../api/types'
 import { BookingList } from '../components/booking-row'
 import { CategoryBars } from '../components/category-bars'
 import { FinanceBar } from '../components/finance-bar'
+import { LockedSection } from '../components/locked-section'
 import { NoDataState } from '../components/no-data-state'
 import { QueryCard } from '../components/query-card'
+import { isNoSummary, NoSummaryState, SummaryNote } from '../components/summary-note'
 import { useMonthOptions } from '../components/range-bar'
 import { deltaEur, eur, eurCompact, gainTone, ratio, signedEur, toneProp } from '../lib/format'
 import { everyNth, monthName, monthTick, shiftMonth } from '../lib/months'
+import { topOf } from '../lib/categories'
 import { categoryLines, paceRows, type PaceRow, elapsedDays } from '../lib/pace'
+import { useVaultLocked } from '../lib/vault'
 import { FINANCE_SPLIT } from '../../../lib/series'
 import { FILTERS_CLEARED, finStore } from '../../../lib/window-stores'
 import classes from '../components/finance.module.css'
@@ -147,7 +152,7 @@ function SplitLegend({ status: s }: { status: MonthStatus }) {
   )
 }
 
-export function ThisMonthPage() {
+function UnlockedThisMonth() {
   const meta = useMeta()
   const [monthParam, setMonth] = useField(finStore.field.month)
   const status = useMonthStatus(monthParam)
@@ -503,4 +508,133 @@ export function ThisMonthPage() {
       </QueryCard>
     </Box>
   )
+}
+
+type MonthSpend = { month: string; spent: number }
+
+const SPEND_BARS: BarsBar<MonthSpend>[] = [
+  {
+    key: 'spent',
+    label: 'Spent',
+    color: FINANCE_SPLIT.regular,
+    getValue: (m) => m.spent,
+    formatValue: eur,
+  },
+]
+
+/**
+ * Locked: where the month stands from the summary's two numbers and its per-category spending.
+ * The pace line, the charges still due and the bookings need the bookings themselves.
+ */
+function LockedThisMonth() {
+  const summary = useSummary()
+  if (isNoSummary(summary.error)) return <NoSummaryState />
+  const data = summary.data
+  const month = data?.budget.month ?? null
+  const rows: CategoryMonth[] = (data?.spend ?? []).map((row) => ({
+    month: row.month,
+    category: row.category,
+    top_category: row.category === null ? null : topOf(row.category),
+    kind: 'expense',
+    amount_cents: row.amount_cents,
+    n: 0,
+  }))
+  const lines = month === null ? [] : categoryLines(rows, month, HISTORY)
+  const perMonth: MonthSpend[] = [...new Set(rows.map((r) => r.month))].toSorted().map((m) => ({
+    month: m,
+    spent: -rows.filter((r) => r.month === m).reduce((sum, r) => sum + r.amount_cents, 0),
+  }))
+  const name = month === null ? '' : monthName(month)
+  const loading = summary.isPending
+  const failed =
+    summary.error === null
+      ? {}
+      : {
+          state: {
+            kind: 'error' as const,
+            error: summary.error,
+            onRetry: () => void summary.refetch(),
+          },
+        }
+  const budget = data?.budget
+  const cells: StatStripCell[] = [
+    {
+      key: 'spent',
+      caption: 'Spent so far',
+      qualifier: name,
+      value: budget === undefined ? null : eur(-budget.spent_cents),
+      loading,
+      ...failed,
+    },
+    {
+      key: 'due',
+      caption: 'Still due',
+      qualifier: 'recurring charges',
+      value: budget === undefined ? null : eur(-budget.still_due_cents),
+      loading,
+      ...failed,
+    },
+    {
+      key: 'together',
+      caption: 'Spent and due',
+      qualifier: name,
+      value: budget === undefined ? null : eur(-(budget.spent_cents + budget.still_due_cents)),
+      loading,
+      ...failed,
+    },
+  ]
+  return (
+    <Box className={classes.page}>
+      <FinanceBar />
+      <SummaryNote generatedAt={data?.generated_at} />
+      <StatGroup variant="strip" label="Where the month stands" cols={3} cells={cells} />
+      <Box className={`${classes.split} ${classes.splitHalf}`}>
+        <QueryCard
+          title="How much of a usual month is spent?"
+          info="Spending per top category this month. The tick is the average month of the 3 before; the figure beside each bar is that average."
+          query={summary}
+          empty={lines.length === 0 ? 'No spending in this month and the 3 before.' : false}
+          content
+          facts={
+            lines.length === 0
+              ? undefined
+              : {
+                  value: eur(lines.reduce((sum, l) => sum + l.current, 0)),
+                  unit: 'spent so far',
+                  period: `of ${eur(lines.reduce((sum, l) => sum + l.average, 0))} in an average month`,
+                }
+          }
+        >
+          <CategoryBars lines={lines} categories={undefined} partial />
+        </QueryCard>
+        <QueryCard
+          title="What did each month cost?"
+          info="Spending per budget month, the last 24 months; the running month is partial."
+          query={summary}
+          empty={perMonth.length === 0 ? 'No spending recorded yet.' : false}
+          ghost="bars"
+        >
+          <Bars<MonthSpend, string>
+            data={perMonth}
+            ariaLabel="Spending per month, in euros"
+            x={(m) => m.month}
+            formatX={monthTick}
+            xTicks={everyNth(
+              perMonth.map((m) => m.month),
+              3,
+            )}
+            bars={SPEND_BARS}
+            y={{ format: eurCompact }}
+            barOpacity={(m) => (m.month === month ? 0.55 : 1)}
+            height={{ base: 200, regular: 240 }}
+          />
+        </QueryCard>
+      </Box>
+      <LockedSection what="Bookings and due charges" />
+    </Box>
+  )
+}
+
+export function ThisMonthPage() {
+  return useVaultLocked() ? <LockedThisMonth /> : <UnlockedThisMonth />
 }

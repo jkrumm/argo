@@ -22,6 +22,8 @@ import { ChartPanel } from '../components/depot-chart-panel'
 import { DepotBackfillPanel } from '../components/depot-backfill-panel'
 import { DepotBoard } from '../components/depot-board'
 import { DepotDetails } from '../components/depot-details'
+import { DepotLockedDetails } from '../components/depot-locked-details'
+import { LockedSection } from '../components/locked-section'
 import { PlanCard } from '../components/depot-plan-section'
 import { DepotSidebarPanel } from '../components/depot-sidebar-panel'
 import { DepotTabsPanel } from '../components/depot-tabs-panel'
@@ -62,6 +64,7 @@ import { isoDay } from '../lib/time'
 import { atIndexLevel, indexFactor, trackersOf } from '../lib/depot-tracking'
 import { useDepotSeries } from '../lib/use-depot-series'
 import { useField } from '../../../lib/use-field'
+import { useVaultLocked } from '../lib/vault'
 import { useNow } from '../../../lib/use-now'
 import { finStore } from '../../../lib/window-stores'
 
@@ -71,8 +74,11 @@ export function DepotPage() {
   const watchlist = useWatchlist()
   const lists = useLists()
   const catalog = useSeriesCatalog()
-  const positions = usePositions()
-  const plans = usePlans()
+  // Locked, the chart still draws from the public market store; what the vault holds (positions, plans,
+  // trades, orders, drawings) is not asked for, and the page says so where those rows would be.
+  const locked = useVaultLocked()
+  const positions = usePositions(!locked)
+  const plans = usePlans(!locked)
   const [requested, setRequested] = useField(finStore.field.isin)
   const [requestedTab, setTab] = useField(finStore.field.tab)
   const [view, setView] = useField(finStore.field.view)
@@ -106,7 +112,7 @@ export function DepotPage() {
   const tabId = holding ?? preferred
   const tab = tabs.find((t) => t.id === tabId)
   // In depot opens on the planned core: until the plans answered, no row is picked in its place.
-  const awaitingPlans = tabId === DEPOT_TAB && plans.isPending
+  const awaitingPlans = tabId === DEPOT_TAB && plans.isPending && !locked
   const items = awaitingPlans ? [] : tabItems(tab, userLists, entries, allPositions, allPlans)
   const symbol = pickSymbol(requested, items, tabId === DEPOT_TAB)
   const entry = items.find((item) => item.symbol === symbol)?.quote
@@ -167,11 +173,11 @@ export function DepotPage() {
     every: chartQuotes.every,
   })
   const { bars, currency, dailyBars } = series
-  const trades = useDepotTrades(tradable && view !== 'board' ? isin : null)
+  const trades = useDepotTrades(tradable && view !== 'board' && !locked ? isin : null)
   // Details has no charted quote to follow: its schedule is then every minute.
-  const orders = useOpenOrders(view === 'board' ? null : orderIsin, chartQuotes.every)
-  const allTrades = useAllTrades(tracking && view !== 'board')
-  const allOrders = useAllOpenOrders(tracking && view !== 'board', chartQuotes.every)
+  const orders = useOpenOrders(view === 'board' || locked ? null : orderIsin, chartQuotes.every)
+  const allTrades = useAllTrades(tracking && view !== 'board' && !locked)
+  const allOrders = useAllOpenOrders(tracking && view !== 'board' && !locked, chartQuotes.every)
   const tradeRead = tracking ? allTrades : trades
   const trackedTrades = (allTrades.data ?? []).filter((t) => trackedIsins.includes(t.isin))
   // A locked vault answers the orders with 423: no data, so no line and no error on the chart.
@@ -179,10 +185,10 @@ export function DepotPage() {
   const trackerBars = useDailyBars(
     charting ? trackers.map((t) => ({ isin: t.isin, interval: '1d' })) : [],
   )
-  const drawings = useDrawings(charting ? isin : null)
+  const drawings = useDrawings(charting && !locked ? isin : null)
   // The all-time statistics belong to one instrument: this one, or the only ETF of an index.
   const statsIsin = tradable ? isin : trackers.length === 1 ? (trackers[0]?.isin ?? null) : null
-  const stats = useDepotStats(view === 'details' ? statsIsin : null)
+  const stats = useDepotStats(view === 'details' && !locked ? statsIsin : null)
 
   const asLine = closeOnlyDaily(bars, series.interval)
 
@@ -302,6 +308,8 @@ export function DepotPage() {
         </Text>
       )
     }
+    if (locked && tabId === DEPOT_TAB) return <LockedSection what="Depot positions" />
+    if (locked && view === 'details') return <DepotLockedDetails />
     if (view === 'board' && tab !== undefined) {
       return (
         <DepotBoard

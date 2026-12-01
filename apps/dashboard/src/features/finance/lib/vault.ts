@@ -68,6 +68,16 @@ export function useVaultStatus() {
   return status
 }
 
+/**
+ * True while the vault is locked, and until the status is known: a page that reads this decides
+ * between its summary view and its full one, and never asks the vault for rows it cannot open.
+ * A cache observer only (the layout polls); a lock or an unlock flips it for every page at once.
+ */
+export function useVaultLocked(): boolean {
+  const status = useQuery({ ...statusOptions, refetchInterval: false })
+  return status.data?.locked !== false
+}
+
 /** The page bar's `sync` + `actions` (bank sync, Lock) for the unlocked vault. */
 export function useVaultBarProps(): Pick<ComponentProps<typeof PageBar>, 'actions' | 'sync'> {
   const queryClient = useQueryClient()

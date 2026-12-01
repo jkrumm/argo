@@ -1,4 +1,6 @@
 import { Box, Text } from '@mantine/core'
+import type { UseQueryResult } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { StatGroup } from 'basalt-ui'
 import type { StatStripCell } from 'basalt-ui'
 import { Lines, StackedArea } from 'basalt-ui/charts'
@@ -7,12 +9,16 @@ import { date } from 'basalt-ui/format'
 import { BasaltDataTable, createColumnHelper } from 'basalt-ui/table'
 import { VX } from 'basalt-ui/tokens'
 import { useHoldings, useMeta, useNetWorth } from '../api/queries'
-import type { AccountSeries, Holding, NetWorthMonth } from '../api/types'
+import { useSummary } from '../api/summary'
+import type { AccountSeries, Holding, Holdings, NetWorthMonth } from '../api/types'
 import { FinanceBar } from '../components/finance-bar'
+import { LockedSection } from '../components/locked-section'
 import { NoDataState } from '../components/no-data-state'
 import { QueryCard } from '../components/query-card'
+import { isNoSummary, NoSummaryState, SummaryNote } from '../components/summary-note'
 import { deltaEur, eur, eurCompact, gainTone, ratio } from '../lib/format'
 import { dayMonth, monthName, monthTick } from '../lib/months'
+import { useVaultLocked } from '../lib/vault'
 import { financeAccountColor, FINANCE_SPLIT } from '../../../lib/series'
 import classes from '../components/finance.module.css'
 
@@ -64,9 +70,7 @@ const TOTAL_SERIES: ChartSeries<NetWorthMonth>[] = [
   },
 ]
 
-type HistoryPoint = { as_of: string; value_cents: number }
-
-const DEPOT_SERIES: ChartSeries<HistoryPoint>[] = [
+const DEPOT_SERIES: ChartSeries<HistoryRow>[] = [
   {
     key: 'depot',
     label: 'Depot value',
@@ -76,6 +80,8 @@ const DEPOT_SERIES: ChartSeries<HistoryPoint>[] = [
     formatValue: eur,
   },
 ]
+
+type HistoryRow = { as_of: string; value_cents: number }
 
 type AccountLine = {
   id: string
@@ -88,13 +94,34 @@ type AccountLine = {
 const accountCol = createColumnHelper<AccountLine>()
 const positionCol = createColumnHelper<Holding>()
 
-export function NetWorthPage() {
-  const netWorth = useNetWorth()
-  const holdings = useHoldings()
-  const meta = useMeta()
-  if (meta.isSuccess && meta.data.last_month === null) return <NoDataState />
+type NetWorthViewProps = {
+  months: NetWorthMonth[]
+  accounts: AccountSeries[]
+  /** Total depot value per day, oldest first. */
+  history: HistoryRow[]
+  /** The day of the newest depot value; null without one. */
+  depotAsOf: string | null
+  /** The query behind the month and account figures, for each card's pending and failed state. */
+  netWorth: UseQueryResult
+  /** The query behind the depot history. */
+  holdings: UseQueryResult
+  /** The depot positions table, or the lock that stands in for it. */
+  positions: ReactNode
+  /** The line saying what the page is drawn from. */
+  note?: ReactNode
+}
 
-  const months = netWorth.data?.net_worth ?? []
+/** The net worth page over whatever supplies it: the vault when open, the summary when locked. */
+function NetWorthView({
+  months,
+  accounts,
+  history,
+  depotAsOf,
+  netWorth,
+  holdings,
+  positions,
+  note,
+}: NetWorthViewProps) {
   const hasDepot = months.some((m) => m.depot_cents !== null)
   const totalSeries = hasDepot ? TOTAL_SERIES : TOTAL_SERIES.filter((s) => s.key !== 'depot')
   const latest = months.at(-1)
@@ -108,7 +135,7 @@ export function NetWorthPage() {
   const depotStart = months.find(
     (m, i) => i > 0 && m.depot_cents !== null && months[i - 1]?.depot_cents == null,
   )
-  const accountSeries = (netWorth.data?.accounts ?? [])
+  const accountSeries = accounts
     .filter((a) => a.series.length > 0)
     .toSorted(
       (a, b) => (b.series.at(-1)?.balance_cents ?? 0) - (a.series.at(-1)?.balance_cents ?? 0),
@@ -127,9 +154,6 @@ export function NetWorthPage() {
   })
   const positive = lines.reduce((sum, l) => sum + Math.max(l.balance, 0), 0)
 
-  const positions = holdings.data?.positions ?? []
-  const depotValue = positions.reduce((sum, p) => sum + (p.value_cents ?? 0), 0)
-  const history = holdings.data?.history ?? []
   const depotTicks = [history.at(0), history.at(Math.floor(history.length / 2)), history.at(-1)]
     .filter((p) => p !== undefined)
     .map((p) => new Date(`${p.as_of}T00:00:00Z`))
@@ -179,8 +203,7 @@ export function NetWorthPage() {
     {
       key: 'depot',
       caption: 'Depot',
-      qualifier:
-        holdings.data?.as_of == null ? 'no import yet' : `as of ${date(holdings.data.as_of)}`,
+      qualifier: depotAsOf === null ? 'no import yet' : `as of ${date(depotAsOf)}`,
       value: latest?.depot_cents == null ? null : eur(latest.depot_cents),
       loading,
       ...failed,
@@ -214,57 +237,10 @@ export function NetWorthPage() {
     }),
   ]
 
-  const positionColumns = [
-    positionCol.accessor((p) => p.name ?? p.isin, {
-      id: 'name',
-      header: 'Position',
-      cell: (c) => (
-        <Box>
-          <Text size="sm" fw={500} lineClamp={1}>
-            {c.getValue()}
-          </Text>
-          <Text size="xs" c="dimmed">
-            {c.row.original.isin}
-          </Text>
-        </Box>
-      ),
-    }),
-    positionCol.accessor((p) => Number(p.quantity), {
-      id: 'quantity',
-      header: 'Units',
-      meta: { align: 'right', priority: 3 },
-      cell: (c) => c.getValue().toLocaleString(undefined, { maximumFractionDigits: 4 }),
-    }),
-    positionCol.accessor((p) => p.price_cents ?? 0, {
-      id: 'price',
-      header: 'Price',
-      meta: { align: 'right', priority: 2 },
-      cell: (c) => (c.row.original.price_cents === null ? '—' : eur(c.getValue())),
-    }),
-    positionCol.accessor((p) => p.value_cents ?? 0, {
-      id: 'value',
-      header: 'Value',
-      sortFn: 'basic',
-      meta: { align: 'right' },
-      cell: (c) => (c.row.original.value_cents === null ? '—' : eur(c.getValue())),
-    }),
-    positionCol.accessor((p) => (depotValue > 0 ? (p.value_cents ?? 0) / depotValue : 0), {
-      id: 'share',
-      header: 'Share',
-      sortFn: 'basic',
-      meta: { align: 'right', priority: 1 },
-      cell: (c) => ratio(c.getValue()),
-    }),
-    positionCol.accessor('as_of', {
-      header: 'As of',
-      meta: { priority: 4 },
-      cell: (c) => date(c.getValue()),
-    }),
-  ]
-
   return (
     <Box className={classes.page}>
       <FinanceBar />
+      {note}
       <StatGroup variant="strip" label="Net worth at a glance" cols={3} cells={cells} />
       <Box className={`${classes.split} ${classes.splitHalf}`}>
         <QueryCard
@@ -368,7 +344,7 @@ export function NetWorthPage() {
                 ]
           }
         >
-          <Lines<HistoryPoint, Date>
+          <Lines<HistoryRow, Date>
             data={history}
             ariaLabel="Depot value per import day, in euros"
             x={(p) => new Date(`${p.as_of}T00:00:00Z`)}
@@ -380,33 +356,138 @@ export function NetWorthPage() {
           />
         </QueryCard>
       </Box>
-      <BasaltDataTable
-        title="Depot positions"
-        {...(holdings.data?.as_of != null && {
-          subtitle: `As of the latest import, ${date(holdings.data.as_of)}.`,
-        })}
-        data={positions}
-        columns={positionColumns}
-        getRowId={(p) => `${p.account_id}-${p.isin}`}
-        query={holdings}
-        skeletonRows={5}
-        emptyState="No depot positions imported yet."
-        initialSorting={[{ id: 'value', desc: true }]}
-        renderCard={(p) => (
-          <Box className={classes.booking}>
-            <Text size="sm" fw={500} className={classes.merchant}>
-              {p.name ?? p.isin}
-            </Text>
-            <Text size="sm" className={classes.amount}>
-              {p.value_cents === null ? '—' : eur(p.value_cents)}
-            </Text>
-            <Text size="xs" c="dimmed" className={classes.meta}>
-              {Number(p.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })} units ·{' '}
-              {depotValue > 0 ? ratio((p.value_cents ?? 0) / depotValue) : '—'} of the depot
-            </Text>
-          </Box>
-        )}
-      />
+      {positions}
     </Box>
   )
+}
+
+/** The depot positions as of the latest import: vault rows, so the open vault only. */
+function PositionsTable({ holdings }: { holdings: UseQueryResult<Holdings> }) {
+  const positions = holdings.data?.positions ?? []
+  const depotValue = positions.reduce((sum, p) => sum + (p.value_cents ?? 0), 0)
+  const positionColumns = [
+    positionCol.accessor((p) => p.name ?? p.isin, {
+      id: 'name',
+      header: 'Position',
+      cell: (c) => (
+        <Box>
+          <Text size="sm" fw={500} lineClamp={1}>
+            {c.getValue()}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {c.row.original.isin}
+          </Text>
+        </Box>
+      ),
+    }),
+    positionCol.accessor((p) => Number(p.quantity), {
+      id: 'quantity',
+      header: 'Units',
+      meta: { align: 'right', priority: 3 },
+      cell: (c) => c.getValue().toLocaleString(undefined, { maximumFractionDigits: 4 }),
+    }),
+    positionCol.accessor((p) => p.price_cents ?? 0, {
+      id: 'price',
+      header: 'Price',
+      meta: { align: 'right', priority: 2 },
+      cell: (c) => (c.row.original.price_cents === null ? '—' : eur(c.getValue())),
+    }),
+    positionCol.accessor((p) => p.value_cents ?? 0, {
+      id: 'value',
+      header: 'Value',
+      sortFn: 'basic',
+      meta: { align: 'right' },
+      cell: (c) => (c.row.original.value_cents === null ? '—' : eur(c.getValue())),
+    }),
+    positionCol.accessor((p) => (depotValue > 0 ? (p.value_cents ?? 0) / depotValue : 0), {
+      id: 'share',
+      header: 'Share',
+      sortFn: 'basic',
+      meta: { align: 'right', priority: 1 },
+      cell: (c) => ratio(c.getValue()),
+    }),
+    positionCol.accessor('as_of', {
+      header: 'As of',
+      meta: { priority: 4 },
+      cell: (c) => date(c.getValue()),
+    }),
+  ]
+
+  return (
+    <BasaltDataTable
+      title="Depot positions"
+      {...(holdings.data?.as_of != null && {
+        subtitle: `As of the latest import, ${date(holdings.data.as_of)}.`,
+      })}
+      data={positions}
+      columns={positionColumns}
+      getRowId={(p) => `${p.account_id}-${p.isin}`}
+      query={holdings}
+      skeletonRows={5}
+      emptyState="No depot positions imported yet."
+      initialSorting={[{ id: 'value', desc: true }]}
+      renderCard={(p) => (
+        <Box className={classes.booking}>
+          <Text size="sm" fw={500} className={classes.merchant}>
+            {p.name ?? p.isin}
+          </Text>
+          <Text size="sm" className={classes.amount}>
+            {p.value_cents === null ? '—' : eur(p.value_cents)}
+          </Text>
+          <Text size="xs" c="dimmed" className={classes.meta}>
+            {Number(p.quantity).toLocaleString(undefined, { maximumFractionDigits: 4 })} units ·{' '}
+            {depotValue > 0 ? ratio((p.value_cents ?? 0) / depotValue) : '—'} of the depot
+          </Text>
+        </Box>
+      )}
+    />
+  )
+}
+
+function UnlockedNetWorth() {
+  const netWorth = useNetWorth()
+  const holdings = useHoldings()
+  const meta = useMeta()
+  if (meta.isSuccess && meta.data.last_month === null) return <NoDataState />
+
+  return (
+    <NetWorthView
+      months={netWorth.data?.net_worth ?? []}
+      accounts={netWorth.data?.accounts ?? []}
+      history={holdings.data?.history ?? []}
+      depotAsOf={holdings.data?.as_of ?? null}
+      netWorth={netWorth}
+      holdings={holdings}
+      positions={<PositionsTable holdings={holdings} />}
+    />
+  )
+}
+
+/** Locked: the same charts from the summary; the positions stay behind the unlock. */
+function LockedNetWorth() {
+  const summary = useSummary()
+  if (isNoSummary(summary.error)) return <NoSummaryState />
+  const data = summary.data
+  const depot = data?.depot?.series ?? []
+  return (
+    <NetWorthView
+      months={data?.net_worth.series ?? []}
+      accounts={(data?.accounts ?? []).map((a) => ({ ...a, account_id: a.name }))}
+      history={depot.map((p) => ({ as_of: p.day, value_cents: p.value_cents }))}
+      depotAsOf={depot.at(-1)?.day ?? null}
+      netWorth={summary}
+      holdings={summary}
+      positions={<LockedSection what="Depot positions" />}
+      note={
+        <SummaryNote
+          generatedAt={data?.generated_at}
+          depotIncomplete={data?.depot?.incomplete === true}
+        />
+      }
+    />
+  )
+}
+
+export function NetWorthPage() {
+  return useVaultLocked() ? <LockedNetWorth /> : <UnlockedNetWorth />
 }

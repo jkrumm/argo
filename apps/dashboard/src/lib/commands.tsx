@@ -22,6 +22,7 @@ import {
   toggleSidebar,
 } from 'basalt-ui/commands'
 import { lazy, Suspense } from 'react'
+import { TOGGLE_EVENT } from './amount-blur'
 
 // Lazy: the log forms pull the query layer (and `window`) in, which this eagerly-imported registry must not.
 const WeightLogForm = lazy(() =>
@@ -79,6 +80,14 @@ export const COMMANDS = defineCommands({
     group: 'View',
     shortcut: 'Mod+B',
     run: () => toggleSidebar(),
+  },
+  'privacy:toggle-amounts': {
+    label: 'Blur amounts',
+    group: 'View',
+    shortcut: 'Mod+Shift+K',
+    run: (): void => {
+      window.dispatchEvent(new Event(TOGGLE_EVENT))
+    },
   },
   'theme:light': {
     label: 'Theme: Light',
