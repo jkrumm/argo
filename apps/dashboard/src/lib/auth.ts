@@ -30,8 +30,17 @@ if (import.meta.env.DEV && import.meta.env.VITE_DEV_API_TOKEN && !useAuthStore.g
   useAuthStore.getState().setToken(import.meta.env.VITE_DEV_API_TOKEN)
 }
 
-export function isUnauthorizedError(error: unknown): boolean {
+/** `/calendar`'s typed 401: an upstream grant expired (Google), not Argo's own bearer. */
+export function isReauthRequired(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
+  const { status, value } = error as { status?: unknown; value?: unknown }
+  if (status !== 401 || !value || typeof value !== 'object') return false
+  return (value as { error?: unknown }).error === 'reauth_required'
+}
+
+/** Argo's own session guard refused the bearer: the one 401 that signs the browser out. */
+export function isUnauthorizedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object' || isReauthRequired(error)) return false
   const status = (error as { status?: unknown }).status
   return status === 401
 }

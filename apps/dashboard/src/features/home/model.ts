@@ -1,4 +1,5 @@
 import { addDays, startOfDay as startOfDayDate } from 'date-fns'
+import { bucketOf, compareTasks, type TaskItem } from '../tasks/model'
 import { localDayKey } from '../../lib/local-day'
 import type { SourceClass } from '../../lib/queries/calendar'
 import { NBSP, formatDuration, withUnit } from '../../lib/format'
@@ -212,33 +213,53 @@ export function axisPosition(ms: number, axis: { from: number; to: number }): nu
   return Math.min(1, Math.max(0, (hours - axis.from) / (axis.to - axis.from)))
 }
 
-// ── Tasks ────────────────────────────────────────────────────────────────────────────────────
-
-type RawTask = { status?: number | undefined; dueDate?: string | null | undefined }
-
-const DUE_SOON_DAYS = 7
+// ── Agenda ───────────────────────────────────────────────────────────────────────────────────
 
 export const localKey = (ms: number) => localDayKey(ms)
 
-/** Open TickTick tasks past due and due within the next 7 days, by local calendar day. */
-export function taskCounts(
-  tasks: readonly RawTask[],
+/** One line of Today's agenda: a task or an event. */
+export type AgendaEntry =
+  | { kind: 'task'; key: string; task: TaskItem; overdue: boolean }
+  | { kind: 'allDay'; key: string; title: string }
+  | { kind: 'meeting'; key: string; meeting: Meeting }
+
+/**
+ * Today's events and today's and overdue tasks as one list in time order: overdue tasks (oldest
+ * first), then what holds the whole day (all-day events, tasks due today with no time), then
+ * everything with a clock time. `agenda` is null when no calendar answered: the tasks still show.
+ */
+export function agendaEntries(
+  agenda: Pick<Agenda, 'meetings' | 'allDay'> | null,
+  tasks: readonly TaskItem[],
   now: number,
-): { overdue: number; dueSoon: number; open: number } {
+): AgendaEntry[] {
   const today = localKey(now)
-  const horizon = localKey(addDays(now, DUE_SOON_DAYS).getTime())
-  let overdue = 0
-  let dueSoon = 0
-  let open = 0
-  for (const t of tasks) {
-    if (t.status !== 0) continue
-    open += 1
-    if (!t.dueDate || t.dueDate.length < 10) continue
-    const due = t.dueDate.slice(0, 10)
-    if (due < today) overdue += 1
-    else if (due <= horizon) dueSoon += 1
-  }
-  return { overdue, dueSoon, open }
+  const due = tasks.filter((t) => t.dueKey !== null && t.dueKey <= today).toSorted(compareTasks)
+  const entry = (task: TaskItem): AgendaEntry => ({
+    kind: 'task',
+    key: `t-${task.id}`,
+    task,
+    overdue: task.dueKey !== null && task.dueKey < today,
+  })
+  const timed = [
+    ...(agenda?.meetings ?? []).map((meeting) => ({
+      at: meeting.startMs,
+      entry: { kind: 'meeting', key: `m-${meeting.key}`, meeting } as AgendaEntry,
+    })),
+    ...due
+      .filter((t) => t.dueKey === today && t.dueAtMs !== null)
+      .map((task) => ({ at: task.dueAtMs as number, entry: entry(task) })),
+  ].toSorted((x, y) => x.at - y.at)
+  return [
+    ...due.filter((t) => t.dueKey !== today).map(entry),
+    ...(agenda?.allDay ?? []).map((title, i): AgendaEntry => ({
+      kind: 'allDay',
+      key: `a-${i}-${title}`,
+      title,
+    })),
+    ...due.filter((t) => t.dueKey === today && t.dueAtMs === null).map(entry),
+    ...timed.map((t) => t.entry),
+  ]
 }
 
 // ── Garmin readings ──────────────────────────────────────────────────────────────────────────
@@ -402,21 +423,10 @@ export function homeSummaryParts(
 
 export type TaskFeed = 'loading' | 'error' | 'ready'
 
-/** The meetings card's tasks line: `lead` always, `rest` after a middle dot, `overdue` flags the lead as bad. */
-export function tasksLine(
-  tasks: { overdue: number; dueSoon: number; open: number } | null,
-  feed: TaskFeed,
-): { lead: string; rest?: string; overdue: boolean } {
-  if (tasks === null) {
-    return {
-      lead: feed === 'error' ? 'Tasks: failed to load — reload to retry' : 'Tasks: loading',
-      overdue: false,
-    }
-  }
-  if (tasks.open === 0) return { lead: 'Tasks: none open', overdue: false }
-  return {
-    lead: `Tasks: ${tasks.overdue} overdue`,
-    rest: ` · ${tasks.dueSoon} due within ${withUnit(DUE_SOON_DAYS, 'd')}`,
-    overdue: tasks.overdue > 0,
-  }
+/** The line under the agenda: what the task reads say beyond the rows above. */
+export function tasksLine(tasks: readonly TaskItem[], feed: TaskFeed, now: number): string {
+  if (feed === 'loading') return 'Tasks: loading'
+  if (feed === 'error') return 'Tasks: failed to load'
+  const upcoming = tasks.filter((t) => bucketOf(t.dueKey, now) === 'week').length
+  return `${upcoming} due in the next 7 days`
 }

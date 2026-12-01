@@ -22,6 +22,9 @@ const NOTIFICATIONS = defineNotifications({
   'reading:partial': { intent: 'warning', toMessage },
   'reading:error': { intent: 'error', toMessage },
 
+  // ── Tasks (TickTick writes) ──────────────────────────────────────────────
+  'tasks:error': { intent: 'error', toMessage },
+
   // ── Body composition (weight + skinfold logging) ─────────────────────────
   'body-comp:save-success': { intent: 'success', toMessage },
   'body-comp:save-error': { intent: 'error', toMessage },

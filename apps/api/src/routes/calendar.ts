@@ -1,6 +1,6 @@
 import { Elysia } from 'elysia'
 import { z } from 'zod'
-import { listCalendarEvents } from '../clients/google.js'
+import { GoogleReauthRequired, listCalendarEvents } from '../clients/google.js'
 
 const AttendeeSchema = z.object({
   name: z.string(),
@@ -51,34 +51,45 @@ export const CalendarFromSchema = z
     'Window start: ISO date (YYYY-MM-DD, UTC midnight) or ISO datetime with an explicit Z or ±hh:mm offset. Default: now. `days` counts from here, so past events are reachable.',
   )
 
-export const calendarRoutes = new Elysia({ prefix: '/calendar' }).get(
-  '',
-  async ({ query, set }) => {
-    try {
-      return await listCalendarEvents(
-        query.days ? Number(query.days) : undefined,
-        query.from ? new Date(query.from) : undefined,
-      )
-    } catch (error) {
-      set.status = 503
-      return error instanceof Error ? error.message : 'Google API error'
-    }
-  },
-  {
-    query: z.object({
-      days: z
-        .string()
-        .describe('Days window from `from` (default: 30; from defaults to now)')
-        .optional(),
-      from: CalendarFromSchema.optional(),
-    }),
-    response: { 200: z.array(CalendarEventSchema), 503: z.string() },
-    detail: {
-      tags: ['Productivity'],
-      summary: 'List Google Calendar events',
-      description:
-        'Returns events from all personal Google calendars merged into a single list, sorted by start time ascending, within `[from, from + days)`. `from` defaults to now (upcoming events only); pass an earlier ISO date or datetime to include past events, e.g. the Monday of the current week. 422 on a malformed `from`. All-day events use YYYY-MM-DD for start/end; timed events use ISO timestamps. `videoLink` is the Google Meet URL when present. 503 if the upstream Google Calendar API errors — re-auth via /oauth/google/init if tokens have expired.',
-      security: [{ BearerAuth: [] }],
+const ReauthRequiredSchema = z.object({
+  error: z.literal('reauth_required'),
+  provider: z.literal('google'),
+})
+
+export function createCalendarRoutes({ listEvents = listCalendarEvents } = {}) {
+  return new Elysia({ prefix: '/calendar' }).get(
+    '',
+    async ({ query, status }) => {
+      try {
+        return await listEvents(
+          query.days ? Number(query.days) : undefined,
+          query.from ? new Date(query.from) : undefined,
+        )
+      } catch (error) {
+        if (error instanceof GoogleReauthRequired) {
+          return status(401, { error: 'reauth_required' as const, provider: 'google' as const })
+        }
+        return status(503, error instanceof Error ? error.message : 'Google API error')
+      }
     },
-  },
-)
+    {
+      query: z.object({
+        days: z
+          .string()
+          .describe('Days window from `from` (default: 30; from defaults to now)')
+          .optional(),
+        from: CalendarFromSchema.optional(),
+      }),
+      response: { 200: z.array(CalendarEventSchema), 401: ReauthRequiredSchema, 503: z.string() },
+      detail: {
+        tags: ['Productivity'],
+        summary: 'List Google Calendar events',
+        description:
+          'Returns events from all personal Google calendars merged into a single list, sorted by start time ascending, within `[from, from + days)`. `from` defaults to now (upcoming events only); pass an earlier ISO date or datetime to include past events, e.g. the Monday of the current week. 422 on a malformed `from`. All-day events use YYYY-MM-DD for start/end; timed events use ISO timestamps. `videoLink` is the Google Meet URL when present. 401 `{error: "reauth_required", provider: "google"}` when the Google grant expired or was revoked (a person re-consents at /oauth/google/init); 503 if the upstream Google Calendar API errors.',
+        security: [{ BearerAuth: [] }],
+      },
+    },
+  )
+}
+
+export const calendarRoutes = createCalendarRoutes()

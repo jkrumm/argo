@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Anchor, Group, Stack, Text } from '@mantine/core'
 import { IconExternalLink } from '@tabler/icons-react'
 import { PageBar, StatGroup, PageSummary } from 'basalt-ui'
@@ -9,7 +9,11 @@ import { VISIBLE_DATE_MIN } from '../garmin-health/constants'
 import { recoveryQueries, trainingLoadQueries } from '../../lib/queries/daily-metrics'
 import { consoleUrl } from '../../lib/console-url'
 import { dayKey } from '../calendar/derive'
-import { taskFeedState, unanswered } from '../calendar/query-state'
+import { unanswered } from '../calendar/query-state'
+import { GoogleReauthBanner } from '../calendar/reauth-banner'
+import { useRemoveTask } from '../tasks/mutations'
+import { useTasks } from '../tasks/use-tasks'
+import { isReauthRequired } from '../../lib/auth'
 import { useNow } from '../../lib/use-now'
 import { shotState } from '../../lib/shot-state'
 import { ActivityFeed } from './activity-feed'
@@ -23,7 +27,6 @@ import {
   recoveryReading,
   recoveryWindow,
   homeSummaryParts,
-  taskCounts,
   todayAgenda,
   type RawCalendarEvent,
 } from './model'
@@ -59,14 +62,9 @@ export function TodayPage() {
   const todayKey = dayKey(new Date(now))
   const googleQuery = useQuery(calendarQueries.google(CALENDAR_DAYS, todayKey))
   const m365Query = useQuery(calendarQueries.m365(CALENDAR_DAYS, todayKey))
-  const projectsQuery = useQuery(calendarQueries.ticktickProjects())
-  // Under the shot's `empty` TickTick holds no project: the real "no tasks" branch, not a forced feed state.
-  const projects = (
-    shotEmpty ? [] : ((projectsQuery.data as { data?: unknown } | undefined)?.data ?? [])
-  ) as Array<{ id: string }>
-  const taskQueries = useQueries({
-    queries: projects.map((project) => calendarQueries.ticktickProjectTasks(project.id)),
-  })
+  const taskFeed = useTasks()
+  const removeTask = useRemoveTask()
+  const googleReauth = !shotEmpty && isReauthRequired(googleQuery.error)
 
   // Recovery (window-wide baselines) and the ACWR (an EWMA seeded at the window's first day) both
   // depend on the window: Today reads the Garmin page's own (URL ⊳ stored ⊳ 30 d), so both pages
@@ -96,19 +94,6 @@ export function TodayPage() {
   const agenda = feeds.length === 0 ? null : todayAgenda(feeds, now, missing)
   const later = agenda === null ? null : laterMeeting(feeds, now)
   const next = agenda === null ? null : nextMeeting(agenda.meetings, now)
-
-  const tasksFeed = taskFeedState([projectsQuery, ...taskQueries])
-  const tasks =
-    tasksFeed === 'ready'
-      ? taskCounts(
-          taskQueries.flatMap(
-            (q) =>
-              ((q.data as { data?: { tasks?: unknown } } | undefined)?.data?.tasks ??
-                []) as Parameters<typeof taskCounts>[0],
-          ),
-          now,
-        )
-      : null
 
   // ── Body ───────────────────────────────────────────────────────────────────────────────────
   // The series is the source of the trend and of the last scored day: one flag for both and for the cell.
@@ -164,6 +149,7 @@ export function TodayPage() {
     <>
       <PageBar />
       <Stack gap="md" className={classes.root}>
+        {googleReauth && <GoogleReauthBanner />}
         {calendarPending ? (
           <PageSummary loading aside={dateFormat.format(now)} />
         ) : (
@@ -193,7 +179,15 @@ export function TodayPage() {
         />
 
         <div className={classes.columns}>
-          <Meetings agenda={agenda} tasks={tasks} tasksFeed={tasksFeed} now={now} />
+          <Meetings
+            agenda={agenda}
+            tasks={taskFeed.tasks}
+            tasksFeed={taskFeed.state}
+            now={now}
+            onComplete={(task) => removeTask.mutate({ action: 'complete', task })}
+            onRetryTasks={taskFeed.retry}
+            retryingTasks={taskFeed.retrying}
+          />
           <ActivityFeed events={stream.events} total={stream.total} now={now} />
         </div>
         {consoleHref === null ? null : (

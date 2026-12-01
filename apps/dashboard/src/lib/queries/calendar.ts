@@ -6,6 +6,8 @@ import { unwrap } from 'basalt-ui'
 import { VX } from 'basalt-ui/tokens'
 import { SERIES } from '../series'
 import { CANCELLED_PREFIX } from '../../features/calendar/derive'
+import { isReauthRequired } from '../auth'
+import { taskLists } from '../../features/tasks/lists'
 
 export type CalendarSource = 'google' | 'm365' | 'ticktick'
 
@@ -71,6 +73,8 @@ export const calendarQueries = {
         ),
       staleTime: 60_000,
       retry: false,
+      // Re-authorizing happens in another tab: coming back reads again.
+      refetchOnWindowFocus: (query) => isReauthRequired(query.state.error),
       placeholderData: keepPreviousData,
     }),
 
@@ -91,7 +95,7 @@ export const calendarQueries = {
   ticktickProjects: () =>
     queryOptions({
       queryKey: [...calendarQueries.all(), 'ticktick', 'projects'] as const,
-      queryFn: async () => unwrap(await api.ticktick.projects.get()),
+      queryFn: async () => taskLists(unwrap(await api.ticktick.projects.get())),
       staleTime: 5 * 60_000,
       placeholderData: keepPreviousData,
     }),

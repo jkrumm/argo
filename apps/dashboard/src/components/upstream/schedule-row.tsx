@@ -13,7 +13,10 @@ import classes from './schedule-row.module.css'
 export type ScheduleRowProps = {
   /** The start, already formatted (`09:30`). */
   start: string
-  durationMin: number
+  /** Length under the start; leave out for an entry that has none (a task, an all-day event). */
+  durationMin?: number | undefined
+  /** What stands under the start when there is no length. */
+  note?: string | undefined
   title: string
   /** Muted second line (source · attendees). */
   meta?: ReactNode
@@ -30,6 +33,7 @@ export type ScheduleRowProps = {
 export function ScheduleRow({
   start,
   durationMin,
+  note,
   title,
   meta,
   pill,
@@ -43,7 +47,9 @@ export function ScheduleRow({
       <div className={classes.inner}>
         <div className={classes.time}>
           <span>{start}</span>
-          <span className={classes.duration}>{formatMinutes(durationMin)}</span>
+          <span className={classes.duration}>
+            {durationMin === undefined ? note : formatMinutes(durationMin)}
+          </span>
         </div>
         <div className={classes.body}>
           <div

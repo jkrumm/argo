@@ -51,6 +51,7 @@ import {
   IconCalendar,
   IconChartDots,
   IconChartHistogram,
+  IconChecklist,
   IconCoinEuro,
   IconCompass,
   IconCpu,
@@ -100,6 +101,13 @@ export const NAV = defineNav({
           to: '/calendar',
           search: () => ({ ...calendarStore.linkSearch(), date: format(new Date(), 'yyyy-MM-dd') }),
         }),
+      },
+      {
+        id: 'tasks',
+        label: 'Tasks',
+        short: 'Tasks',
+        icon: <IconChecklist size={ICON} />,
+        link: linkOptions({ to: '/tasks' }),
       },
     ]),
     navGroup({ id: 'health', label: 'Health', icon: <IconHeartbeat size={ICON} /> }, [

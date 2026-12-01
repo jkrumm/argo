@@ -5,6 +5,7 @@
 /astro-window?tab=map
 /body-composition
 /calendar
+/tasks
 /garmin-health
 /m365-explorer
 /reading

@@ -11,7 +11,6 @@ const SCOPES = [
   // Google verification needed.
   'openid',
   'email',
-  'https://www.googleapis.com/auth/gmail.readonly',
   'https://www.googleapis.com/auth/calendar.readonly',
 ].join(' ')
 
@@ -108,8 +107,21 @@ export function createCodeExchange({
   }
 }
 
-async function refreshAccessToken(tokens: GoogleTokens): Promise<GoogleTokens> {
-  const res = await tracedFetch('https://oauth2.googleapis.com/token', {
+/** The grant is gone or was never made: only a new consent at /oauth/google/init fixes it. */
+export class GoogleReauthRequired extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'GoogleReauthRequired'
+  }
+}
+
+const NOT_AUTHENTICATED = 'Google not authenticated — visit /oauth/google/init in a browser'
+
+export async function refreshAccessToken(
+  tokens: GoogleTokens,
+  fetchFn: typeof tracedFetch = tracedFetch,
+): Promise<GoogleTokens> {
+  const res = await fetchFn('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -119,7 +131,15 @@ async function refreshAccessToken(tokens: GoogleTokens): Promise<GoogleTokens> {
       grant_type: 'refresh_token',
     }),
   })
-  if (!res.ok) throw new Error(`Token refresh failed: ${await res.text()}`)
+  if (!res.ok) {
+    const body = await res.text()
+    // `invalid_grant`: the refresh token expired or was revoked. Anything else (a 5xx, a wrong
+    // client secret) a new consent would not fix.
+    if (body.includes('invalid_grant')) {
+      throw new GoogleReauthRequired(`Token refresh failed: ${body}`)
+    }
+    throw new Error(`Token refresh failed: ${body}`)
+  }
   const data = (await res.json()) as { access_token: string; expires_in: number }
   return {
     accessToken: data.access_token,
@@ -132,11 +152,10 @@ const isFresh = (t: GoogleTokens) => Date.now() < t.expiresAt - REFRESH_LEEWAY_M
 
 async function getValidAccessToken(): Promise<string> {
   const tokens = tokenStore.read<GoogleTokens>(PROVIDER)
-  if (!tokens) throw new Error('Google not authenticated — visit /oauth/google/init in a browser')
+  if (!tokens) throw new GoogleReauthRequired(NOT_AUTHENTICATED)
   if (isFresh(tokens)) return tokens.accessToken
   const next = await tokenStore.refresh<GoogleTokens>(PROVIDER, async (current) => {
-    if (!current)
-      throw new Error('Google not authenticated — visit /oauth/google/init in a browser')
+    if (!current) throw new GoogleReauthRequired(NOT_AUTHENTICATED)
     if (isFresh(current)) return current
     return refreshAccessToken(current)
   })
@@ -457,6 +476,7 @@ export function createCalendarEventLister({
     const res = await fetchFn('https://www.googleapis.com/calendar/v3/users/me/calendarList', {
       headers: { Authorization: `Bearer ${token}` },
     })
+    if (res.status === 401) throw new GoogleReauthRequired('Calendar list answered 401')
     if (!res.ok) throw new Error(`Calendar list failed: ${await res.text()}`)
     const data = (await res.json()) as { items?: CalendarListEntry[] }
     cached = { calendars: data.items ?? [], expiresAt: now() + CALENDAR_LIST_TTL_MS }

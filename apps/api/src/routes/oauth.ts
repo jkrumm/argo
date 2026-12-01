@@ -12,7 +12,7 @@ export function createOauthRoutes({ exchangeCode = createCodeExchange() } = {}) 
         tags: ['System'],
         summary: 'Initiate Google OAuth',
         description:
-          'Redirects browser to Google consent screen with a single-use `state` value, valid for ten minutes. Visit in a browser to grant Gmail and Calendar read access. No auth required.',
+          'Redirects browser to Google consent screen with a single-use `state` value, valid for ten minutes. Visit in a browser to grant Calendar read access. No auth required.',
         security: [],
       },
     })

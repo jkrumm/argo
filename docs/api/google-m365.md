@@ -2,9 +2,9 @@
 
 Moved from `apps/api/AGENTS.md`. Read before changing Google or M365 token handling, seeding, access control or re-auth.
 
-## Google (Gmail + Calendar)
+## Google (Calendar)
 
-In-browser OAuth, refresh-token based. Local and prod are independent grants — each holds its own `google` slice in `data/oauth-tokens.json` (alongside the M365 slice).
+In-browser OAuth, refresh-token based. Scopes: `openid`, `email`, `calendar.readonly`; Argo reads no mail (email-gateway does), and `gmail.readonly` is a restricted scope that would put the consent screen up for Google's verification. Local and prod are independent grants — each holds its own `google` slice in `data/oauth-tokens.json` (alongside the M365 slice).
 
 ### Token install / refresh
 
@@ -18,11 +18,11 @@ Paste into a browser signed into one of the allowlisted Google accounts. On comp
 
 ### Local Google auth — intentionally disabled
 
-Google refresh tokens grant ~6 months of Gmail + Calendar read access. On prod they sit in the mini's `~/.argo/state` (mode 600), an acceptable risk. On a laptop they would sit in plain JSON owned by the user, readable by anything running as that user — other dev tooling, IDE extensions, stray transitive deps. The marginal benefit of `bun dev` reaching Google directly does not justify that attack surface.
+Google refresh tokens grant long-lived Calendar read access. On prod they sit in the mini's `~/.argo/state` (mode 600), an acceptable risk. On a laptop they would sit in plain JSON owned by the user, readable by anything running as that user — other dev tooling, IDE extensions, stray transitive deps. The marginal benefit of `bun dev` reaching Google directly does not justify that attack surface.
 
 Therefore `apps/api/.env.local.tpl` does not wire `GOOGLE_*` env vars, and `data/oauth-tokens.json` should never contain a `google` slice on a developer laptop. For Google-backed features, use `bun dev:prod-api` — the local dashboard proxies `/api/*` to `argo.jkrumm.com`, which holds the prod tokens.
 
-Under `bun dev`, `/calendar` returns 503 and the dashboard renders its standard re-auth alert. That is the intended behavior, not a bug.
+Under `bun dev`, `/calendar` answers 401 `reauth_required` and the dashboard shows its re-auth banner. That is the intended behavior, not a bug.
 
 ### Refresh behavior
 
@@ -30,7 +30,9 @@ Under `bun dev`, `/calendar` returns 503 and the dashboard renders its standard 
 
 ### When to re-auth
 
-- The Google Cloud OAuth client is in **"Testing"** publishing status → refresh tokens expire after **7 days**. Either re-auth weekly with `bun google:auth*`, or publish the OAuth app (Google Cloud Console → OAuth consent screen → **Publish App**) to lift refresh tokens to the standard 6-month-idle policy. **This is the most likely cause of recurring 503s on `/calendar` and Gmail endpoints.**
+A refresh Google refuses with `invalid_grant` (or no stored grant) makes `/calendar` answer 401 `{"error": "reauth_required", "provider": "google"}`; Today and the calendar page show one banner with the `/oauth/google/init` link. Any other Google failure stays a 503.
+
+- The consent screen is in **"Testing"** publishing status → refresh tokens expire after **7 days**. Owner step, once: Google Cloud console → OAuth consent screen → **Publish app** (to "In production"), then re-consent once at `/oauth/google/init` (`https://argo.jkrumm.com/api/oauth/google/init`). Whether Google asks for verification of an app with only `calendar.readonly` was not confirmed.
 - The Google account password changed, or the user revoked the grant at https://myaccount.google.com/permissions.
 - The token file was deleted.
 

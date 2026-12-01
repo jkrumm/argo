@@ -15,7 +15,7 @@ import {
   homeSummaryParts,
   recoveryReading,
   recoveryWindow,
-  taskCounts,
+  agendaEntries,
   tasksLine,
   todayAgenda,
   type ActivityEvent,
@@ -178,39 +178,64 @@ describe('countdownLabel', () => {
   })
 })
 
-describe('tasksLine', () => {
-  it('words unknown tasks as loading or failed, never as zeros', () => {
-    expect(tasksLine(null, 'loading').lead).toBe('Tasks: loading')
-    expect(tasksLine(null, 'error').lead).toBe('Tasks: failed to load — reload to retry')
-  })
-
-  it('says no tasks in words and flags overdue only above zero', () => {
-    expect(tasksLine({ overdue: 0, dueSoon: 0, open: 0 }, 'ready')).toEqual({
-      lead: 'Tasks: none open',
-      overdue: false,
-    })
-    expect(tasksLine({ overdue: 0, dueSoon: 2, open: 3 }, 'ready')).toMatchObject({
-      lead: 'Tasks: 0 overdue',
-      overdue: false,
-    })
-    expect(tasksLine({ overdue: 1, dueSoon: 0, open: 1 }, 'ready').overdue).toBe(true)
-  })
+const task = (id: string, dueKey: string | null, dueAtMs: number | null = null) => ({
+  id,
+  listId: 'inbox',
+  projectId: 'inbox1',
+  projectName: 'Inbox',
+  title: id,
+  dueKey,
+  dueAtMs,
+  priority: 0,
 })
 
-describe('taskCounts', () => {
-  it('counts open overdue and due-soon tasks by local day', () => {
-    const counts = taskCounts(
+describe('agendaEntries', () => {
+  it('orders overdue tasks, then the whole day, then everything with a time', () => {
+    const agenda = todayAgendaOf(
       [
-        { status: 0, dueDate: '2026-01-10T00:00:00+0000' },
-        { status: 0, dueDate: '2026-01-15T00:00:00+0000' },
-        { status: 0, dueDate: '2026-01-22T00:00:00+0000' },
-        { status: 0, dueDate: '2026-01-23T00:00:00+0000' },
-        { status: 2, dueDate: '2026-01-10T00:00:00+0000' },
-        { status: 0, dueDate: null },
+        [
+          event({ id: 'late', start: at(16), end: at(17) }),
+          event({ id: 'early', start: at(9), end: at(10) }),
+          event({ id: 'day', title: 'Holiday', start: '2026-01-15', end: '2026-01-16' }),
+        ],
       ],
       NOW,
     )
-    expect(counts).toEqual({ overdue: 1, dueSoon: 2, open: 5 })
+    const tasks = [
+      task('noon', '2026-01-15', new Date(2026, 0, 15, 12, 30).getTime()),
+      task('today', '2026-01-15'),
+      task('older', '2026-01-02'),
+      task('old', '2026-01-14'),
+      task('tomorrow', '2026-01-16'),
+      task('undated', null),
+    ]
+    expect(agendaEntries(agenda, tasks, NOW).map((e) => e.key)).toEqual([
+      't-older',
+      't-old',
+      'a-0-Holiday',
+      't-today',
+      'm-early',
+      't-noon',
+      'm-late',
+    ])
+  })
+
+  it('still lists the tasks when no calendar answered', () => {
+    expect(agendaEntries(null, [task('old', '2026-01-14')], NOW).map((e) => e.key)).toEqual([
+      't-old',
+    ])
+  })
+})
+
+describe('tasksLine', () => {
+  it('words unknown tasks as loading or failed, never as zeros', () => {
+    expect(tasksLine([], 'loading', NOW)).toBe('Tasks: loading')
+    expect(tasksLine([], 'error', NOW)).toBe('Tasks: failed to load')
+  })
+
+  it('counts what is due in the next 7 days', () => {
+    const tasks = [task('a', '2026-01-15'), task('b', '2026-01-22'), task('c', '2026-01-23')]
+    expect(tasksLine(tasks, 'ready', NOW)).toBe('1 due in the next 7 days')
   })
 })
 
@@ -375,14 +400,8 @@ describe('day boundaries on a DST day', () => {
   })
 
   it('counts a task due in 7 calendar days as due soon across the change', () => {
-    const counts = taskCounts(
-      [
-        { status: 0, dueDate: '2026-04-05T00:00:00+0000' },
-        { status: 0, dueDate: '2026-04-06T00:00:00+0000' },
-      ],
-      dst,
-    )
-    expect(counts).toEqual({ overdue: 0, dueSoon: 1, open: 2 })
+    const tasks = [task('in', '2026-04-05'), task('out', '2026-04-06')]
+    expect(tasksLine(tasks, 'ready', dst)).toBe('1 due in the next 7 days')
   })
 })
 

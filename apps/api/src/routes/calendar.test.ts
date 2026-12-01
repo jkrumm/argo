@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'bun:test'
 import { app } from '../app.js'
+import { GoogleReauthRequired, refreshAccessToken } from '../clients/google.js'
+import type { tracedFetch } from '../lib/traced-fetch.js'
+import { createCalendarRoutes } from './calendar.js'
 
 const AUTH = { Authorization: `Bearer ${process.env['API_SECRET'] ?? ''}` }
 const get = (query: string, headers: Record<string, string> = AUTH) =>
@@ -38,6 +41,39 @@ describe('GET /calendar', () => {
     }
     const names = (spec.paths['/calendar']?.get?.parameters ?? []).map((p) => p.name)
     expect(names).toContain('from')
+  })
+})
+
+describe('GET /calendar when Google refuses', () => {
+  const failing = (error: Error) =>
+    createCalendarRoutes({
+      listEvents: async () => {
+        throw error
+      },
+    }).handle(new Request('http://localhost/calendar'))
+
+  it('answers a typed 401 when the grant is gone', async () => {
+    const res = await failing(new GoogleReauthRequired('Token refresh failed: invalid_grant'))
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: 'reauth_required', provider: 'google' })
+  })
+
+  it('keeps 503 for any other upstream failure', async () => {
+    const res = await failing(new Error('Calendar list failed: backend error'))
+    expect(res.status).toBe(503)
+    expect(await res.text()).toBe('Calendar list failed: backend error')
+  })
+
+  it('reads an expired refresh token as reauth required, a Google 5xx not', async () => {
+    const tokens = { accessToken: 'a', refreshToken: 'r', expiresAt: 0 }
+    const answering = (status: number, body: unknown) =>
+      (async () => Response.json(body, { status })) as unknown as typeof tracedFetch
+    const expired = answering(400, { error: 'invalid_grant' })
+    const outage = answering(503, { error: 'backend_error' })
+    await expect(refreshAccessToken(tokens, expired)).rejects.toBeInstanceOf(GoogleReauthRequired)
+    await expect(refreshAccessToken(tokens, outage)).rejects.not.toBeInstanceOf(
+      GoogleReauthRequired,
+    )
   })
 })
 

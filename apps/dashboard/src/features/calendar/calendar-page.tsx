@@ -23,6 +23,8 @@ import { AgendaView } from './agenda-view'
 import { failed, feedGap, taskFeedState, taskReadFailed, unanswered } from './query-state'
 import { FEED_LABEL } from './labels'
 import { failureReason, isAuthError, signInStep } from './sign-in'
+import { GoogleReauthBanner } from './reauth-banner'
+import { isReauthRequired } from '../../lib/auth'
 import { SourceErrorLine, type SourceError } from './sign-in-step'
 import { DayGroups } from './agenda-parts'
 import {
@@ -120,20 +122,20 @@ export function CalendarPage({ view, date }: CalendarPageProps) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `taskData` is rebuilt every render; its entries are the dependency
   }, [view, meetings, projects, ...taskData])
 
+  // An expired Google grant has its own banner, with the one re-authorize link.
+  const googleReauth = !shotEmpty && isReauthRequired(googleQuery.error)
   const errors: SourceError[] = []
-  if (googleQuery.error && !shotEmpty) {
-    const label = FEED_LABEL.personal
+  if (googleQuery.error && !shotEmpty && !googleReauth) {
     errors.push({
-      label,
-      reason: failureReason(googleQuery.error, label),
+      label: FEED_LABEL.personal,
+      reason: failureReason('personal', googleQuery.error),
       step: signInStep('personal', googleQuery.error),
     })
   }
   if (m365Query.error && !shotEmpty) {
-    const label = FEED_LABEL.work
     errors.push({
-      label,
-      reason: failureReason(m365Query.error, label),
+      label: FEED_LABEL.work,
+      reason: failureReason('work', m365Query.error),
       step: signInStep('work', m365Query.error),
     })
   }
@@ -164,7 +166,14 @@ export function CalendarPage({ view, date }: CalendarPageProps) {
   // Re-authorize, and a refetch cannot fix it. Tasks: exactly the reads `taskFeedState` counts as failed.
   const failedCalendar = shotEmpty
     ? []
-    : [googleQuery, m365Query].filter((query) => query.isError && !isAuthError(query.error))
+    : (
+        [
+          ['personal', googleQuery],
+          ['work', m365Query],
+        ] as const
+      ).flatMap(([source, query]) =>
+        query.isError && !isAuthError(source, query.error) ? [query] : [],
+      )
   const failedTasks = taskQueries.filter(taskReadFailed)
   function retryFailedCalendar() {
     for (const query of failedCalendar) void query.refetch()
@@ -247,6 +256,8 @@ export function CalendarPage({ view, date }: CalendarPageProps) {
         filtersEnd={dateActions}
         tabs={<ViewTabs field={calendarStore.field.view} label="Calendar view" />}
       />
+
+      {googleReauth && <GoogleReauthBanner />}
 
       {view === 'agenda' && (
         <AgendaView

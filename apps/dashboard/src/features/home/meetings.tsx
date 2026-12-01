@@ -1,15 +1,20 @@
-import { ActionIcon, Badge, Card, Group, Stack, Text } from '@mantine/core'
+import { ActionIcon, Anchor, Card, Group, Stack, Text } from '@mantine/core'
+import { Link } from '@tanstack/react-router'
 import { Section } from 'basalt-ui'
-import { VX } from 'basalt-ui/tokens'
-import { IconVideo } from '@tabler/icons-react'
+import { IconCircle, IconVideo } from '@tabler/icons-react'
 import { ScheduleRow } from '../../components/upstream/schedule-row'
 import { isSafeHttpUrl } from '../../lib/safe-url'
+import { shortDate } from '../calendar/derive'
+import { RetryButton } from '../calendar/retry-button'
+import type { TaskItem } from '../tasks/model'
 import {
+  agendaEntries,
   classLabels,
   meetingState,
   noMeetingsLabel,
   tasksLine,
   type Agenda,
+  type AgendaEntry,
   type Meeting,
   type TaskFeed,
 } from './model'
@@ -61,18 +66,85 @@ function MeetingRow({ meeting, now }: { meeting: Meeting; now: number }) {
   )
 }
 
-type Props = {
-  /** `null` when a calendar feed has not answered and nothing else is known: the agenda is unknown, not empty. */
-  agenda: Agenda | null
-  /** `null` while the task reads are unknown; `tasksFeed` then says whether they are loading or failed. */
-  tasks: { overdue: number; dueSoon: number; open: number } | null
-  tasksFeed: TaskFeed
-  now: number
+function TaskEntryRow({
+  task,
+  overdue,
+  onComplete,
+}: {
+  task: TaskItem
+  overdue: boolean
+  onComplete: (task: TaskItem) => void
+}) {
+  const start =
+    overdue && task.dueKey !== null
+      ? shortDate(task.dueKey)
+      : task.dueAtMs === null
+        ? 'today'
+        : clock(task.dueAtMs)
+  return (
+    <ScheduleRow
+      start={start}
+      note={overdue ? 'overdue' : 'task'}
+      title={task.title}
+      titleLines={2}
+      meta={task.projectName}
+      action={
+        <ActionIcon
+          variant="subtle"
+          color="gray"
+          size="sm"
+          aria-label={`Complete ${task.title}`}
+          title="Complete"
+          onClick={() => onComplete(task)}
+        >
+          <IconCircle size={16} />
+        </ActionIcon>
+      }
+    />
+  )
 }
 
-/** Today as an agenda, ended meetings dimmed: only hours that hold a meeting are drawn, then the tasks line. */
-export function Meetings({ agenda, tasks, tasksFeed, now }: Props) {
-  const tasksText = tasksLine(tasks, tasksFeed)
+function Entry({
+  entry,
+  now,
+  onComplete,
+}: {
+  entry: AgendaEntry
+  now: number
+  onComplete: (task: TaskItem) => void
+}) {
+  switch (entry.kind) {
+    case 'meeting':
+      return <MeetingRow meeting={entry.meeting} now={now} />
+    case 'allDay':
+      return <ScheduleRow start="all day" title={entry.title} titleLines={2} />
+    case 'task':
+      return <TaskEntryRow task={entry.task} overdue={entry.overdue} onComplete={onComplete} />
+  }
+}
+
+type Props = {
+  /** `null` when a calendar feed has not answered and nothing else is known: the events are unknown, not none. */
+  agenda: Agenda | null
+  tasks: readonly TaskItem[]
+  tasksFeed: TaskFeed
+  now: number
+  onComplete: (task: TaskItem) => void
+  onRetryTasks: () => void
+  retryingTasks: boolean
+}
+
+/** Today as one agenda: events and due tasks in time order, ended meetings dimmed. */
+export function Meetings({
+  agenda,
+  tasks,
+  tasksFeed,
+  now,
+  onComplete,
+  onRetryTasks,
+  retryingTasks,
+}: Props) {
+  const entries = agendaEntries(agenda, tasks, now)
   return (
     <Card>
       <Section title="Agenda" {...(agenda === null && { value: '—' })}>
@@ -81,41 +153,34 @@ export function Meetings({ agenda, tasks, tasksFeed, now }: Props) {
             <Text size="sm" c="dimmed">
               Unknown: a calendar has not answered, so today's meetings cannot be listed.
             </Text>
-          ) : (
-            <>
-              {agenda.allDay.length > 0 ? (
-                <Group gap="xs" aria-label="All-day events">
-                  {agenda.allDay.map((title, i) => (
-                    <Badge key={`${title}-${i}`} variant="light" color="gray" size="sm" tt="none">
-                      {title}
-                    </Badge>
-                  ))}
-                </Group>
-              ) : null}
-              {agenda.meetings.length === 0 ? (
-                <Text size="sm" c="dimmed">
-                  {noMeetingsLabel(agenda)}.
-                </Text>
-              ) : (
-                <div role="list">
-                  {agenda.meetings.map((m) => (
-                    <MeetingRow key={m.key} meeting={m} now={now} />
-                  ))}
-                </div>
-              )}
-            </>
+          ) : agenda.meetings.length === 0 ? (
+            <Text size="sm" c="dimmed">
+              {noMeetingsLabel(agenda)}.
+            </Text>
+          ) : null}
+          {entries.length > 0 && (
+            <div role="list">
+              {entries.map((entry) => (
+                <Entry key={entry.key} entry={entry} now={now} onComplete={onComplete} />
+              ))}
+            </div>
           )}
           {agenda !== null && agenda.unavailable.length > 0 ? (
             <Text size="xs" c="dimmed">
               {classLabels(agenda.unavailable)} calendar unavailable: the agenda is incomplete.
             </Text>
           ) : null}
-          <Text size="sm" c="dimmed">
-            <Text component="span" size="sm" {...(tasksText.overdue && { c: VX.status.bad })}>
-              {tasksText.lead}
+          <Group gap="xs">
+            <Text size="sm" c="dimmed">
+              {tasksLine(tasks, tasksFeed, now)}
             </Text>
-            {tasksText.rest}
-          </Text>
+            {tasksFeed === 'error' && (
+              <RetryButton onClick={onRetryTasks} loading={retryingTasks} label="Retry tasks" />
+            )}
+            <Anchor component={Link} to="/tasks" size="sm">
+              All tasks
+            </Anchor>
+          </Group>
         </Stack>
       </Section>
     </Card>
