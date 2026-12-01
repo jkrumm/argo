@@ -25,7 +25,7 @@ check: ## Run exactly the local validation CI runs (drift, lint, format, typeche
 	@$(MAKE) --no-print-directory test
 
 test: ## Unit suites: dashboard and api, DB-free (the API integration suite is test:api)
-	@$(call slot,unit) sh -c 'bun --cwd apps/dashboard test && bun run --cwd apps/api test:unit'
+	@$(call slot,unit) sh -c 'bun --cwd apps/dashboard test $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/dashboard.xml"} && bun run --cwd apps/api test:unit $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/api.xml"}'
 
 deploy: ## Deploy origin/master to the mini: release, LaunchAgent, health wait, rollback on failure (DRY_RUN=1 = plan only)
 	@zsh scripts/deploy.sh
