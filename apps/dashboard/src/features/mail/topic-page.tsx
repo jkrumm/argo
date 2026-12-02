@@ -1,14 +1,12 @@
 import { Anchor, Box, Card, Group, Stack, Text } from '@mantine/core'
-import { IconExternalLink } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { EmptyState, PageSummary, Section } from 'basalt-ui'
 import { HYPERDX_BLOCK_CLASS } from '../../lib/hyperdx-options'
 import { mailQueries } from '../../lib/queries/mail'
-import { isSafeHttpUrl } from '../../lib/safe-url'
 import { useNow } from '../../lib/use-now'
 import { RetryButton } from '../calendar/retry-button'
-import { mailDay, mailTime, messageCountLabel, senderLabel } from './model'
+import { mailDay, mailTime, messageCountLabel, senderLabel, TIER_LABELS } from './model'
 import classes from './mail.module.css'
 
 const BackLink = () => (
@@ -17,19 +15,7 @@ const BackLink = () => (
   </Anchor>
 )
 
-function OriginalLink({ href, label }: { href: string; label: string }) {
-  if (!isSafeHttpUrl(href)) return null
-  return (
-    <Anchor href={href} target="_blank" rel="noopener noreferrer" size="xs">
-      <Group gap={4} component="span" wrap="nowrap">
-        {label}
-        <IconExternalLink size={12} aria-hidden />
-      </Group>
-    </Anchor>
-  )
-}
-
-/** One topic: its messages oldest first, each with the gateway's one-line summary. No bodies here. */
+/** One topic: its messages oldest first, each with its triage tier and the core's one-line snippet. No bodies here. */
 export function TopicPage({ id }: { id: string }) {
   const now = useNow()
   const query = useQuery(mailQueries.topic(id))
@@ -39,7 +25,7 @@ export function TopicPage({ id }: { id: string }) {
       <EmptyState
         tier="page"
         title="This topic could not be read"
-        description="It may be gone, or the mail gateway is unreachable."
+        description="It may be gone, or the mail core is unreachable."
         action={
           <Group>
             <RetryButton
@@ -65,15 +51,14 @@ export function TopicPage({ id }: { id: string }) {
           sentence={topic.title}
           facts={[
             topic.needsMe && 'needs you',
-            topic.organisation,
+            topic.accounts.join(', '),
             `${mailDay(topic.firstAt, now)} – ${mailDay(topic.lastAt, now)}`,
             topic.state === 'closed' && 'closed',
           ]}
         />
         <Card>
           <Stack gap="xs">
-            <Text size="sm">{topic.summary}</Text>
-            <OriginalLink href={topic.appUrl} label="Open in the mail gateway" />
+            <Text size="sm">{topic.summary ?? 'Not summarized yet.'}</Text>
           </Stack>
         </Card>
         <Card>
@@ -83,17 +68,17 @@ export function TopicPage({ id }: { id: string }) {
           >
             <div role="list">
               {messages.map((message) => (
-                <div role="listitem" key={message.key} className={classes.item}>
+                <div role="listitem" key={message.id} className={classes.item}>
                   <div className={classes.message}>
                     <div className={classes.head}>
-                      <span className={classes.title}>{message.subject ?? '(no subject)'}</span>
+                      <span className={classes.title}>{message.subject || '(no subject)'}</span>
                       <span className={classes.date}>{mailTime(message.date, now)}</span>
                     </div>
-                    <div className={classes.meta}>{senderLabel(message)}</div>
-                    <div className={classes.summary}>
-                      {message.summary ?? 'Not summarized yet.'}
+                    <div className={classes.meta}>
+                      {senderLabel(message)}
+                      {message.tier && ` · ${TIER_LABELS[message.tier]}`}
                     </div>
-                    <OriginalLink href={message.appUrl} label="Open original" />
+                    {message.snippet && <div className={classes.summary}>{message.snippet}</div>}
                   </div>
                 </div>
               ))}

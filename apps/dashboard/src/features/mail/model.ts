@@ -1,12 +1,12 @@
 import { format, isSameYear } from 'date-fns'
 
-/** How many open topics ask for the owner; `more` when one read could not hold them all. */
+/** How many open topics ask for the owner; `more` when the core's digest hit its cap. */
 export type NeedsMe = { count: number; more: boolean }
 
-export const needsMeOf = (list: {
-  rows: readonly unknown[]
-  nextCursor: string | null
-}): NeedsMe => ({ count: list.rows.length, more: list.nextCursor !== null })
+export const needsMeOf = (digest: { needsMeTopics: number; needsMeCapped: boolean }): NeedsMe => ({
+  count: digest.needsMeTopics,
+  more: digest.needsMeCapped,
+})
 
 export const needsMeValue = ({ count, more }: NeedsMe) => `${count}${more ? '+' : ''}`
 
@@ -28,15 +28,15 @@ export function mailFact(needs: NeedsMe | null): string {
 
 export const messageCountLabel = (n: number) => (n === 1 ? '1 message' : `${n} messages`)
 
-/** `3 Nov`, with the year only when it is not this one. */
-export function mailDay(iso: string, now: number): string {
-  const date = new Date(iso)
+/** `3 Nov`, with the year only when it is not this one; a dash for a missing or unreadable date. */
+export function mailDay(iso: string | null, now: number): string {
+  const date = new Date(iso ?? '')
   if (Number.isNaN(date.getTime())) return '—'
   return format(date, isSameYear(date, now) ? 'd MMM' : 'd MMM yyyy')
 }
 
-export function mailTime(iso: string, now: number): string {
-  const date = new Date(iso)
+export function mailTime(iso: string | null, now: number): string {
+  const date = new Date(iso ?? '')
   if (Number.isNaN(date.getTime())) return '—'
   return `${mailDay(iso, now)}, ${format(date, 'HH:mm')}`
 }
@@ -44,11 +44,37 @@ export function mailTime(iso: string, now: number): string {
 /** Who wrote a message: the owner's own mail is "You → recipient". */
 export function senderLabel(message: {
   direction: 'inbound' | 'outbound'
-  fromAddress: string | null
-  toAddresses: readonly string[]
+  from: string
+  fromName: string | null
+  to: readonly string[]
 }): string {
-  if (message.direction === 'inbound') return message.fromAddress ?? 'Unknown sender'
-  const [first, ...rest] = message.toAddresses
+  if (message.direction === 'inbound') return message.fromName || message.from || 'Unknown sender'
+  const [first, ...rest] = message.to
   if (first === undefined) return 'You'
   return `You → ${first}${rest.length > 0 ? ` +${rest.length}` : ''}`
+}
+
+export type Tier = 'needs_me' | 'worth_reading' | 'records' | 'noise'
+
+export const TIER_LABELS: Record<Tier, string> = {
+  needs_me: 'needs you',
+  worth_reading: 'worth reading',
+  records: 'records',
+  noise: 'noise',
+}
+
+/** The tier counts of the digest as short facts, the ones with mail only: `35 need you`, `76 records`. */
+export function tierFacts(counts: {
+  needsMe: number
+  worthReading: number
+  records: number
+  noise: number
+}): string[] {
+  const facts: Array<[number, string]> = [
+    [counts.needsMe, 'need you'],
+    [counts.worthReading, 'worth reading'],
+    [counts.records, 'records'],
+    [counts.noise, 'noise'],
+  ]
+  return facts.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`)
 }

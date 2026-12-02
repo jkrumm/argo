@@ -94,7 +94,7 @@ Before changing anything below, Read the doc first: these sections moved out of 
 - `/finance/*` (the `fin serve` relay): `docs/api/finance.md`
 - `/paper/*` (the `paper` CLI through `hc exec`: scan, inbox, document index, print): `docs/api/paper.md`
 - Line and Machines (ClickHouse reads): `docs/api/clickhouse-reads.md`
-- `/mail/*` (the email-gateway topics relay): `docs/api/mail.md`
+- `/mail/*` (the mail core's topics relay): `docs/api/mail.md`
 - Reading (Hardcover, homelab link) and Garmin: `docs/api/integrations.md`
 - Google and M365 tokens, seeding, access control: `docs/api/google-m365.md`
 - Route groups (ports, adapters, fakes, tests), read the group you change first: `docs/api/groups.md`

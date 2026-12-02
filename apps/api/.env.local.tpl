@@ -24,9 +24,9 @@ NODE_ENV=development
 # PORT, so it keeps the env.ts default of 4000.
 PORT=4040
 
-# Google Calendar is read from the mail core (loopback :7742 on the mini, the env.ts default), which holds the
-# Google grant. It is INTENTIONALLY NOT wired locally: MAIL_CORE_TOKEN stays empty, so the local /calendar
-# answers 503 under `bun dev`. For Google-backed features use `bun dev:prod-api`: the local dashboard
+# Mail (/mail/*) and Google Calendar are read from the mail core (loopback :7742 on the mini, the env.ts default), which
+# holds the mail and the Google grant. It is INTENTIONALLY NOT wired locally: MAIL_CORE_TOKEN stays empty, so the
+# local /mail and /calendar answer 503 under `bun dev`. For mail- and Google-backed features use `bun dev:prod-api`: the local dashboard
 # proxies /api/* to the production API, which holds the core's bearer.
 
 # Atlassian (Jira) — IU work tenant. Read-only basic auth via PAT.
@@ -61,11 +61,6 @@ HARDCOVER_API_KEY=op://vps/argo/HARDCOVER_API_KEY
 # to test a different model/effort locally.
 DEEPSEEK_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
 DEEPSEEK_API_KEY=op://common/anthropic/API_KEY
-
-# email-gateway topics (/mail/*): the read-only key and the gateway's origin (the tailnet mail host, or
-# a local gateway). Unset, those routes answer 503.
-# EMAIL_GATEWAY_URL=https://mail.example.com
-# EMAIL_GATEWAY_API_KEY=op://vps/email-gateway/ARGO_READ_KEY
 
 # Finance vault service (`fin serve`, loopback :4581 by default). Only needed to exercise /finance/*;
 # without it those routes answer 503 {error:"finance service unavailable"}.

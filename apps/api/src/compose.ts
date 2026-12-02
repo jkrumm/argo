@@ -1,6 +1,7 @@
 import { createAstroSources } from './clients/astro-sources.js'
 import { createClickHouse } from './clients/clickhouse.js'
 import { createGarminClient } from './clients/garmin.js'
+import { createMailCore } from './clients/mail-core.js'
 import { createGarminSync } from './cron/garmin-sync.js'
 import { createFinanceService } from './clients/finance-service.js'
 import { createModelPick } from './clients/modelpick.js'
@@ -62,6 +63,7 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
       token: config.FIN_SERVICE_TOKEN,
       log,
     }),
+    mail: createMailCore(config),
     modelpick: createModelPick({ baseUrl: `http://127.0.0.1:${config.MODELPICK_PORT}`, log }),
     paper: createPaperFromConfig(config, log),
     walkingPad: createWalkingPadStore(database.db),

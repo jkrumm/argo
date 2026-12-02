@@ -82,7 +82,7 @@ export function TodayPage() {
   const loadQuery = useQuery(trainingLoadQueries.summary(garminParams))
 
   // ── Mail ───────────────────────────────────────────────────────────────────────────────────
-  const mailQuery = useQuery(mailQueries.needsMe())
+  const mailQuery = useQuery(mailQueries.digest())
   const mailNeeds = shotEmpty
     ? { count: 0, more: false }
     : mailQuery.data === undefined

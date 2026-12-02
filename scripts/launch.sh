@@ -59,8 +59,7 @@ fi
 # values exist: the key is named, the value never printed. Keys come from the template, so `eval` sees only names.
 KEYS=( ${(f)"$(/usr/bin/grep -hoE '^[A-Za-z_][A-Za-z0-9_]*=' "$TPL" | /usr/bin/tr -d =)"} )
 
-# secrets-run resolves whole-value refs only, so the composite values (EMAIL_GATEWAY_URL: the gateway's tailnet
-# mail host) are built after it, inside its child. The
+# secrets-run resolves whole-value refs only, so the composite values are built after it, inside its child. The
 # database URL targets the shared cluster: role argo, database shared; the argo schema is selected by Drizzle's
 # pgSchema, no search_path. The raw ARGO_DB_PASSWORD and OTEL_EXPORTER_OTLP_AUTHORIZATION are dropped before the API
 # starts; the built OTEL_EXPORTER_OTLP_HEADERS (`authorization=<ClickStack ingest key>`) is what the exporter reads.
@@ -75,8 +74,7 @@ exec "$SECRETS_RUN" run --env-file="$TPL" -- /bin/sh -c '
   fi
   DATABASE_URL="postgres://argo:$(bun -e "process.stdout.write(encodeURIComponent(process.env.ARGO_DB_PASSWORD))")@127.0.0.1:5432/shared"
   OTEL_EXPORTER_OTLP_HEADERS="authorization=$OTEL_EXPORTER_OTLP_AUTHORIZATION"
-  EMAIL_GATEWAY_URL="https://mail.$EMAIL_GATEWAY_DOMAIN"
-  export DATABASE_URL OTEL_EXPORTER_OTLP_HEADERS EMAIL_GATEWAY_URL
-  unset ARGO_DB_PASSWORD OTEL_EXPORTER_OTLP_AUTHORIZATION EMAIL_GATEWAY_DOMAIN
+  export DATABASE_URL OTEL_EXPORTER_OTLP_HEADERS
+  unset ARGO_DB_PASSWORD OTEL_EXPORTER_OTLP_AUTHORIZATION
   exec bun '"$ENTRY"'
 ' sh "${KEYS[@]}"

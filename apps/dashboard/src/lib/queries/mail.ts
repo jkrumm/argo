@@ -2,13 +2,13 @@ import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query'
 import { unwrap } from 'basalt-ui'
 import { api } from '../eden'
 
-/** One page of topics; also the most the needs-you count can count before it says "100+". */
 const PAGE = 50
-const NEEDS_ME_MAX = 100
+/** The window of the needs-you count and the tier counts; the one the topics' "needs you" mark uses. */
+const DIGEST_DAYS = 30
 
 export const mailQueries = {
   all: () => ['mail'] as const,
-  /** Open topics as the gateway ranks them; `showAll` adds the low-importance ones. */
+  /** Open topics as the mail core ranks them; `showAll` adds the low-importance ones. */
   topics: (showAll: boolean) =>
     infiniteQueryOptions({
       queryKey: [...mailQueries.all(), 'topics', { showAll }] as const,
@@ -26,15 +26,11 @@ export const mailQueries = {
         ),
       getNextPageParam: (page) => page.nextCursor ?? undefined,
     }),
-  needsMe: () =>
+  /** Mail per triage tier and the topics that need the owner, over the last ${DIGEST_DAYS} days. */
+  digest: () =>
     queryOptions({
-      queryKey: [...mailQueries.all(), 'needs-me'] as const,
-      queryFn: async () =>
-        unwrap(
-          await api.mail.topics.get({
-            query: { state: 'open', needsMe: 'true', limit: NEEDS_ME_MAX },
-          }),
-        ),
+      queryKey: [...mailQueries.all(), 'digest'] as const,
+      queryFn: async () => unwrap(await api.mail.digest.get({ query: { days: DIGEST_DAYS } })),
     }),
   topic: (id: string) =>
     queryOptions({

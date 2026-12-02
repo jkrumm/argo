@@ -99,12 +99,6 @@ const EnvShape = z.object({
   // Argo's /models/* routes relay to it.
   MODELPICK_PORT: z.coerce.number().int().default(7727),
 
-  // email-gateway (repo ~/SourceRoot/email-gateway): mail grouped into ranked topics, read over its
-  // tailnet-only mail host with a read-only key. /mail/* relays to it; either value empty (the default)
-  // answers 503.
-  EMAIL_GATEWAY_URL: z.string().default(''),
-  EMAIL_GATEWAY_API_KEY: z.string().default(''),
-
   // aiComplete — the model named by DEEPSEEK_MODEL, called directly on the IU
   // unified endpoint's OpenAI-compatible transport. The same public endpoint
   // serves local + prod. DEEPSEEK_BASE_URL must include the OpenAI path

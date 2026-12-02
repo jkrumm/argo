@@ -22,6 +22,7 @@ import type {
   PaperDirs,
   PaperResult,
 } from './relays.js'
+import type { MailCore } from '../clients/mail-core.js'
 import type { WalkingPadStore } from './walking-pad.js'
 import type {
   GoogleCalendar,
@@ -226,6 +227,7 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     // In memory in production too, so the real one is the fake.
     walkingPadLive: createLiveSnapshotStore(),
     googleCalendar: fakeGoogleCalendar(),
+    mail: fakeMailCore(),
     m365: fakeM365(),
     m365Labels: fakeLabelsStore(),
     ticktick: fakeTickTick(),
@@ -258,6 +260,32 @@ export function fakeGoogleCalendar(overrides: Partial<GoogleCalendar> = {}) {
     listEvents: async (days, from) => {
       calls.push(['listEvents', days, from])
       return []
+    },
+    ...overrides,
+  }
+  return Object.assign(port, { calls })
+}
+
+/** An empty mailbox: no topics, no unknown topic, a digest of zeros; pass the methods a test needs. */
+export function fakeMailCore(overrides: Partial<MailCore> = {}) {
+  const calls: Calls = []
+  const port: MailCore = {
+    listTopics: async (filters) => {
+      calls.push(['listTopics', filters])
+      return { rows: [], nextCursor: null }
+    },
+    getTopic: async (id) => {
+      calls.push(['getTopic', id])
+      return null
+    },
+    digest: async (days) => {
+      calls.push(['digest', days])
+      return {
+        days,
+        counts: { needsMe: 0, worthReading: 0, records: 0, noise: 0 },
+        needsMeTopics: 0,
+        needsMeCapped: false,
+      }
     },
     ...overrides,
   }

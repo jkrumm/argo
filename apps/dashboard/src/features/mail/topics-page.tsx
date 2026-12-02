@@ -9,16 +9,16 @@ import { mailQueries } from '../../lib/queries/mail'
 import { useField } from '../../lib/use-field'
 import { useNow } from '../../lib/use-now'
 import { mailStore } from '../../lib/window-stores'
-import { mailDay, messageCountLabel, needsMeOf, needsMeSentence } from './model'
+import { mailDay, messageCountLabel, needsMeOf, needsMeSentence, tierFacts } from './model'
 import classes from './mail.module.css'
 
 type Topic = {
   id: string
   title: string
-  summary: string
-  organisation: string | null
+  summary: string | null
+  accounts: string[]
   needsMe: boolean
-  lastAt: string
+  lastAt: string | null
   messageCount: number
 }
 
@@ -36,25 +36,27 @@ function TopicRow({ topic, now }: { topic: Topic; now: number }) {
               needs you ·{' '}
             </Text>
           )}
-          {topic.organisation ?? 'unknown sender'} · {messageCountLabel(topic.messageCount)}
+          {topic.accounts.join(', ')} · {messageCountLabel(topic.messageCount)}
         </div>
-        <Text component="div" className={classes.summary} lineClamp={2}>
-          {topic.summary}
-        </Text>
+        {topic.summary && (
+          <Text component="div" className={classes.summary} lineClamp={2}>
+            {topic.summary}
+          </Text>
+        )}
       </Link>
     </div>
   )
 }
 
 /**
- * The owner's mail as topics, ranked by email-gateway (open ones only, in its order). Low-importance
+ * The owner's mail as topics, ranked by the mail core (open ones only, in its order). Low-importance
  * topics (newsletters, marketing, notifications) show only with "Show all".
  */
 export function TopicsPage() {
   const now = useNow()
   const [showAll] = useField(mailStore.field.all)
   const query = useInfiniteQuery(mailQueries.topics(showAll))
-  const needsQuery = useQuery(mailQueries.needsMe())
+  const digestQuery = useQuery(mailQueries.digest())
   const rows = query.data?.pages.flatMap((page) => page.rows)
 
   return (
@@ -68,16 +70,23 @@ export function TopicsPage() {
       />
       <Box className={HYPERDX_BLOCK_CLASS}>
         <Stack gap="md">
-          {needsQuery.isPending ? (
+          {digestQuery.isPending ? (
             <PageSummary loading />
           ) : (
             <PageSummary
               sentence={
-                needsQuery.data === undefined
+                digestQuery.data === undefined
                   ? 'Mail could not be read.'
-                  : needsMeSentence(needsMeOf(needsQuery.data))
+                  : needsMeSentence(needsMeOf(digestQuery.data))
               }
-              facts={[showAll ? 'low importance included' : 'low importance hidden']}
+              facts={[
+                ...(digestQuery.data
+                  ? [
+                      `last ${digestQuery.data.days} days: ${tierFacts(digestQuery.data.counts).join(', ')}`,
+                    ]
+                  : []),
+                showAll ? 'low importance included' : 'low importance hidden',
+              ]}
             />
           )}
           <Card>

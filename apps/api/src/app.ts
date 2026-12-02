@@ -19,7 +19,7 @@ import { readingRoutes } from './routes/reading.js'
 import { createGymRoutes } from './routes/gym.js'
 import { createWorkoutDraftRoutes } from './routes/workout-draft.js'
 import { relaysRoutes } from './routes/relays.js'
-import { mailRoutes } from './routes/mail.js'
+import { createMailRoutes } from './routes/mail.js'
 import { goneRoutes } from './routes/gone.js'
 import { createAuthGuard } from './lib/auth-guard.js'
 import { shouldTraceRequest } from './lib/trace-filter.js'
@@ -150,7 +150,7 @@ export function createApp(deps: AppDeps) {
               {
                 name: 'Mail',
                 description:
-                  "The owner's mail as ranked topics (one matter across subjects and senders), relayed read-only from email-gateway: `GET /mail/topics` (importance 1 and above unless `minImportance=0`, `needsMe`, `state`) and `GET /mail/topics/{id}` (the messages oldest first, each with a one-line summary and a link to the original; no bodies). Mail is private. 503 with a short `reason` when the gateway cannot be read.",
+                  "The owner's mail as ranked topics (one matter across subjects and senders), read-only from the mail core on this host (every account): `GET /mail/topics` (importance 1 and above unless `minImportance=0`, `needsMe`, `state`), `GET /mail/topics/{id}` (the messages oldest first, each with its triage tier and a one-line snippet; no bodies) and `GET /mail/digest` (messages per tier, topics that need the owner). Mail is private. 503 with a short `reason` when the core cannot be read.",
               },
               {
                 name: 'System',
@@ -239,6 +239,6 @@ export function createApp(deps: AppDeps) {
       .use(createUsageRoutes(deps))
       .use(readingRoutes(deps))
       .use(relaysRoutes(deps))
-      .use(mailRoutes)
+      .use(createMailRoutes(deps))
   )
 }

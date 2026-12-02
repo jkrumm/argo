@@ -1,6 +1,7 @@
 import type { Db } from '../db/index.js'
 import type { Config } from '../env.js'
 import type { AstroPorts } from './astro.js'
+import type { MailPorts } from './mail.js'
 import type { ProductivityPorts } from './productivity.js'
 import type { log, TelemetryConfig } from '../telemetry.js'
 import type { GarminHealthPorts } from './garmin.js'
@@ -34,5 +35,6 @@ export type AppDeps = CoreDeps &
   GarminHealthPorts &
   WalkingPadPorts &
   ProductivityPorts &
+  MailPorts &
   StrengthPorts &
   UsagePorts

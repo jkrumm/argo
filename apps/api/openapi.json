@@ -7764,9 +7764,129 @@
         ]
       }
     },
+    "/mail/digest": {
+      "get": {
+        "description": "The messages of the last `days` (1 to 90, default 7) per triage tier (`needsMe`, `worthReading`, `records`, `noise`) and the open topics with a mail in that window that asks for the owner. `needsMeCapped`: the core lists at most 20 such topics, so the count may be higher. 503 with a `reason` when the mail core cannot be read.",
+        "operationId": "getMailDigest",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "maximum": 90,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "additionalProperties": false,
+                  "properties": {
+                    "counts": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "needsMe": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "noise": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "records": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        },
+                        "worthReading": {
+                          "maximum": 9007199254740991,
+                          "minimum": -9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "needsMe",
+                        "worthReading",
+                        "records",
+                        "noise"
+                      ],
+                      "type": "object"
+                    },
+                    "days": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    },
+                    "needsMeCapped": {
+                      "description": "The core lists at most 20 such topics: there may be more",
+                      "type": "boolean"
+                    },
+                    "needsMeTopics": {
+                      "description": "Open topics with a mail in the window that asks for the owner",
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "days",
+                    "counts",
+                    "needsMeTopics",
+                    "needsMeCapped"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 200"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 503"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Mail per triage tier, and how many topics need the owner",
+        "tags": [
+          "Mail"
+        ]
+      }
+    },
     "/mail/topics": {
       "get": {
-        "description": "The owner's mail grouped into topics (one matter, whatever the subjects and senders), open before closed, then by importance and newest mail. Without `minImportance` only importance 1 and above is listed; `minImportance=0` adds newsletters, marketing and notifications. `needsMe=true` keeps the topics that ask for the owner; `state=open` drops topics without mail for 60 days; `cursor` takes the `nextCursor` of the previous page. Relayed from email-gateway; 503 with a `reason` when it cannot be read. Use GET /mail/topics/{id} for a topic's messages.",
+        "description": "The owner's mail grouped into topics (one matter, whatever the subjects and senders, across every account), by importance and newest mail. Without `minImportance` only importance 1 and above is listed; `minImportance=0` adds newsletters, marketing and notifications. `needsMe=true` keeps the topics with a mail of the last 30 days that asks for the owner; `state=open` drops topics without mail for 60 days; `cursor` takes the `nextCursor` of the previous page. Read from the mail core; 503 with a `reason` when it cannot be read. Use GET /mail/topics/{id} for a topic's messages and GET /mail/digest for the tier counts.",
         "operationId": "getMailTopics",
         "parameters": [
           {
@@ -7818,7 +7938,7 @@
             "name": "cursor",
             "required": false,
             "schema": {
-              "maxLength": 500,
+              "maxLength": 20,
               "type": "string"
             }
           }
@@ -7842,24 +7962,18 @@
                         "additionalProperties": false,
                         "properties": {
                           "accounts": {
+                            "description": "The mailboxes the topic has mail in",
                             "items": {
                               "type": "string"
                             },
                             "type": "array"
                           },
-                          "appUrl": {
-                            "description": "The original in email-gateway's own app",
-                            "type": "string"
-                          },
-                          "category": {
+                          "firstAt": {
+                            "description": "ISO 8601",
                             "type": [
                               "string",
                               "null"
                             ]
-                          },
-                          "firstAt": {
-                            "description": "ISO 8601",
-                            "type": "string"
                           },
                           "id": {
                             "type": "string"
@@ -7870,7 +7984,10 @@
                           },
                           "lastAt": {
                             "description": "ISO 8601",
-                            "type": "string"
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "messageCount": {
                             "maximum": 9007199254740991,
@@ -7878,14 +7995,8 @@
                             "type": "integer"
                           },
                           "needsMe": {
+                            "description": "A mail of the last 30 days asks for the owner (the core lists at most 20 such topics)",
                             "type": "boolean"
-                          },
-                          "organisation": {
-                            "description": "Sender organisation (domain or address)",
-                            "type": [
-                              "string",
-                              "null"
-                            ]
                           },
                           "state": {
                             "description": "closed: no mail for 60 days",
@@ -7896,7 +8007,11 @@
                             "type": "string"
                           },
                           "summary": {
-                            "type": "string"
+                            "description": "null until the core has summarized the topic",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "title": {
                             "type": "string"
@@ -7906,16 +8021,13 @@
                           "id",
                           "title",
                           "summary",
-                          "organisation",
-                          "category",
                           "importance",
                           "needsMe",
                           "state",
                           "firstAt",
                           "lastAt",
                           "messageCount",
-                          "accounts",
-                          "appUrl"
+                          "accounts"
                         ],
                         "type": "object"
                       },
@@ -7990,7 +8102,7 @@
     },
     "/mail/topics/{id}": {
       "get": {
-        "description": "One topic and its messages, oldest first, each with sender, subject, date and one-line summary (no bodies: `appUrl` opens the original in email-gateway). 404 for an unknown id; 503 with a `reason` when email-gateway cannot be read. The ids come from GET /mail/topics.",
+        "description": "One topic and its messages, oldest first, each with sender, subject, date, triage tier and a one-line snippet (no bodies). 404 for an unknown id; 503 with a `reason` when the mail core cannot be read. The ids come from GET /mail/topics.",
         "operationId": "getMailTopicsById",
         "parameters": [
           {
@@ -8019,16 +8131,6 @@
                           "account": {
                             "type": "string"
                           },
-                          "actionRequired": {
-                            "type": [
-                              "boolean",
-                              "null"
-                            ]
-                          },
-                          "appUrl": {
-                            "description": "The original in email-gateway's own app",
-                            "type": "string"
-                          },
                           "category": {
                             "type": [
                               "string",
@@ -8037,47 +8139,58 @@
                           },
                           "date": {
                             "description": "ISO 8601",
-                            "type": "string"
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "direction": {
+                            "description": "outbound: sent from the owner’s own account",
                             "enum": [
                               "inbound",
                               "outbound"
                             ],
                             "type": "string"
                           },
-                          "fromAddress": {
+                          "from": {
+                            "type": "string"
+                          },
+                          "fromName": {
                             "type": [
                               "string",
                               "null"
                             ]
                           },
-                          "importance": {
-                            "type": "number"
+                          "hasAttachments": {
+                            "type": "boolean"
                           },
-                          "key": {
+                          "id": {
                             "type": "string"
                           },
-                          "priority": {
+                          "snippet": {
+                            "description": "One-line summary or opening of the mail; no body",
                             "type": [
                               "string",
                               "null"
                             ]
                           },
                           "subject": {
+                            "type": "string"
+                          },
+                          "tier": {
+                            "description": "null until triaged",
+                            "enum": [
+                              "needs_me",
+                              "worth_reading",
+                              "records",
+                              "noise"
+                            ],
                             "type": [
                               "string",
                               "null"
                             ]
                           },
-                          "summary": {
-                            "description": "One-line summary; null until classified",
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "toAddresses": {
+                          "to": {
                             "items": {
                               "type": "string"
                             },
@@ -8085,19 +8198,18 @@
                           }
                         },
                         "required": [
-                          "key",
+                          "id",
                           "account",
                           "direction",
-                          "fromAddress",
-                          "toAddresses",
+                          "from",
+                          "fromName",
+                          "to",
                           "subject",
                           "date",
+                          "tier",
                           "category",
-                          "priority",
-                          "actionRequired",
-                          "summary",
-                          "importance",
-                          "appUrl"
+                          "snippet",
+                          "hasAttachments"
                         ],
                         "type": "object"
                       },
@@ -8107,24 +8219,18 @@
                       "additionalProperties": false,
                       "properties": {
                         "accounts": {
+                          "description": "The mailboxes the topic has mail in",
                           "items": {
                             "type": "string"
                           },
                           "type": "array"
                         },
-                        "appUrl": {
-                          "description": "The original in email-gateway's own app",
-                          "type": "string"
-                        },
-                        "category": {
+                        "firstAt": {
+                          "description": "ISO 8601",
                           "type": [
                             "string",
                             "null"
                           ]
-                        },
-                        "firstAt": {
-                          "description": "ISO 8601",
-                          "type": "string"
                         },
                         "id": {
                           "type": "string"
@@ -8135,7 +8241,10 @@
                         },
                         "lastAt": {
                           "description": "ISO 8601",
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "messageCount": {
                           "maximum": 9007199254740991,
@@ -8143,14 +8252,8 @@
                           "type": "integer"
                         },
                         "needsMe": {
+                          "description": "A mail of the last 30 days asks for the owner (the core lists at most 20 such topics)",
                           "type": "boolean"
-                        },
-                        "organisation": {
-                          "description": "Sender organisation (domain or address)",
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         },
                         "state": {
                           "description": "closed: no mail for 60 days",
@@ -8161,7 +8264,11 @@
                           "type": "string"
                         },
                         "summary": {
-                          "type": "string"
+                          "description": "null until the core has summarized the topic",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "title": {
                           "type": "string"
@@ -8171,16 +8278,13 @@
                         "id",
                         "title",
                         "summary",
-                        "organisation",
-                        "category",
                         "importance",
                         "needsMe",
                         "state",
                         "firstAt",
                         "lastAt",
                         "messageCount",
-                        "accounts",
-                        "appUrl"
+                        "accounts"
                       ],
                       "type": "object"
                     }
@@ -24287,7 +24391,7 @@
       "name": "Paper"
     },
     {
-      "description": "The owner's mail as ranked topics (one matter across subjects and senders), relayed read-only from email-gateway: `GET /mail/topics` (importance 1 and above unless `minImportance=0`, `needsMe`, `state`) and `GET /mail/topics/{id}` (the messages oldest first, each with a one-line summary and a link to the original; no bodies). Mail is private. 503 with a short `reason` when the gateway cannot be read.",
+      "description": "The owner's mail as ranked topics (one matter across subjects and senders), read-only from the mail core on this host (every account): `GET /mail/topics` (importance 1 and above unless `minImportance=0`, `needsMe`, `state`), `GET /mail/topics/{id}` (the messages oldest first, each with its triage tier and a one-line snippet; no bodies) and `GET /mail/digest` (messages per tier, topics that need the owner). Mail is private. 503 with a short `reason` when the core cannot be read.",
       "name": "Mail"
     },
     {
