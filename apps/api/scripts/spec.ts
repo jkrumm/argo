@@ -18,7 +18,6 @@ export const SPEC_PATH = join(import.meta.dir, '..', 'openapi.json')
 export const EXEMPT: Readonly<Record<string, string>> = {
   'GET /openapi': 'the Scalar UI, an HTML page of the openapi plugin',
   'GET /openapi/json': 'the spec itself, served by the openapi plugin',
-  'GET /oauth/google/init': 'a redirect to Google, no body',
   'GET /astro/tiles/lp/:year/:z/:x/:y': 'a PNG tile',
   'GET /finance/status': 'relay of fin serve: its own status and body',
   'POST /finance/unlock': 'relay of fin serve: its own status and body',

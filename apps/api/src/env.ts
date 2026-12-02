@@ -33,16 +33,13 @@ const EnvShape = z.object({
   UPTIME_KUMA_USERNAME: z.string().default('admin'),
   UPTIME_KUMA_PASSWORD: z.string().default(''),
   TICKTICK_API_KEY: z.string().default(''),
-  GOOGLE_CLIENT_ID: z.string().default(''),
-  GOOGLE_CLIENT_SECRET: z.string().default(''),
-  GOOGLE_OAUTH_REDIRECT_URI: z
-    .string()
-    .default('https://argo.jkrumm.com/api/oauth/google/callback'),
-  // Comma-separated allowlist of Google account emails permitted to complete
-  // the OAuth flow. The callback verifies the granting account's email against
-  // this list and refuses to save tokens otherwise. An empty string refuses
-  // every account.
-  GOOGLE_ALLOWED_EMAIL: z.string().default(''),
+  // The mail core (repo ~/SourceRoot/email-gateway, apps/mail-core) on this host's loopback port: it holds the
+  // one Google grant, and /calendar reads Google Calendar from it with Argo's bearer. An empty token answers
+  // 503 (local dev). MAIL_CORE_REDIRECT_URL is the callback URL of the core's Google client; its origin is
+  // where the owner re-consents (the reauth banner's link). Empty: the banner has no link.
+  MAIL_CORE_URL: z.string().default('http://127.0.0.1:7742'),
+  MAIL_CORE_TOKEN: z.string().default(''),
+  MAIL_CORE_REDIRECT_URL: z.string().default(''),
   M365_MCP_BASE_URL: z
     .string()
     .default('https://iu-m365-mcp.kindmushroom-c7823c35.westeurope.azurecontainerapps.io'),

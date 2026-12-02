@@ -2,15 +2,25 @@ import { describe, expect, it } from 'bun:test'
 import { isReauthRequired, isUnauthorizedError } from '../../lib/auth'
 import { failureReason, signInStep } from './sign-in'
 
-const googleExpired = { status: 401, value: { error: 'reauth_required', provider: 'google' } }
+const CORE_LINK = 'https://mail.example/oauth/google/init'
+const googleExpired = {
+  status: 401,
+  value: { error: 'reauth_required', provider: 'google', reauthUrl: CORE_LINK },
+}
 
 describe('signInStep', () => {
-  it('sends Google to the browser re-authorization on its typed 401', () => {
+  it('sends Google to the mail core consent page its typed 401 names', () => {
     expect(signInStep('personal', googleExpired)).toEqual({
       kind: 'link',
-      url: '/api/oauth/google/init',
+      url: CORE_LINK,
       label: 'Re-authorize',
     })
+  })
+  it('offers no link when the API did not name one or it is not https', () => {
+    const bare = { status: 401, value: { error: 'reauth_required', provider: 'google' } }
+    expect(signInStep('personal', bare)).toBeUndefined()
+    const unsafe = { status: 401, value: { error: 'reauth_required', reauthUrl: 'javascript:x' } }
+    expect(signInStep('personal', unsafe)).toBeUndefined()
   })
   it('gives Microsoft 365 the re-seed command, not a link', () => {
     expect(signInStep('work', { status: 503 })).toEqual({

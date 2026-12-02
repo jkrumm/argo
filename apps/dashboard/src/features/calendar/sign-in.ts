@@ -1,9 +1,6 @@
 import type { SourceClass } from '../../lib/queries/calendar'
-import { isReauthRequired } from '../../lib/auth'
+import { isReauthRequired, reauthUrlOf } from '../../lib/auth'
 import { FEED_LABEL } from './labels'
-
-/** Google re-authorizes in the browser: the consent flow starts here. */
-export const GOOGLE_REAUTH_URL = '/api/oauth/google/init'
 
 /** The next step for a source whose sign-in failed: a link the owner follows, or a command the owner runs. */
 export type SignInStep =
@@ -26,12 +23,19 @@ export function failureReason(source: SourceClass, error: unknown): string {
 }
 
 /** The Microsoft 365 grant is re-seeded from the laptop. */
-const STEPS: Record<SourceClass, SignInStep> = {
-  personal: { kind: 'link', url: GOOGLE_REAUTH_URL, label: 'Re-authorize' },
-  work: { kind: 'command', hint: 'Re-seed on the laptop:', command: 'bun m365:auth:prod' },
+const WORK_STEP: SignInStep = {
+  kind: 'command',
+  hint: 'Re-seed on the laptop:',
+  command: 'bun m365:auth:prod',
 }
 
-/** The step for a failed source, or none when the failure is not a sign-in failure. */
+/**
+ * The step for a failed source, or none when the failure is not a sign-in failure. Google re-consents
+ * at the mail core, whose link rides the typed 401; without it there is nothing to follow.
+ */
 export function signInStep(source: SourceClass, error: unknown): SignInStep | undefined {
-  return isAuthError(source, error) ? STEPS[source] : undefined
+  if (!isAuthError(source, error)) return undefined
+  if (source === 'work') return WORK_STEP
+  const url = reauthUrlOf(error)
+  return url ? { kind: 'link', url, label: 'Re-authorize' } : undefined
 }

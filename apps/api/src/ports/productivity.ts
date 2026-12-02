@@ -1,4 +1,4 @@
-import type { CalendarEventItem } from '../clients/google.js'
+import type { CalendarEventItem } from '../clients/google-calendar.js'
 import type {
   CalendarEvent,
   Channel,
@@ -9,11 +9,14 @@ import type {
 } from '../clients/m365.js'
 import type { Task } from '../generated/ticktick/types.gen'
 
-/** The Google grant is gone or was never made: only a new consent at /oauth/google/init fixes it. */
+/** The mail core's Google grant is gone or was never made: only a new consent at the core fixes it. */
 export class GoogleReauthRequired extends Error {
-  constructor(message: string) {
+  /** The core's consent link, when its address is known. */
+  readonly reauthUrl: string | undefined
+  constructor(message: string, reauthUrl?: string) {
     super(message)
     this.name = 'GoogleReauthRequired'
+    this.reauthUrl = reauthUrl
   }
 }
 
@@ -27,13 +30,9 @@ export class M365UpstreamError extends Error {
   }
 }
 
-/** Google's consent and Calendar APIs, with the grant kept by the adapter. */
+/** Google Calendar, read through the mail core, which holds the grant. */
 export type GoogleCalendar = {
-  /** The consent URL for a pending `state`. */
-  authUrl(state: string): string
-  /** Trades the consent's code for tokens and keeps them; throws unless the account is on the allowlist. */
-  exchangeCode(code: string): Promise<void>
-  /** Events of every personal calendar in `[from, from + days)`, ascending; throws `GoogleReauthRequired` when the grant is gone. */
+  /** Events of the owner's selected calendars in `[from, from + days)`, ascending; throws `GoogleReauthRequired` when the core's grant is gone. */
   listEvents(days?: number, from?: Date): Promise<CalendarEventItem[]>
 }
 
@@ -100,17 +99,9 @@ export type TickTick = {
   deleteTask(projectId: string, taskId: string): Promise<TickTickAnswer>
 }
 
-/** Pending Google consent flows: single-use `state` values (lib/oauth-state.ts). */
-export type OAuthStates = {
-  issue(): string
-  /** True once per issued, unexpired value. */
-  consume(state: string | undefined): boolean
-}
-
 export type ProductivityPorts = {
   googleCalendar: GoogleCalendar
   m365: M365
   m365Labels: LabelsStore
   ticktick: TickTick
-  oauthStates: OAuthStates
 }

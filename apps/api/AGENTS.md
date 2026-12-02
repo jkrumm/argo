@@ -64,7 +64,7 @@ export function createGymRoutes({ db }: Pick<AppDeps, 'db'>) {
 1. `src/ports/<group>.ts`: the dependency as a type with one method per thing the routes ask (`Garmin`, not the client class), and its fake in `src/ports/fakes.ts`.
 2. `src/ports/deps.ts`: `AppDeps = CoreDeps & <Group>Ports`.
 3. `src/compose.ts`: one line in `deps` that builds the real adapter from `config`; a poller or job goes into `jobs`, a pool or socket into `release`.
-4. `src/app.ts`: replace the group's `.use(...)` lines with `.use(createXRoutes(deps))`, below `createAuthGuard`. Above it a route is public; the public paths are `GET /`, `GET /health` and `GET /oauth/google/{init,callback}`.
+4. `src/app.ts`: replace the group's `.use(...)` lines with `.use(createXRoutes(deps))`, below `createAuthGuard`. Above it a route is public; the public paths are `GET /` and `GET /health`.
 5. Test: `createApp(fakeDeps({ garmin: fakeGarmin() })).handle(new Request('http://localhost/…'))`. A test that needs a real Postgres is `<name>.server.test.ts` and takes `db` from the run's `DATABASE_URL`.
 6. `make spec`, commit `openapi.json`. Also read `.claude/rules/elysia-zod.md` (Zod limits) and `weekly-aggregation.md`.
 

@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'bun:test'
 import { createApp } from '../app.js'
-import { GoogleReauthRequired, refreshAccessToken } from '../clients/google.js'
-import type { tracedFetch } from '../lib/traced-fetch.js'
+import { GoogleReauthRequired } from '../ports/productivity.js'
 import { FAKE_API_SECRET, fakeDeps, fakeGoogleCalendar } from '../ports/fakes.js'
 
 const app = createApp(fakeDeps())
@@ -77,7 +76,7 @@ describe('GET /calendar answers', () => {
   })
 })
 
-describe('GET /calendar when Google refuses', () => {
+describe('GET /calendar when the mail core cannot read Google', () => {
   const failing = (error: Error) =>
     createApp(
       fakeDeps({
@@ -89,31 +88,27 @@ describe('GET /calendar when Google refuses', () => {
       }),
     ).handle(new Request('http://localhost/calendar', { headers: AUTH }))
 
-  it('answers a typed 401 when the grant is gone', async () => {
-    const res = await failing(new GoogleReauthRequired('Token refresh failed: invalid_grant'))
+  it('answers a typed 401 with the core consent link when the grant is gone', async () => {
+    const res = await failing(
+      new GoogleReauthRequired('consent expired', 'https://mail.example/oauth/google/init'),
+    )
     expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({
+      error: 'reauth_required',
+      provider: 'google',
+      reauthUrl: 'https://mail.example/oauth/google/init',
+    })
+  })
+
+  it('leaves the link out when the core address is not known', async () => {
+    const res = await failing(new GoogleReauthRequired('consent expired'))
     expect(await res.json()).toEqual({ error: 'reauth_required', provider: 'google' })
   })
 
   it('keeps 503 for any other upstream failure', async () => {
-    const res = await failing(new Error('Calendar list failed: backend error'))
+    const res = await failing(new Error('mail core unreachable'))
     expect(res.status).toBe(503)
-    expect(await res.text()).toBe('Calendar list failed: backend error')
-  })
-
-  it('reads an expired refresh token as reauth required, a Google 5xx not', async () => {
-    const tokens = { accessToken: 'a', refreshToken: 'r', expiresAt: 0 }
-    const google = { clientId: 'id', clientSecret: 'secret', redirectUri: 'https://app.example/cb' }
-    const answering = (status: number, body: unknown) =>
-      (async () => Response.json(body, { status })) as unknown as typeof tracedFetch
-    const expired = answering(400, { error: 'invalid_grant' })
-    const outage = answering(503, { error: 'backend_error' })
-    await expect(refreshAccessToken(tokens, google, expired)).rejects.toBeInstanceOf(
-      GoogleReauthRequired,
-    )
-    await expect(refreshAccessToken(tokens, google, outage)).rejects.not.toBeInstanceOf(
-      GoogleReauthRequired,
-    )
+    expect(await res.text()).toBe('mail core unreachable')
   })
 })
 

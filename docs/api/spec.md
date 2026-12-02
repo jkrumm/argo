@@ -7,7 +7,6 @@ Why each path is outside `openapi.json`. Read it before adding a route under one
 Exempt, mirrored in `EXEMPT` of `scripts/spec.ts` (the 410 routes are hidden by design):
 
 - `/openapi`, `/openapi/json`: the plugin's own UI and spec.
-- `/oauth/google/init`: a redirect.
 - `/astro/tiles/lp/{year}/{z}/{x}/{y}`: a PNG.
 - `/finance/status`, `/unlock`, `/lock`, `/sync`, `/sync-runs`, `/finance/api/*` (GET, POST): relay of `fin serve`'s own status and body.
 - `/finance/api/market/stream`: server-sent events.

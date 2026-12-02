@@ -2,13 +2,8 @@ import { describe, expect, it } from 'bun:test'
 import { createApp } from '../app.js'
 import { fakeDeps, fakeGoogleCalendar, fakeM365, fakeTickTick } from '../ports/fakes.js'
 
-// The four paths the discovery root lists as public; the guard answers 401 for every other route.
-const PUBLIC = [
-  'GET /',
-  'GET /health',
-  'GET /oauth/google/init',
-  'GET /oauth/google/callback',
-] as const
+// The two paths the discovery root lists as public; the guard answers 401 for every other route.
+const PUBLIC = ['GET /', 'GET /health'] as const
 
 describe('the public paths of the whole app', () => {
   const googleCalendar = fakeGoogleCalendar()
@@ -18,7 +13,7 @@ describe('the public paths of the whole app', () => {
   const call = (method: string, path: string) =>
     app.handle(new Request(`http://localhost${path}`, { method }))
 
-  it('lists exactly the four public paths in the discovery root', async () => {
+  it('lists exactly the two public paths in the discovery root', async () => {
     const root = (await (await call('GET', '/')).json()) as { auth: { public: string[] } }
     expect(root.auth.public).toEqual([...PUBLIC])
   })
@@ -30,7 +25,7 @@ describe('the public paths of the whole app', () => {
     }
   })
 
-  it('answers 401 on every spec route outside the public four, and no port is reached', async () => {
+  it('answers 401 on every spec route outside the public two, and no port is reached', async () => {
     const spec = (await (await call('GET', '/openapi/json')).json()) as {
       paths: Record<string, Record<string, unknown>>
     }
@@ -51,8 +46,6 @@ describe('the public paths of the whole app', () => {
     expect(checked).toContain('GET /calendar')
     expect(checked).toContain('POST /m365/seed')
     expect(checked).toContain('POST /ticktick/tasks')
-    // The only port call is the public `init` redirect of the first tests.
-    expect(googleCalendar.calls.filter(([method]) => method !== 'authUrl')).toEqual([])
-    expect([...m365.calls, ...ticktick.calls]).toEqual([])
+    expect([...googleCalendar.calls, ...m365.calls, ...ticktick.calls]).toEqual([])
   })
 })

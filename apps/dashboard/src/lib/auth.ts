@@ -38,6 +38,13 @@ export function isReauthRequired(error: unknown): boolean {
   return (value as { error?: unknown }).error === 'reauth_required'
 }
 
+/** The consent link the typed 401 carries (the mail core's page), when the API knows it. */
+export function reauthUrlOf(error: unknown): string | undefined {
+  if (!isReauthRequired(error)) return undefined
+  const url = (error as { value: { reauthUrl?: unknown } }).value.reauthUrl
+  return typeof url === 'string' && url.startsWith('https://') ? url : undefined
+}
+
 /** Argo's own session guard refused the bearer: the one 401 that signs the browser out. */
 export function isUnauthorizedError(error: unknown): boolean {
   if (!error || typeof error !== 'object' || isReauthRequired(error)) return false

@@ -41,10 +41,9 @@ Who calls which Argo route, how each caller holds the bearer, and how it reads a
 
 ## Routes no listed caller reaches
 
-After the cut, two entries of the 2026-11-30 list remain. The match was static, so each line is "not found in the callers' code", not "unused".
+After the cut, one entry of the 2026-11-30 list remains. The match was static, so that line is "not found in the callers' code", not "unused".
 
 ```
-GET /oauth/google/callback
 POST /finance/api/*
 ```
 

@@ -26,9 +26,10 @@ GITLAB_TOKEN=op://vps/argo/GITLAB_TOKEN
 HARDCOVER_API_KEY=op://vps/argo/HARDCOVER_API_KEY
 DEEPSEEK_BASE_URL=op://common/anthropic/OPENAI_BASE_URL
 DEEPSEEK_API_KEY=op://common/anthropic/API_KEY
-GOOGLE_CLIENT_ID=op://common/google-oauth/CLIENT_ID
-GOOGLE_CLIENT_SECRET=op://common/google-oauth/CLIENT_SECRET
-GOOGLE_ALLOWED_EMAIL=op://vps/argo/GOOGLE_ALLOWED_EMAIL
+# The mail core (loopback :7742, the env.ts default) holds the one Google grant: Argo's own bearer for it, and the
+# callback URL of the core's Google client (its origin is where the owner re-consents).
+MAIL_CORE_TOKEN=op://mini/mail-core/ARGO_TOKEN
+MAIL_CORE_REDIRECT_URL=op://mini/google-mail-oauth/REDIRECT_URL
 GARMIN_HEARTBEAT_URL=op://common/garmin-collector/PUSH_URL
 HOMELAB_TAILSCALE_IP=op://common/config/HOMELAB_TAILSCALE_IP
 FIN_SERVICE_TOKEN=op://mini/finances-service/credential

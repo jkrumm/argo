@@ -4,9 +4,9 @@ import { fakeDeps } from '../ports/fakes.js'
 
 const app = createApp(fakeDeps())
 
-// Public set, mirrored from `auth.public` on GET / (oauth routes are matched by prefix).
+// Public set, mirrored from `auth.public` on GET /.
 const PUBLIC = new Set(['/', '/health'])
-const isPublic = (path: string) => PUBLIC.has(path) || path.startsWith('/oauth/')
+const isPublic = (path: string) => PUBLIC.has(path)
 
 type Spec = { paths: Record<string, Record<string, unknown>> }
 const METHODS = ['get', 'post', 'put', 'patch', 'delete']

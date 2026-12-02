@@ -24,19 +24,10 @@ NODE_ENV=development
 # PORT, so it keeps the env.ts default of 4000.
 PORT=4040
 
-# Google (Calendar) is INTENTIONALLY NOT wired locally.
-#
-# Reason: Google OAuth tokens grant long-lived Calendar read access
-# via the refresh token. On prod they live behind container isolation + VPS
-# root; on a laptop they would live in plain JSON owned by the user, readable
-# by any process running as that user (other dev tooling, IDE extensions,
-# stray deps). The marginal value of `bun dev` calling Google directly does
-# not justify the extra attack surface.
-#
-# For Google-backed features (calendar), use `bun dev:prod-api`
-# instead — the local dashboard proxies /api/* to argo.jkrumm.com which holds
-# the prod tokens. The local /calendar endpoint answers 401
-# reauth_required under `bun dev` and the dashboard shows the re-auth banner (intentional).
+# Google Calendar is read from the mail core (loopback :7742 on the mini, the env.ts default), which holds the
+# Google grant. It is INTENTIONALLY NOT wired locally: MAIL_CORE_TOKEN stays empty, so the local /calendar
+# answers 503 under `bun dev`. For Google-backed features use `bun dev:prod-api`: the local dashboard
+# proxies /api/* to the production API, which holds the core's bearer.
 
 # Atlassian (Jira) — IU work tenant. Read-only basic auth via PAT.
 ATLASSIAN_BASE_URL=op://vps/argo/ATLASSIAN_BASE_URL

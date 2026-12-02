@@ -24,7 +24,8 @@ const CalendarEventSchema = z.object({
   organizer: z.object({ name: z.string(), email: z.string() }).optional(),
   attendees: z.array(AttendeeSchema),
   calendarName: z.string().describe('Source calendar name'),
-  videoLink: z.string().describe('Google Meet or conference link').optional(),
+  videoLink: z.string().describe('Conference link (M365: the Teams join URL)').optional(),
+  webLink: z.string().describe('The event in Google Calendar').optional(),
 })
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
@@ -55,6 +56,10 @@ export const CalendarFromSchema = z
 const ReauthRequiredSchema = z.object({
   error: z.literal('reauth_required'),
   provider: z.literal('google'),
+  reauthUrl: z
+    .string()
+    .describe("The mail core's consent link; a person opens it in a browser")
+    .optional(),
 })
 
 export function createCalendarRoutes({ googleCalendar }: Pick<AppDeps, 'googleCalendar'>) {
@@ -64,7 +69,11 @@ export function createCalendarRoutes({ googleCalendar }: Pick<AppDeps, 'googleCa
       const outcome = await listCalendar(googleCalendar, query)
       if (outcome.ok) return outcome.events
       if (outcome.reason === 'reauth_required') {
-        return status(401, { error: 'reauth_required' as const, provider: 'google' as const })
+        return status(401, {
+          error: 'reauth_required' as const,
+          provider: 'google' as const,
+          ...(outcome.reauthUrl ? { reauthUrl: outcome.reauthUrl } : {}),
+        })
       }
       return status(503, outcome.message)
     },
@@ -81,7 +90,7 @@ export function createCalendarRoutes({ googleCalendar }: Pick<AppDeps, 'googleCa
         tags: ['Productivity'],
         summary: 'List Google Calendar events',
         description:
-          'Returns events from all personal Google calendars merged into a single list, sorted by start time ascending, within `[from, from + days)`. `from` defaults to now (upcoming events only); pass an earlier ISO date or datetime to include past events, e.g. the Monday of the current week. 422 on a malformed `from`. All-day events use YYYY-MM-DD for start/end; timed events use ISO timestamps. `videoLink` is the Google Meet URL when present. 401 `{error: "reauth_required", provider: "google"}` when the Google grant expired or was revoked (a person re-consents at /oauth/google/init); 503 if the upstream Google Calendar API errors.',
+          'Returns events from the selected Google calendars of the owner (read through the mail core, which holds the Google grant) merged into a single list, sorted by start time ascending, within `[from, from + days)`. `from` defaults to now (upcoming events only); pass an earlier ISO date or datetime to include past events, e.g. the Monday of the current week. 422 on a malformed `from`. All-day events use YYYY-MM-DD for start/end; timed events use ISO timestamps. Attendees, organizer and video links are not carried by the mail core: `attendees` is empty. 401 `{error: "reauth_required", provider: "google", reauthUrl}` when the Google grant held by the mail core expired or was revoked (a person re-consents at `reauthUrl`, the consent page of the core); 503 if the mail core is unreachable, not configured or Google errors.',
         security: [{ BearerAuth: [] }],
       },
     },

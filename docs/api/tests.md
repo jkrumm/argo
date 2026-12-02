@@ -35,7 +35,7 @@ Tests live alongside source files as `*.test.ts`:
 
 - `src/lib/formulas.test.ts` — unit tests for pure formula functions (no DB)
 - `src/env.test.ts` — env schema validation
-- `src/routes/oauth.test.ts` — Google callback guards against a temp token store and a fake Google (no DB; in `make check`): missing, unknown and reused `state`, empty and non-matching allowlist
+- `src/clients/google-calendar.test.ts` — the mail core calendar client on an injected `fetchFn` (no DB; in `make check`): the window and bearer it sends, the event mapping, 409 `reauth_required` as a new consent, any other failure as a plain error
 - `src/routes/exercises.auth.server.test.ts` — integration: wrong bearer 401, right bearer 200 through the full app (the DB-free guard cases are in `src/lib/auth-guard.test.ts`)
 - `src/routes/relays.test.ts` — the three relays (`/finance`, `/models`, `/paper`) on in-memory ports (`fakeFinance`, `fakeModelPick`, `fakePaperCli`): guard, body caps, path allow-lists, `paper`'s failure-to-status map
 - `src/routes/finance.test.ts` — `/finance/*` relay (`createApp` over `clients/finance-service.ts`) against a fake `fin serve` (no DB; in `make check`): status passthrough, 423/401/429/409, 503 on a dead service, and that the vault key never reaches logs or span attributes

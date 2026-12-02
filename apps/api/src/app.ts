@@ -8,7 +8,6 @@ import type { AppDeps } from './ports/deps.js'
 import { createHealthRoute } from './routes/health.js'
 import { healthRoutes } from './routes/garmin-health.js'
 import { opsRoutes } from './routes/ops.js'
-import { createOauthRoutes } from './routes/oauth.js'
 import { productivityRoutes } from './routes/productivity.js'
 import { astroRoutes } from './routes/astro.js'
 import { createWorkoutRoutes } from './routes/workouts.js'
@@ -67,7 +66,7 @@ export function createApp(deps: AppDeps) {
               title: 'Argo API',
               version: '1.0.0',
               description:
-                'Argo is the analysis app of Johannes Krumm: this API computes and serves what the Argo dashboard shows (health, training, usage, finance, home and machine data). A few named machine callers use single routes (listed in docs/consumers.md of the argo repo); it is not a general backend for agents. Start at `GET /` for discovery. All routes except `/`, `/health`, and `/oauth/*` require `Authorization: Bearer <API_SECRET>`. Served under the `/api` prefix on `argo.jkrumm.com`. Removed routes answer 410 Gone and are not in this spec.',
+                'Argo is the analysis app of Johannes Krumm: this API computes and serves what the Argo dashboard shows (health, training, usage, finance, home and machine data). A few named machine callers use single routes (listed in docs/consumers.md of the argo repo); it is not a general backend for agents. Start at `GET /` for discovery. All routes except `/` and `/health` require `Authorization: Bearer <API_SECRET>`. Served under the `/api` prefix on `argo.jkrumm.com`. Removed routes answer 410 Gone and are not in this spec.',
             },
             servers: [
               { url: 'https://argo.jkrumm.com/api', description: 'Argo (Mac mini, tailnet only)' },
@@ -156,7 +155,7 @@ export function createApp(deps: AppDeps) {
               {
                 name: 'System',
                 description:
-                  'Discovery, health and auth plumbing: `/` (API discovery), `/health` (liveness), `/oauth/google/*` (Google auth dance for Calendar). M365 tokens are installed via the laptop bootstrap script — see POST /m365/seed.',
+                  'Discovery, health and auth plumbing: `/` (API discovery), `/health` (liveness). M365 tokens are installed via the laptop bootstrap script — see POST /m365/seed.',
               },
             ],
           },
@@ -176,12 +175,7 @@ export function createApp(deps: AppDeps) {
           auth: {
             scheme: 'Bearer',
             header: 'Authorization: Bearer <API_SECRET>',
-            public: [
-              'GET /',
-              'GET /health',
-              'GET /oauth/google/init',
-              'GET /oauth/google/callback',
-            ],
+            public: ['GET /', 'GET /health'],
           },
           tags: [
             'Garmin Health',
@@ -227,7 +221,6 @@ export function createApp(deps: AppDeps) {
         },
       )
       .use(createHealthRoute(deps.config.GIT_SHA))
-      .use(createOauthRoutes(deps))
       // Everything below this line is auth-gated. This ordering is load-bearing — a route
       // mounted above this .use() is public — and app.test.ts and routes/openapi-auth.test.ts
       // assert that a domain route answers 401 without a token. Do not reorder.

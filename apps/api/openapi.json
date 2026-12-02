@@ -9,7 +9,7 @@
     }
   },
   "info": {
-    "description": "Argo is the analysis app of Johannes Krumm: this API computes and serves what the Argo dashboard shows (health, training, usage, finance, home and machine data). A few named machine callers use single routes (listed in docs/consumers.md of the argo repo); it is not a general backend for agents. Start at `GET /` for discovery. All routes except `/`, `/health`, and `/oauth/*` require `Authorization: Bearer <API_SECRET>`. Served under the `/api` prefix on `argo.jkrumm.com`. Removed routes answer 410 Gone and are not in this spec.",
+    "description": "Argo is the analysis app of Johannes Krumm: this API computes and serves what the Argo dashboard shows (health, training, usage, finance, home and machine data). A few named machine callers use single routes (listed in docs/consumers.md of the argo repo); it is not a general backend for agents. Start at `GET /` for discovery. All routes except `/` and `/health` require `Authorization: Bearer <API_SECRET>`. Served under the `/api` prefix on `argo.jkrumm.com`. Removed routes answer 410 Gone and are not in this spec.",
     "title": "Argo API",
     "version": "1.0.0"
   },
@@ -2467,7 +2467,7 @@
     },
     "/calendar": {
       "get": {
-        "description": "Returns events from all personal Google calendars merged into a single list, sorted by start time ascending, within `[from, from + days)`. `from` defaults to now (upcoming events only); pass an earlier ISO date or datetime to include past events, e.g. the Monday of the current week. 422 on a malformed `from`. All-day events use YYYY-MM-DD for start/end; timed events use ISO timestamps. `videoLink` is the Google Meet URL when present. 401 `{error: \"reauth_required\", provider: \"google\"}` when the Google grant expired or was revoked (a person re-consents at /oauth/google/init); 503 if the upstream Google Calendar API errors.",
+        "description": "Returns events from the selected Google calendars of the owner (read through the mail core, which holds the Google grant) merged into a single list, sorted by start time ascending, within `[from, from + days)`. `from` defaults to now (upcoming events only); pass an earlier ISO date or datetime to include past events, e.g. the Monday of the current week. 422 on a malformed `from`. All-day events use YYYY-MM-DD for start/end; timed events use ISO timestamps. Attendees, organizer and video links are not carried by the mail core: `attendees` is empty. 401 `{error: \"reauth_required\", provider: \"google\", reauthUrl}` when the Google grant held by the mail core expired or was revoked (a person re-consents at `reauthUrl`, the consent page of the core); 503 if the mail core is unreachable, not configured or Google errors.",
         "operationId": "getCalendar",
         "parameters": [
           {
@@ -2567,7 +2567,11 @@
                         "type": "string"
                       },
                       "videoLink": {
-                        "description": "Google Meet or conference link",
+                        "description": "Conference link (M365: the Teams join URL)",
+                        "type": "string"
+                      },
+                      "webLink": {
+                        "description": "The event in Google Calendar",
                         "type": "string"
                       }
                     },
@@ -2602,6 +2606,10 @@
                     },
                     "provider": {
                       "const": "google",
+                      "type": "string"
+                    },
+                    "reauthUrl": {
+                      "description": "The mail core's consent link; a person opens it in a browser",
                       "type": "string"
                     }
                   },
@@ -8263,97 +8271,6 @@
         "summary": "Model intelligence, cost and speed per task, with the agw routes",
         "tags": [
           "Models"
-        ]
-      }
-    },
-    "/oauth/google/callback": {
-      "get": {
-        "description": "Exchanges authorization code for access + refresh tokens and saves them to disk. Called automatically by Google after user consent. No auth required, but answers 400 and saves nothing unless `state` is the unused value from /oauth/google/init; tokens are saved only for an account listed in GOOGLE_ALLOWED_EMAIL (an empty list refuses every account).",
-        "operationId": "getOauthGoogleCallback",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "code",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "error",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "scope",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "state",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Response for status 200"
-          },
-          "400": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Response for status 400"
-          },
-          "500": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "$schema": "https://json-schema.org/draft/2020-12/schema",
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Response for status 500"
-          }
-        },
-        "security": [],
-        "summary": "Google OAuth callback",
-        "tags": [
-          "System"
-        ]
-      }
-    },
-    "/oauth/google/init": {
-      "get": {
-        "description": "Redirects browser to Google consent screen with a single-use `state` value, valid for ten minutes. Visit in a browser to grant Calendar read access. No auth required.",
-        "operationId": "getOauthGoogleInit",
-        "security": [],
-        "summary": "Initiate Google OAuth",
-        "tags": [
-          "System"
         ]
       }
     },
@@ -24374,7 +24291,7 @@
       "name": "Mail"
     },
     {
-      "description": "Discovery, health and auth plumbing: `/` (API discovery), `/health` (liveness), `/oauth/google/*` (Google auth dance for Calendar). M365 tokens are installed via the laptop bootstrap script — see POST /m365/seed.",
+      "description": "Discovery, health and auth plumbing: `/` (API discovery), `/health` (liveness). M365 tokens are installed via the laptop bootstrap script — see POST /m365/seed.",
       "name": "System"
     }
   ]

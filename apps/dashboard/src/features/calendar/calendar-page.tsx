@@ -257,7 +257,7 @@ export function CalendarPage({ view, date }: CalendarPageProps) {
         tabs={<ViewTabs field={calendarStore.field.view} label="Calendar view" />}
       />
 
-      {googleReauth && <GoogleReauthBanner />}
+      {googleReauth && <GoogleReauthBanner error={googleQuery.error} />}
 
       {view === 'agenda' && (
         <AgendaView

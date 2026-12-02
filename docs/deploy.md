@@ -29,7 +29,7 @@ repo/                 fetch-only clone (nothing runs from it)
 releases/<sha>/       git archive of one commit + bun install + built dashboard; `.complete` is written last
 current               symlink to the live release
 data/                 deployed-sha, previous-sha (written only after a release is healthy), deploy.lock, err-log-offset
-state/                the app's DATA_DIR (the Google / M365 OAuth token file); outside every release, survives deploys
+state/                the app's DATA_DIR (the M365 OAuth token file); outside every release, survives deploys
 ```
 
 The LaunchAgent `com.jkrumm.argo` (`deploy/com.jkrumm.argo.plist.template`) points at the release path, not at `current`; logs are

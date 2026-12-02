@@ -170,7 +170,7 @@ export function TodayPage() {
     <>
       <PageBar />
       <Stack gap="md" className={classes.root}>
-        {googleReauth && <GoogleReauthBanner />}
+        {googleReauth && <GoogleReauthBanner error={googleQuery.error} />}
         {calendarPending ? (
           <PageSummary loading aside={dateFormat.format(now)} />
         ) : (

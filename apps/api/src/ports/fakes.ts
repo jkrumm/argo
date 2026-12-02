@@ -4,7 +4,6 @@ import { createBookStore } from '../lib/book-store.js'
 import { createReadingJobs } from '../lib/reading-jobs.js'
 import { fakeAstroSources } from './astro-fakes.js'
 import { createLiveSnapshotStore } from '../lib/walking-pad-live.js'
-import { createOAuthStates } from '../lib/oauth-state.js'
 import { fakeGarmin, fakeGarminSync } from './fake-garmin.js'
 import type { AppDeps, Logger } from './deps.js'
 import type {
@@ -29,7 +28,6 @@ import type {
   LabelRecord,
   LabelsStore,
   M365,
-  OAuthStates,
   TickTick,
   TickTickAnswer,
 } from './productivity.js'
@@ -231,7 +229,6 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     m365: fakeM365(),
     m365Labels: fakeLabelsStore(),
     ticktick: fakeTickTick(),
-    oauthStates: fakeOAuthStates(),
     ...strength,
     usage: fakeUsageSource(),
     ...overrides,
@@ -254,15 +251,10 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
 /** A call a fake port received: the method and its arguments, in order. */
 export type Calls = Array<[method: string, ...args: unknown[]]>
 
-/** Consent URL `https://accounts.example/consent?state=…`; `exchangeCode` and `listEvents` answer from `overrides`. */
+/** No events; `listEvents` answers from `overrides`. */
 export function fakeGoogleCalendar(overrides: Partial<GoogleCalendar> = {}) {
   const calls: Calls = []
   const port: GoogleCalendar = {
-    authUrl: (state) => {
-      calls.push(['authUrl', state])
-      return `https://accounts.example/consent?state=${state}`
-    },
-    exchangeCode: async (code) => void calls.push(['exchangeCode', code]),
     listEvents: async (days, from) => {
       calls.push(['listEvents', days, from])
       return []
@@ -358,6 +350,3 @@ export function fakeTickTick(overrides: Partial<TickTick> = {}) {
   }
   return Object.assign(port, { calls })
 }
-
-/** The in-memory adapter doubles as the fake: `state` is process memory in production too. */
-export const fakeOAuthStates = (now?: () => number): OAuthStates => createOAuthStates(now)
