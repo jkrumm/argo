@@ -49,6 +49,8 @@ describe('google calendar through the mail core', () => {
           {
             ...coreEvent,
             id: 'e2',
+            start: '2026-12-03',
+            end: '2026-12-04',
             allDay: true,
             title: '',
             status: 'cancelled',
@@ -82,8 +84,8 @@ describe('google calendar through the mail core', () => {
       {
         id: 'e2',
         title: '(no title)',
-        start: coreEvent.start,
-        end: coreEvent.end,
+        start: '2026-12-03',
+        end: '2026-12-04',
         isAllDay: true,
         isCancelled: true,
         attendees: [],
