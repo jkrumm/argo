@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { createApp } from '../app.js'
+import { describe, expect, it } from 'bun:test'
 import type { CloudSeries } from '../clients/astro-upstreams.js'
 import { MAX_HORIZON_TILES } from '../clients/terrarium-dem.js'
 import { CLOUD_RUINS_AT } from '../lib/astro-score.js'
-import { ASTRO_SITE_MEASUREMENTS, findSite } from '../lib/astro-sites.js'
+import { ASTRO_SITE_MEASUREMENTS } from '../lib/astro-sites.js'
 import { SKYGLOW_MODEL } from '../lib/skyglow.js'
 import {
   HORIZON_AZIMUTH_STEP_DEG,
@@ -15,115 +14,24 @@ import {
   SOUTH_ARC,
 } from '../lib/terrain-horizon.js'
 import {
-  fakeAstroSources,
-  fakeAtlasSource,
-  fakeCompleter,
-  fakeGeocoder,
-  fakeTerrainSource,
-  fakeWeatherSource,
-} from '../ports/astro-fakes.js'
-import {
   horizonResult,
   lightPollutionPoint,
   lpTileImage,
   upstreams,
 } from '../ports/astro-fixtures.js'
-import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
-import { HorizonResponseSchema, KillerSchema, VisibilityResponseSchema } from './astro.js'
+import { HorizonResponseSchema, KillerSchema } from './astro.js'
 
-const SECRET = FAKE_API_SECRET
+import {
+  AUGUST,
+  DECEMBER,
+  blockNetwork,
+  build,
+  get,
+  SECRET,
+  type TestApp,
+} from './astro.harness.js'
 
-/**
- * Every case pins the clock. A route whose answer is literally "tonight" is
- * otherwise a different test every day — and the August/December split is what
- * separates a usable night from a gated one at this latitude.
- */
-const AUGUST = new Date('2026-08-15T12:00:00Z')
-const DECEMBER = new Date('2026-12-15T12:00:00Z')
-
-/** What a case can replace in the fakes: the answer of one port call, or the clock. */
-type Overrides = {
-  now?: () => Date
-  fetchUpstreams?: NonNullable<Parameters<typeof fakeWeatherSource>[0]>
-  complete?: Parameters<typeof fakeCompleter>[0]
-  lightPollution?: NonNullable<Parameters<typeof fakeAtlasSource>[0]>['lightPollution']
-  lpTile?: NonNullable<Parameters<typeof fakeAtlasSource>[0]>['tile']
-  skyglow?: NonNullable<Parameters<typeof fakeAtlasSource>[0]>['skyglow']
-  horizon?: Parameters<typeof fakeTerrainSource>[0]
-  cities?: Parameters<typeof fakeGeocoder>[0]
-}
-
-/** The whole app over the astro fakes: a request goes through the guard, the router and the real use cases. */
-function build(over: Overrides = {}) {
-  const weather = fakeWeatherSource(over.fetchUpstreams)
-  const completer = fakeCompleter(
-    over.complete ?? (() => 'Saturday 22:35 — core 11°, moon 13%, low cloud 5%.'),
-  )
-  const atlas = fakeAtlasSource({
-    ...(over.lightPollution ? { lightPollution: over.lightPollution } : {}),
-    ...(over.lpTile ? { tile: over.lpTile } : {}),
-    ...(over.skyglow ? { skyglow: over.skyglow } : {}),
-  })
-  const terrain = fakeTerrainSource(over.horizon)
-  const geocoder = fakeGeocoder(over.cities)
-  const app = createApp(
-    fakeDeps({
-      clock: over.now ?? (() => AUGUST),
-      astro: fakeAstroSources({ weather, atlas, terrain, geocoder, complete: completer }),
-    }),
-  )
-  const calls = {
-    get upstreams() {
-      return weather.calls.length
-    },
-    get complete() {
-      return completer.calls.length
-    },
-    geocode: geocoder.calls,
-    lightPollution: atlas.calls.lightPollution,
-    lpTile: atlas.calls.tile,
-    skyglow: atlas.calls.skyglow,
-    horizon: terrain.calls,
-  }
-  return { app, calls }
-}
-
-/** Just enough of Elysia to drive it — its full generic type is unusable as an annotation. */
-type TestApp = { handle: (request: Request) => Promise<Response> }
-
-/**
- * `body` is deliberately `any`: these tests assert against decoded JSON, and the
- * response contract is already pinned by the Zod response schema on the route.
- * Re-declaring that shape here would only create a second copy to keep in sync.
- */
-async function get(
-  app: TestApp,
-  path: string,
-  auth = true,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<{ status: number; body: any }> {
-  const headers = auth ? { Authorization: `Bearer ${SECRET}` } : {}
-  const res = await app.handle(new Request(`http://localhost${path}`, { headers }))
-  // Error responses are `z.string()` and come back as text/plain, so parse
-  // defensively rather than assuming JSON.
-  const text = await res.text()
-  try {
-    return { status: res.status, body: JSON.parse(text) }
-  } catch {
-    return { status: res.status, body: text }
-  }
-}
-
-// A real fetch would reach a live upstream: any attempt fails the case that made it.
-const realFetch = globalThis.fetch
-beforeEach(() => {
-  globalThis.fetch = (() => {
-    throw new Error('the astro route tests make no network call: a port is missing a fake')
-  }) as unknown as typeof fetch
-})
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
+blockNetwork()
 
 describe('GET /astro/sites', () => {
   it('lists every candidate site with its measured sky', async () => {
@@ -856,187 +764,6 @@ describe('GET /astro/horizon', () => {
   it('requires a bearer token', async () => {
     const { app } = build()
     expect((await get(app, '/astro/horizon?lat=48.1374&lon=11.5755', false)).status).toBe(401)
-  })
-})
-
-describe('GET /astro/visibility', () => {
-  /** The JSON `get` helper discards response headers — needed here for Cache-Control/ETag. */
-  async function rawHeaders(app: TestApp, path: string, headers: Record<string, string> = {}) {
-    return app.handle(
-      new Request(`http://localhost${path}`, {
-        headers: { Authorization: `Bearer ${SECRET}`, ...headers },
-      }),
-    )
-  }
-
-  it('returns the annual budget for a committed site, defaulting the year to now', async () => {
-    const { app, calls } = build()
-    const walchensee = findSite('walchensee')!
-    const { status, body } = await get(app, '/astro/visibility?site=walchensee')
-
-    expect(status).toBe(200)
-    expect(body.lat).toBe(walchensee.lat)
-    expect(body.lon).toBe(walchensee.lon)
-    expect(body.siteId).toBe('walchensee')
-    expect(body.year).toBe(2026) // AUGUST is the pinned clock
-    expect(body.horizonSource).toBe('site')
-    expect(body.horizonComplete).toBeUndefined()
-    expect(body.flat.minutes).toBeGreaterThan(0)
-    expect(body.flat.byMonth).toHaveLength(12)
-    expect(body.terrain.minutes).toBeLessThanOrEqual(body.flat.minutes)
-    expect(body.terrainMoon.minutes).toBeGreaterThanOrEqual(body.terrain.minutes)
-    expect(body.stepMinutes).toBe(10)
-    expect(body.atmosphericFloorDeg).toBe(8)
-    // `site` resolves the location itself — the DEM client is never reached.
-    expect(calls.horizon).toHaveLength(0)
-  })
-
-  it('site wins over lat/lon and skips coordinate resolution entirely', async () => {
-    const { app } = build()
-    const munich = findSite('munich')!
-    const { body } = await get(app, '/astro/visibility?site=munich&lat=1&lon=1')
-    expect(body.siteId).toBe('munich')
-    expect(body.lat).toBe(munich.lat)
-    expect(body.lon).toBe(munich.lon)
-  })
-
-  it('404s on an unknown site id', async () => {
-    const { app } = build()
-    expect((await get(app, '/astro/visibility?site=nope')).status).toBe(404)
-  })
-
-  it('uses a committed site’s skyline for a raw lat/lon landing on it exactly', async () => {
-    const { app } = build()
-    const munich = findSite('munich')!
-    const { body } = await get(app, `/astro/visibility?lat=${munich.lat}&lon=${munich.lon}`)
-    expect(body.horizonSource).toBe('site')
-    expect(body.siteId).toBe('munich')
-  })
-
-  it('does not inherit a nearby site’s skyline for a coordinate that misses exactly', async () => {
-    const { app, calls } = build()
-    const { body } = await get(app, '/astro/visibility?lat=48.1&lon=11.5')
-    expect(body.horizonSource).toBe('none')
-    expect(body.siteId).toBeNull()
-    expect(body.terrain.minutes).toBe(body.flat.minutes)
-    expect(calls.horizon).toHaveLength(0)
-  })
-
-  it('horizon=none scores flat only, with no DEM fetch', async () => {
-    const { app, calls } = build()
-    const munich = findSite('munich')!
-    const { body } = await get(
-      app,
-      `/astro/visibility?lat=${munich.lat}&lon=${munich.lon}&horizon=none`,
-    )
-    expect(body.horizonSource).toBe('none')
-    expect(body.terrain.minutes).toBe(body.flat.minutes)
-    expect(calls.horizon).toHaveLength(0)
-  })
-
-  it('horizon=measure fetches a live profile through the injected horizon dep', async () => {
-    const { app, calls } = build()
-    const { status, body } = await get(
-      app,
-      '/astro/visibility?lat=48.1374&lon=11.5755&horizon=measure',
-    )
-    expect(status).toBe(200)
-    expect(calls.horizon).toEqual([{ lat: 48.1374, lon: 11.5755 }])
-    expect(body.horizonSource).toBe('measured')
-    expect(body.horizonComplete).toBe(true)
-  })
-
-  it('answers exactly the body openapi.json documents, from every skyline source', async () => {
-    const { app } = build()
-    for (const query of [
-      'site=walchensee',
-      'lat=48.1&lon=11.5&horizon=none',
-      'lat=48.1374&lon=11.5755&horizon=measure',
-    ]) {
-      const { status, body } = await get(app, `/astro/visibility?${query}`)
-      expect(status).toBe(200)
-      expect(VisibilityResponseSchema.parse(body)).toEqual(body)
-    }
-  })
-
-  it('502s when horizon=measure and the DEM is unreachable', async () => {
-    const { app } = build({ horizon: async () => null })
-    const { status } = await get(app, '/astro/visibility?lat=48.1374&lon=11.5755&horizon=measure')
-    expect(status).toBe(502)
-  })
-
-  it('refuses to cache an incomplete measured profile at all', async () => {
-    const { app } = build({
-      horizon: async (input) => horizonResult({ lat: input.lat, lon: input.lon, complete: false }),
-    })
-    const path = '/astro/visibility?lat=48.1374&lon=11.5755&horizon=measure'
-    const res = await rawHeaders(app, path)
-    expect(res.status).toBe(200)
-    expect(res.headers.get('cache-control')).toBe('no-store')
-    expect(res.headers.get('etag')).toBeNull()
-    const { body } = await get(app, path)
-    expect(body.horizonComplete).toBe(false)
-  })
-
-  it('caches a complete answer hard and PRIVATELY when the year is in the URL', async () => {
-    const { app } = build()
-    const res = await rawHeaders(app, '/astro/visibility?site=walchensee&year=2027')
-    expect(res.status).toBe(200)
-    expect(res.headers.get('cache-control')).toBe(
-      'private, max-age=2592000, stale-while-revalidate=86400',
-    )
-    expect(res.headers.get('etag')).toMatch(/^"[0-9a-f]{32}"$/)
-  })
-
-  it('will not cache a clock-defaulted year for 30 days', async () => {
-    /*
-     * With no `year` the answer is a function of the CURRENT UTC year, which the
-     * URL does not carry — so a 30-day `max-age` would keep serving the old
-     * year's budget well into January. `no-cache` still stores the body and
-     * still gets a 304 off the ETag, so nothing recomputes; it just has to ask.
-     */
-    const { app } = build()
-    const res = await rawHeaders(app, '/astro/visibility?site=walchensee')
-    expect(res.status).toBe(200)
-    expect(res.headers.get('cache-control')).toBe('private, no-cache')
-    expect(res.headers.get('etag')).toMatch(/^"[0-9a-f]{32}"$/)
-  })
-
-  it('answers a matching If-None-Match with a bodiless 304', async () => {
-    const { app } = build()
-    const path = '/astro/visibility?site=walchensee'
-    const etag = (await rawHeaders(app, path)).headers.get('etag') ?? ''
-    const res = await rawHeaders(app, path, { 'if-none-match': etag })
-    expect(res.status).toBe(304)
-    expect(res.headers.get('etag')).toBe(etag)
-    expect((await res.arrayBuffer()).byteLength).toBe(0)
-  })
-
-  it('422s when lat is given without lon', async () => {
-    const { app } = build()
-    expect((await get(app, '/astro/visibility?lat=48.1374')).status).toBe(422)
-  })
-
-  it('422s when neither site nor a full lat/lon pair is given', async () => {
-    const { app } = build()
-    expect((await get(app, '/astro/visibility')).status).toBe(422)
-  })
-
-  it('422s when year is outside 1900..2100', async () => {
-    const { app } = build()
-    expect((await get(app, '/astro/visibility?site=walchensee&year=1899')).status).toBe(422)
-    expect((await get(app, '/astro/visibility?site=walchensee&year=2101')).status).toBe(422)
-  })
-
-  it('accepts an explicit year', async () => {
-    const { app } = build()
-    const { body } = await get(app, '/astro/visibility?site=walchensee&year=2027')
-    expect(body.year).toBe(2027)
-  })
-
-  it('requires a bearer token', async () => {
-    const { app } = build()
-    expect((await get(app, '/astro/visibility?site=walchensee', false)).status).toBe(401)
   })
 })
 
