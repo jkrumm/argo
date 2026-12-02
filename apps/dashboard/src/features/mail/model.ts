@@ -63,18 +63,23 @@ export const TIER_LABELS: Record<Tier, string> = {
   noise: 'noise',
 }
 
-/** The tier counts of the digest as short facts, the ones with mail only: `35 need you`, `76 records`. */
-export function tierFacts(counts: {
-  needsMe: number
-  worthReading: number
-  records: number
-  noise: number
-}): string[] {
-  const facts: Array<[number, string]> = [
-    [counts.needsMe, 'need you'],
-    [counts.worthReading, 'worth reading'],
-    [counts.records, 'records'],
-    [counts.noise, 'noise'],
-  ]
-  return facts.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`)
+/** The digest's tier counts as one fact, the tiers with mail only: `last 30 days: 35 need you, 76 records`. */
+export function tierSummary(digest: {
+  days: number
+  counts: { needsMe: number; worthReading: number; records: number; noise: number }
+}): string {
+  const { counts } = digest
+  const parts = (
+    [
+      [counts.needsMe, 'need you'],
+      [counts.worthReading, 'worth reading'],
+      [counts.records, 'records'],
+      [counts.noise, 'noise'],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, label]) => `${n} ${label}`)
+  return parts.length === 0
+    ? `no mail in the last ${digest.days} days`
+    : `last ${digest.days} days: ${parts.join(', ')}`
 }

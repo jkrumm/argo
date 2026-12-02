@@ -7,7 +7,7 @@ import {
   needsMeSentence,
   needsMeValue,
   senderLabel,
-  tierFacts,
+  tierSummary,
 } from './model'
 
 const NOW = new Date(2026, 11, 1, 12, 0).getTime()
@@ -65,12 +65,16 @@ describe('senderLabel', () => {
   })
 })
 
-describe('tierFacts', () => {
+describe('tierSummary', () => {
   it('lists the tiers that have mail', () => {
-    expect(tierFacts({ needsMe: 35, worthReading: 0, records: 76, noise: 340 })).toEqual([
-      '35 need you',
-      '76 records',
-      '340 noise',
-    ])
+    const counts = { needsMe: 35, worthReading: 0, records: 76, noise: 340 }
+    expect(tierSummary({ days: 30, counts })).toBe(
+      'last 30 days: 35 need you, 76 records, 340 noise',
+    )
+  })
+
+  it('says so when there is no mail', () => {
+    const counts = { needsMe: 0, worthReading: 0, records: 0, noise: 0 }
+    expect(tierSummary({ days: 30, counts })).toBe('no mail in the last 30 days')
   })
 })

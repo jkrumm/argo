@@ -9,7 +9,7 @@ import { mailQueries } from '../../lib/queries/mail'
 import { useField } from '../../lib/use-field'
 import { useNow } from '../../lib/use-now'
 import { mailStore } from '../../lib/window-stores'
-import { mailDay, messageCountLabel, needsMeOf, needsMeSentence, tierFacts } from './model'
+import { mailDay, messageCountLabel, needsMeOf, needsMeSentence, tierSummary } from './model'
 import classes from './mail.module.css'
 
 type Topic = {
@@ -80,11 +80,7 @@ export function TopicsPage() {
                   : needsMeSentence(needsMeOf(digestQuery.data))
               }
               facts={[
-                ...(digestQuery.data
-                  ? [
-                      `last ${digestQuery.data.days} days: ${tierFacts(digestQuery.data.counts).join(', ')}`,
-                    ]
-                  : []),
+                ...(digestQuery.data ? [tierSummary(digestQuery.data)] : []),
                 showAll ? 'low importance included' : 'low importance hidden',
               ]}
             />
