@@ -1,0 +1,10 @@
+# The coverage floor of basalt-server's MIGRATING.md, step 9. `bun test` reads this file when it runs in apps/api
+# (`bun --cwd apps/api test`, scripts/test.sh), so the dashboard's suite is not covered by it.
+# Thresholds are fractions of 1 per file. Each test tier is its own run, and a file one tier loads but does not call
+# reads 0 % there, so the lowest file of either tier is 0 and the floor starts at 0.00; it only rises.
+[test]
+coverage = true
+coverageReporter = ["text", "lcov"]
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = ["**/generated/**"]
+coverageThreshold = { lines = 0.0, functions = 0.0 }

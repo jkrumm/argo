@@ -76,7 +76,7 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 
 - `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.
 - `*.server.test.ts` needs Postgres: `bun test:api` (`scripts/test.sh`) starts a private PostgreSQL 18 in a temp directory (unix socket, no port; `initdb` from `postgresql@18` or `PG_BIN_DIR`), loads schema `usage` from the committed `src/test/fixtures/usage-schema.sql`, runs the tier and deletes the cluster. It touches no shared database. `scripts/gen-usage-fixture.sh` rebuilds the fixture from a usage-tracker checkout when one of its migrations changes the schema.
-- `make check` and CI run both tiers; the workflow installs Postgres 18 for the second. `basalt-server/test` is not on npm, so the launcher stays this script.
+- `make check` and CI run both tiers; the workflow installs Postgres 18 for the second. The launcher stays this script: the server tests read `DATABASE_URL` at import, so a per-file `startTestDatabase` of `basalt-server/test` is its own change. `apps/api/bunfig.toml` holds the per-file coverage floor (a run in `apps/api` writes `coverage/`, git-ignored).
 - Measured, the mini: fast tier (dashboard and API) 12 s, server tier 9 s. CI (hosted runner), 2 min 3 s per run against 1 min 26 s before the server tier: 29 s of it installs Postgres 18, `make check` with both tiers takes 65 s.
 
 ## The committed spec
