@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import { until } from 'basalt-server/test'
 import { eq } from 'drizzle-orm'
 import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics, garminActivities, syncControl } from '../db/schema.js'
@@ -30,14 +31,6 @@ const config = parseEnv({
 })
 const now = () => new Date('2026-03-10T12:00:00.000Z')
 
-async function until(condition: () => Promise<boolean> | boolean) {
-  for (let i = 0; i < 500; i += 1) {
-    if (await condition()) return
-    await Bun.sleep(10)
-  }
-  throw new Error('condition not met in 5 s')
-}
-
 describe('POST /daily-metrics/refresh', () => {
   it('runs one sync on the GarminSource port, starts no second one while it runs, and stores the result', async () => {
     await resetControlRow()
@@ -61,12 +54,15 @@ describe('POST /daily-metrics/refresh', () => {
       ).json()) as { in_progress: boolean }
 
     expect((await post()).in_progress).toBe(true)
-    await until(() => garmin.calls.dailyMetrics.length === 1)
+    await until(() => garmin.calls.dailyMetrics.length === 1, 'the first Garmin daily-metrics call')
     expect((await post()).in_progress).toBe(true)
     expect(garmin.calls.dailyMetrics).toHaveLength(1)
 
     release()
-    await until(async () => (await db.select().from(syncControl))[0]?.in_progress === 0)
+    await until(
+      async () => (await db.select().from(syncControl))[0]?.in_progress === 0,
+      'the sync control row to be idle',
+    )
 
     const [control] = await db.select().from(syncControl).where(eq(syncControl.id, 1))
     expect(control).toMatchObject({ last_status: 'ok' })

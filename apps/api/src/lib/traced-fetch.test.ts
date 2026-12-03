@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { type Span, SpanStatusCode } from 'basalt-server/telemetry'
+import { until } from 'basalt-server/test'
 import { tracer } from '../telemetry.js'
 import { recordSpans, type RecordedSpan } from '../test/recording-spans.js'
 import { tracedFetch } from './traced-fetch.js'
@@ -68,14 +69,6 @@ async function drain(stream: ReadableStream<Uint8Array>): Promise<void> {
   while (true) {
     const { done } = await reader.read()
     if (done) return
-  }
-}
-
-/** Polls until the condition holds (the watchdog fired), up to a generous bound, so a busy runner cannot flake a short real timer. */
-async function until(condition: () => boolean, timeoutMs = 2000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (!condition() && Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 5))
   }
 }
 
@@ -223,7 +216,7 @@ describe('tracedFetch', () => {
       },
     })
     expect(captured?.isRecording()).toBe(true)
-    await until(() => captured?.isRecording() === false)
+    await until(() => captured?.isRecording() === false, 'the watchdog to end the span')
 
     expect(captured?.isRecording()).toBe(false)
     const exported = findExported(captured!)
@@ -277,7 +270,7 @@ describe('tracedFetch', () => {
       },
     })
     const endSpy = spyEnd(captured!)
-    await until(() => captured?.isRecording() === false) // let the watchdog fire
+    await until(() => captured?.isRecording() === false, 'the watchdog to end the span')
 
     // A late drain must not resurrect or double-end the span, nor flip its outcome.
     push(new Uint8Array([1, 2, 3]))
