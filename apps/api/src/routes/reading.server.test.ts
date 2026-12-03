@@ -1,19 +1,14 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { beforeEach, describe, expect, test } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { eq } from 'drizzle-orm'
 import { createApp } from '../app.js'
-import { runMigrations } from '../db/index.js'
 import { book, bookSyncMap, readingStat, userBook } from '../db/schema.js'
 import { FAKE_API_SECRET, fakeDeps, fakeHardcover } from '../ports/fakes.js'
-import { clearReading, openTestDatabase, shelfBook } from '../test/reading-seed.js'
+import { clearReading, shelfBook } from '../test/reading-seed.js'
 
-const database = openTestDatabase()
-const { db } = database
+const db = useServerDatabase()
 
-beforeAll(async () => {
-  await runMigrations()
-})
 beforeEach(() => clearReading(db))
-afterAll(() => database.client.end({ timeout: 3 }))
 
 const request = (overrides: Parameters<typeof fakeDeps>[0], path: string, init: RequestInit = {}) =>
   createApp(fakeDeps({ db, ...overrides })).handle(

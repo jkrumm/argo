@@ -1,13 +1,11 @@
-import { beforeAll, describe, expect, it } from 'bun:test'
+import { describe, expect, it } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { createApp } from '../app.js'
-import { runMigrations } from '../db/index.js'
 import { strengthServerDeps } from '../test/strength-server.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const deps = strengthServerDeps()
+const deps = strengthServerDeps(db)
 const app = createApp(deps)
 
 const get = (token: string) =>

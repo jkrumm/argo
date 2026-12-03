@@ -5,7 +5,6 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { instrumentDrizzleClient } from '@kubiks/otel-drizzle'
 import * as schema from './schema.js'
-import { env } from '../env.js'
 
 // Server-side limits of every session this process opens (milliseconds).
 const SESSION_LIMITS = {
@@ -36,31 +35,6 @@ function connectionUrl(databaseUrl: string): string {
   return databaseUrl.replace(/[?&](?:schema|search_path)=[^&]*/g, '').replace(/[?&]$/, '')
 }
 
-// Compatibility, deleted by the last group row: modules that have not moved to `deps.db` import `db` and
-// `client`. Both are the one pool of this process, opened on first use, so importing needs no DATABASE_URL.
-let shared: Database | undefined
-const sharedDatabase = () => (shared ??= createDb(env.DATABASE_URL))
-
-/** The composition root hands its pool to those modules, so the process has one. */
-export function adoptDatabase(database: Database): void {
-  if (shared) throw new Error('a database pool is already open in this process')
-  shared = database
-}
-
-function onFirstUse<T>(open: () => T): T {
-  return new Proxy(function () {} as unknown as object, {
-    get(_, key) {
-      const target = open() as object
-      const value: unknown = Reflect.get(target, key, target)
-      return typeof value === 'function' ? value.bind(target) : value
-    },
-    apply: (_, thisArg, args) => Reflect.apply(open() as () => unknown, thisArg, args),
-  }) as T
-}
-
-export const client: Database['client'] = onFirstUse(() => sharedDatabase().client)
-export const db: Db = onFirstUse(() => sharedDatabase().db)
-
 // Resolve the migrations folder relative to this source file so it works
 // regardless of the process CWD (local dev runs with --cwd apps/api; the
 // production container's CMD runs from /app).
@@ -70,7 +44,7 @@ const migrationsFolder = join(moduleDir, '../../drizzle')
 /** Arbitrary constant key for the boot-migration advisory lock. */
 const MIGRATION_LOCK_KEY = 4_040_731
 
-export async function runMigrations(databaseUrl: string = env.DATABASE_URL): Promise<void> {
+export async function runMigrations(databaseUrl: string): Promise<void> {
   const migrationClient = postgres(connectionUrl(databaseUrl), {
     max: 1,
     connection: SESSION_LIMITS,

@@ -1,4 +1,4 @@
-import { createDb } from '../db/index.js'
+import type { Db } from '../db/index.js'
 import { book, bookSyncMap, readingStat, userBook } from '../db/schema.js'
 import type {
   HardcoverBookDetail,
@@ -6,17 +6,8 @@ import type {
   HardcoverUserBook,
 } from '../ports/reading.js'
 
-/** A pool on the server tier's database (`DATABASE_URL` of scripts/test.sh), separate from the app's singleton. */
-export function openTestDatabase() {
-  const url = Bun.env['DATABASE_URL']
-  if (!url) throw new Error('DATABASE_URL is not set: run this test through scripts/test.sh')
-  return createDb(url)
-}
-
-export type TestDb = ReturnType<typeof openTestDatabase>['db']
-
 /** Empties the reading tables, children first. */
-export async function clearReading(db: TestDb): Promise<void> {
+export async function clearReading(db: Db): Promise<void> {
   await db.delete(userBook)
   await db.delete(bookSyncMap)
   await db.delete(readingStat)

@@ -10,7 +10,7 @@ import { createStrengthStores } from './adapters/strength-postgres.js'
 import { startCronJobs } from './cron/index.js'
 import { createProductivityPorts } from './clients/productivity.js'
 import { createUsageSource } from './adapters/usage-source.js'
-import { createDb, adoptDatabase } from './db/index.js'
+import { createDb } from './db/index.js'
 import { createLiveSnapshotStore } from './lib/walking-pad-live.js'
 import { createWalkingPadStore } from './lib/walking-pad-store.js'
 import type { Config } from './env.js'
@@ -25,7 +25,6 @@ import { log } from './telemetry.js'
  */
 export function composeApi(config: Config, { health }: Pick<AppDeps, 'health'>) {
   const database = createDb(config.DATABASE_URL)
-  adoptDatabase(database)
 
   const uptimeKuma = new UptimeKumaClient({
     url: config.UPTIME_KUMA_URL,

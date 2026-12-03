@@ -8,7 +8,7 @@
     "dev": "bun run --hot src/index.ts",
     "test": "bun test",
     "test:unit": "DATABASE_URL=postgres://localhost:5432/placeholder API_SECRET=ci-placeholder bun test --parallel=4 --timeout 30000 --path-ignore-patterns '**/*.server.test.ts' src",
-    "test:server": "../../scripts/test.sh",
+    "test:server": "bun test --parallel=4 --timeout 30000 .server.test.ts",
     "typecheck": "tsc --noEmit",
     "spec": "bun run scripts/spec.ts",
     "spec:check": "bun run scripts/spec.ts --check",

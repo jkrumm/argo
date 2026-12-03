@@ -1,13 +1,11 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { Elysia } from 'elysia'
 import { createGymRoutes } from './gym.js'
 import { strengthServerDeps } from '../test/strength-server.js'
-import { db, runMigrations } from '../db/index.js'
 import { gymState } from '../db/schema.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 type GymResponse = {
   state: {
@@ -41,7 +39,7 @@ const HOME_10KG = {
 }
 
 function gymApp() {
-  return new Elysia().use(createGymRoutes(strengthServerDeps()))
+  return new Elysia().use(createGymRoutes(strengthServerDeps(db)))
 }
 
 function get() {

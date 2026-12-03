@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { beforeAll, describe, expect, it } from 'bun:test'
 import { sql } from 'drizzle-orm'
+import { useServerDatabase } from '../test/server-database.js'
 import { createUsageSource } from '../adapters/usage-source.js'
 import type { UsageSource } from '../ports/usage.js'
-import { db, runMigrations } from '../test/usage-db.js'
 
 // Argo's database role may only SELECT from the `usage` schema (usage-tracker owns it). Two proofs: the
 // port has no method that can write (by type), and every read of the real adapter runs to the end under a role
@@ -12,17 +12,14 @@ const ROLE = 'argo_usage_readonly_probe'
 const iso = '2026-01-01T00:00:00.000Z'
 const window = { fromIso: iso, toIso: '2026-01-08T00:00:00.000Z' }
 
+// The role is cluster-wide: dropping the database drops it too, so no `afterAll`.
+const db = useServerDatabase()
+
 beforeAll(async () => {
-  await runMigrations()
   await db.execute(sql.raw(`DROP ROLE IF EXISTS ${ROLE}`))
   await db.execute(sql.raw(`CREATE ROLE ${ROLE} NOLOGIN`))
   await db.execute(sql.raw(`GRANT USAGE ON SCHEMA usage TO ${ROLE}`))
   await db.execute(sql.raw(`GRANT SELECT ON ALL TABLES IN SCHEMA usage TO ${ROLE}`))
-})
-
-afterAll(async () => {
-  await db.execute(sql.raw(`DROP OWNED BY ${ROLE}`))
-  await db.execute(sql.raw(`DROP ROLE IF EXISTS ${ROLE}`))
 })
 
 /** Runs `work` on a transaction that has dropped to the SELECT-only role. */

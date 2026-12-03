@@ -1,16 +1,16 @@
 import { createApp } from '../app.js'
 import { createGarminSync } from '../cron/garmin-sync.js'
-import { db } from '../db/index.js'
+import type { Db } from '../db/index.js'
 import type { AppDeps } from '../ports/deps.js'
 import { fakeGarmin } from '../ports/fake-garmin.js'
 import { FAKE_API_SECRET, fakeDeps, silent } from '../ports/fakes.js'
 
 /**
- * The whole app over the run's real Postgres (`DATABASE_URL`, a `*.server.test.ts`) with the fakes of
+ * The whole app over the file's real Postgres (`useServerDatabase`, a `*.server.test.ts`) with the fakes of
  * everything else. The Garmin sync is the real one over `garmin` (a fake by default), `db`, `config` and
  * `clock` as overridden here. `handle` adds the bearer token the auth guard wants; the clock is the real one.
  */
-export function serverApp(overrides: Partial<AppDeps> = {}) {
+export function serverApp(db: Db, overrides: Partial<AppDeps> = {}) {
   const base = fakeDeps({ db, clock: () => new Date(), ...overrides })
   const garmin = overrides.garmin ?? fakeGarmin()
   const garminSync =

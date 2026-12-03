@@ -24,10 +24,30 @@ if $CHECK; then OUT="$(mktemp -t usage-schema.XXXXXX)"; fi
 compgen -G "$MIGRATIONS_DIR/[0-9][0-9][0-9][0-9]_*.sql" >/dev/null \
   || { echo "gen-usage-fixture: no migrations in $MIGRATIONS_DIR" >&2; exit 1; }
 
-# shellcheck source=scripts/lib/private-pg.sh
-source scripts/lib/private-pg.sh
+# A private PostgreSQL 18 cluster on a unix socket in a temp directory, deleted on exit. PG_BIN_DIR names the server
+# binaries; unset, the usual install locations and PATH are tried. PostgreSQL 18 is what production runs.
+PG_MAJOR=18
+PG_BIN=""
+for candidate in "${PG_BIN_DIR:-}" "/usr/lib/postgresql/$PG_MAJOR/bin" "/opt/homebrew/opt/postgresql@$PG_MAJOR/bin" "/usr/local/opt/postgresql@$PG_MAJOR/bin"; do
+  [[ -n "$candidate" && -x "$candidate/initdb" ]] && { PG_BIN="$candidate"; break; }
+done
+[[ -n "$PG_BIN" ]] || { echo "gen-usage-fixture: PostgreSQL $PG_MAJOR server binaries not found (install postgresql@$PG_MAJOR or set PG_BIN_DIR)" >&2; exit 1; }
+
+# /tmp, not TMPDIR: a unix socket path is limited to about 100 characters.
+PG_DIR="$(mktemp -d /tmp/argo-pg.XXXXXX)"
+pg_stop() {
+  "$PG_BIN/pg_ctl" -D "$PG_DIR/data" -m immediate -w stop >/dev/null 2>&1 || true
+  rm -rf "$PG_DIR"
+}
 trap pg_stop EXIT
-pg_start
+# Without a locale a launchd-started macOS Postgres turns multithreaded at start and dies.
+export LC_ALL=C
+"$PG_BIN/initdb" -D "$PG_DIR/data" --username=postgres --auth=trust --encoding=UTF8 --locale=C --no-sync >"$PG_DIR/initdb.log" 2>&1 \
+  || { cat "$PG_DIR/initdb.log" >&2; exit 1; }
+"$PG_BIN/pg_ctl" -D "$PG_DIR/data" -l "$PG_DIR/postgres.log" -w -t 60 \
+  -o "-c listen_addresses= -c unix_socket_directories=$PG_DIR -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c timezone=UTC" \
+  start >/dev/null || { cat "$PG_DIR/postgres.log" >&2; exit 1; }
+export PGHOST="$PG_DIR" PGUSER=postgres PGPORT=5432
 
 "$PG_BIN/createdb" usage_source
 "$PG_BIN/psql" -X -q -v ON_ERROR_STOP=1 -d usage_source -c "CREATE SCHEMA usage" >/dev/null

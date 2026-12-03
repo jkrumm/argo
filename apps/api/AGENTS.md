@@ -67,17 +67,17 @@ export function createGymRoutes({ db }: Pick<AppDeps, 'db'>) {
 2. `src/ports/deps.ts`: `AppDeps = CoreDeps & <Group>Ports`.
 3. `src/compose.ts`: one line in `deps` that builds the real adapter from `config`; a poller or job goes into `jobs`, a pool or socket into `release`.
 4. `src/app.ts`: replace the group's `.use(...)` lines with `.use(createXRoutes(deps))`, below `createAuthGuard`. Above it a route is public; the public paths are `GET /` and `GET /health`.
-5. Test: `createApp(fakeDeps({ garmin: fakeGarmin() })).handle(new Request('http://localhost/…'))`. A test that needs a real Postgres is `<name>.server.test.ts` and takes `db` from the run's `DATABASE_URL`.
+5. Test: `createApp(fakeDeps({ garmin: fakeGarmin() })).handle(new Request('http://localhost/…'))`. A test that needs a real Postgres is `<name>.server.test.ts` and takes `db` from `useServerDatabase()`.
 6. `make spec`, commit `openapi.json`. Also read `.claude/rules/elysia-zod.md` (Zod limits) and `weekly-aggregation.md`.
 
-Until a group has moved, its files still import `env`, `db`, `client` and `authGuard`: they read on first use, so the root builds with no variable set. The last group row deletes them, and `src/test/app.ts`.
+Until a group has moved, its files still import `env` and `authGuard`: they read on first use, so the root builds with no variable set. The last group row deletes them, and `src/test/app.ts`.
 
 ## Test tiers
 
 - `*.test.ts` is DB-free: `bun run --cwd apps/api test:unit` runs every one (a glob, `--parallel=4`), with placeholder `DATABASE_URL`/`API_SECRET`.
-- `*.server.test.ts` needs Postgres: `bun test:api` (`scripts/test.sh`) starts a private PostgreSQL 18 in a temp directory (unix socket, no port; `initdb` from `postgresql@18` or `PG_BIN_DIR`), loads schema `usage` from the committed `src/test/fixtures/usage-schema.sql`, runs the tier and deletes the cluster. It touches no shared database. `scripts/gen-usage-fixture.sh` rebuilds the fixture from a usage-tracker checkout when one of its migrations changes the schema.
-- `make check` and CI run both tiers; the workflow installs Postgres 18 for the second. The launcher stays this script: the server tests read `DATABASE_URL` at import, so a per-file `startTestDatabase` of `basalt-server/test` is its own change. `apps/api/bunfig.toml` holds the per-file coverage floor (a run in `apps/api` writes `coverage/`, git-ignored).
-- Measured, the mini: fast tier (dashboard and API) 12 s, server tier 9 s. CI (hosted runner), 2 min 3 s per run against 1 min 26 s before the server tier: 29 s of it installs Postgres 18, `make check` with both tiers takes 65 s.
+- `*.server.test.ts` needs Postgres: `bun test:api` runs the tier (`--parallel=4`). A file calls `const db = useServerDatabase()` (`src/test/server-database.ts`): its hooks take a database from `startTestDatabase` of `basalt-server/test` (one private cluster per run; `initdb` from `postgresql@18` or `PG_BIN_DIR`), load schema `usage` from the committed `src/test/fixtures/usage-schema.sql`, run `runMigrations` and drop the database after the file. A test's own `afterAll` that writes to `db` runs too late. Nothing touches a shared database. `scripts/gen-usage-fixture.sh` rebuilds the fixture from a usage-tracker checkout when one of its migrations changes the schema.
+- `make check` and CI run both tiers; the workflow installs Postgres 18 for the second. `apps/api/bunfig.toml` holds the per-file coverage floor (a run in `apps/api` writes `coverage/`, git-ignored).
+- Measured, the mini: fast tier (dashboard and API) 12 s, server tier 6 s (8.5 s with the host loaded; one database per file, started in each file's `beforeAll`). CI (hosted runner), 2 min 3 s per run against 1 min 26 s before the server tier: 29 s of it installs Postgres 18, `make check` with both tiers takes 65 s.
 
 ## The committed spec
 
@@ -88,7 +88,7 @@ Until a group has moved, its files still import `env`, `db`, `client` and `authG
 Before changing anything below, Read the doc first: these sections moved out of this file verbatim.
 
 - `bun db:sync` internals, a dropped or unused table: `docs/api/database.md`
-- Running or adding API tests (`bun test:api` is the server tier; a bare `bun test` fails the `*.server.test.ts` files): `docs/api/tests.md`
+- Running or adding API tests (`bun test:api` is the server tier): `docs/api/tests.md`
 - OTel env vars, the native mini runtime, the production LaunchAgent: `docs/api/runtime.md`
 - Usage quota, picker decisions, the models relay: `docs/api/usage-quota.md`
 - Usage page: IU portal, flow: `docs/api/usage-iu-portal.md`

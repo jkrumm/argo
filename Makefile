@@ -33,8 +33,8 @@ spec: ## Rewrite apps/api/openapi.json from the app (the unit tests of `make che
 test: ## Fast tier: dashboard and API tests that need no database (every API *.test.ts but *.server.test.ts)
 	@$(call slot,unit) sh -c 'bun --cwd apps/dashboard test $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/dashboard.xml"} && bun run --cwd apps/api test:unit $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/api.xml"}'
 
-test-server: ## Server tier: every *.server.test.ts on a private PostgreSQL 18 that the run starts and deletes (scripts/test.sh)
-	@$(call slot,server) sh -c 'scripts/test.sh $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/server.xml"}'
+test-server: ## Server tier: every *.server.test.ts, each file on its own database of a private PostgreSQL cluster that the run starts and deletes (basalt-server/test)
+	@$(call slot,server) sh -c 'bun run --cwd apps/api test:server $${FACTORY_JUNIT_DIR:+--reporter=junit --reporter-outfile="$$FACTORY_JUNIT_DIR/server.xml"}'
 
 deploy: ## Deploy origin/master to the mini: release, LaunchAgent, health wait, rollback on failure (DRY_RUN=1 = plan only)
 	@zsh scripts/deploy.sh

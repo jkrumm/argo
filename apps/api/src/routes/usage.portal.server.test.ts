@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { runMigrations, usageApp } from '../test/usage-db.js'
+import { describe, it, expect, beforeEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
+import { usageApp } from '../test/usage-db.js'
 import {
   deleteAllUsageRecords,
   deleteIuPortal,
@@ -7,11 +8,9 @@ import {
   seedUsageRecords,
 } from '../test/usage-seed.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
 const FETCHED = '2026-10-26T12:00:00.000Z'
 
 const get = async <T>(path: string) =>
@@ -27,11 +26,10 @@ const cost = (over: { day?: string; label?: string; row?: number; costUsd?: numb
 })
 
 const clear = async () => {
-  await deleteIuPortal()
-  await deleteAllUsageRecords()
+  await deleteIuPortal(db)
+  await deleteAllUsageRecords(db)
 }
 beforeEach(clear)
-afterAll(clear)
 
 describe('GET /usage/iu-budget', () => {
   it('returns the empty shape without portal data', async () => {
@@ -46,7 +44,7 @@ describe('GET /usage/iu-budget', () => {
   })
 
   it('anchors the rolling window on the newest portal day', async () => {
-    await seedIuPortal({
+    await seedIuPortal(db, {
       costs: [
         cost({ day: '2026-10-26', costUsd: 22.55 }),
         cost({ day: '2026-10-25', costUsd: 26.87, label: 'B', row: 1 }),
@@ -80,7 +78,7 @@ const track = (
   model: string | null = 'gpt-5.6-terra',
   iuKey: string | null = 'personal',
 ) =>
-  seedUsageRecords({
+  seedUsageRecords(db, {
     source: 't',
     source_id: id,
     ts,
@@ -108,7 +106,7 @@ describe('GET /usage/iu-budget underCapOn', () => {
 
   it('names the first day the rolling sum drops under the cap at the last 7 days’ mean', async () => {
     // 15 × 38.5 + 15 × 1.4 = 598.5; every day the heaviest rolls off and 1.4 comes in: −37.1 a day
-    await seedIuPortal({ costs: dayWindow((i) => (i < 15 ? 38.5 : 1.4)), totals: [] })
+    await seedIuPortal(db, { costs: dayWindow((i) => (i < 15 ? 38.5 : 1.4)), totals: [] })
     const b = await get<{ rolling30Usd: number; underCapOn: string | null }>('/iu-budget')
     expect(b.rolling30Usd).toBe(598.5)
     // 598.5 → 561.4 (27 Oct) → 524.3 (28 Oct) → 487.2 (29 Oct)
@@ -116,17 +114,17 @@ describe('GET /usage/iu-budget underCapOn', () => {
   })
 
   it('is null when the key is already under the cap', async () => {
-    await seedIuPortal({ costs: dayWindow(() => 5), totals: [] })
+    await seedIuPortal(db, { costs: dayWindow(() => 5), totals: [] })
     expect((await get<{ underCapOn: string | null }>('/iu-budget')).underCapOn).toBeNull()
   })
 
   it('is null when it stays over for 60 days', async () => {
-    await seedIuPortal({ costs: dayWindow(() => 30), totals: [] })
+    await seedIuPortal(db, { costs: dayWindow(() => 30), totals: [] })
     expect((await get<{ underCapOn: string | null }>('/iu-budget')).underCapOn).toBeNull()
   })
 
   it('reads each key on its own cap', async () => {
-    await seedIuPortal({
+    await seedIuPortal(db, {
       costs: dayWindow(() => 5).map((c) => ({ ...c, iu_key: 'athena-team' })),
       totals: [],
     })
@@ -144,7 +142,7 @@ describe('GET /usage/iu-reconcile', () => {
   })
 
   it('does not flag days before the first portal report', async () => {
-    await seedIuPortal({
+    await seedIuPortal(db, {
       costs: [cost({ day: '2026-10-25' }), cost({ day: '2026-10-26' })],
       totals: [],
     })
@@ -154,7 +152,7 @@ describe('GET /usage/iu-reconcile', () => {
   })
 
   it('compares portal and tracked per UTC day and flags the gap', async () => {
-    await seedIuPortal({
+    await seedIuPortal(db, {
       costs: [
         cost({ day: '2026-10-22', costUsd: 71.44 }),
         cost({ day: '2026-10-26', costUsd: 10 }),

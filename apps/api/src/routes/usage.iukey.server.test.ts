@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { runMigrations, usageApp } from '../test/usage-db.js'
+import { describe, it, expect, beforeEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
+import { usageApp } from '../test/usage-db.js'
 import {
   deleteAllUsageRecords,
   deleteIuPortal,
@@ -11,11 +12,9 @@ import {
   type TimeseriesBody,
 } from '../test/usage-seed.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
 const SOURCE = 'iukey-test'
 const TEAMCHAT = 'athena-teamchat'
 const FETCHED = '2026-10-26T12:00:00.000Z'
@@ -37,7 +36,7 @@ function payload(sourceId: string, over: Over = {}): SeedRecord {
   }
 }
 
-const ingest = (records: SeedRecord[]) => seedUsageRecords(records)
+const ingest = (records: SeedRecord[]) => seedUsageRecords(db, records)
 async function getJson<T>(path: string): Promise<T> {
   const res = await app.handle(new Request(`http://localhost/usage${path}`))
   expect(res.status).toBe(200)
@@ -45,11 +44,10 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 const clean = async () => {
-  await deleteAllUsageRecords()
-  await deleteIuPortal()
+  await deleteAllUsageRecords(db)
+  await deleteIuPortal(db)
 }
 beforeEach(clean)
-afterAll(clean)
 
 describe('iuKey filter and dimension', () => {
   const seed = () =>
@@ -117,7 +115,7 @@ describe('iu-budget and iu-reconcile per iuKey', () => {
     cost_usd: over.costUsd ?? 10,
     fetched_at: FETCHED,
   })
-  const portal = (body: { costs: ReturnType<typeof cost>[]; totals: [] }) => seedIuPortal(body)
+  const portal = (body: { costs: ReturnType<typeof cost>[]; totals: [] }) => seedIuPortal(db, body)
 
   it('computes budget and reconcile from the requested key only', async () => {
     await portal({
@@ -203,7 +201,7 @@ describe('athena-teamchat rows without a model', () => {
       }),
     ])
 
-    await seedIuPortal({
+    await seedIuPortal(db, {
       costs: [
         {
           iu_key: 'athena-team',

@@ -1,11 +1,9 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { serverApp } from '../test/server-app.js'
-import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics } from '../db/schema.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 type SnapshotBody = {
   date: string | null
@@ -32,7 +30,7 @@ describe('GET /recovery', () => {
   })
 
   it('returns null snapshot when no data in window', async () => {
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/recovery?from=2025-03-01&to=2025-03-31'),
     )
@@ -68,7 +66,7 @@ describe('GET /recovery', () => {
       },
     ])
 
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/recovery?from=2025-03-01&to=2025-03-31'),
     )
@@ -91,7 +89,7 @@ describe('GET /recovery/series', () => {
   })
 
   it('returns empty points when no data', async () => {
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/recovery/series?from=2025-04-01&to=2025-04-30'),
     )
@@ -125,7 +123,7 @@ describe('GET /recovery/series', () => {
       },
     ])
 
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/recovery/series?from=2025-04-01&to=2025-04-30'),
     )

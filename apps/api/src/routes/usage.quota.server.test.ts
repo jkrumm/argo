@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { quotaBucketMinutes } from '../app/usage-quota.js'
-import { runMigrations, usageApp } from '../test/usage-db.js'
+import { usageApp } from '../test/usage-db.js'
 import {
   deleteAccountPicksByLane,
   deleteQuotaSamples,
@@ -8,11 +9,9 @@ import {
   seedQuotaSamples,
 } from '../test/usage-seed.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
 
 // Everything here uses these accounts / this lane prefix, so cleanup and assertions stay scoped to them.
 const A = 'zz-quota-a'
@@ -79,6 +78,7 @@ function pick(over: Partial<Pick> = {}): Pick {
 
 const seedSamples = (samples: Sample[]) =>
   seedQuotaSamples(
+    db,
     samples.map((x) => ({
       account: x.account,
       sampled_at: x.sampledAt,
@@ -93,7 +93,7 @@ const seedSamples = (samples: Sample[]) =>
     })),
   )
 
-const seedPicks = (picks: Pick[]) => seedAccountPicks(picks)
+const seedPicks = (picks: Pick[]) => seedAccountPicks(db, picks)
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await app.handle(new Request(`http://localhost${path}`))
@@ -102,8 +102,8 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 afterEach(async () => {
-  await deleteQuotaSamples([A, B])
-  await deleteAccountPicksByLane(LANE)
+  await deleteQuotaSamples(db, [A, B])
+  await deleteAccountPicksByLane(db, LANE)
 })
 
 type QuotaResponse = {

@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { runMigrations, usageApp } from '../test/usage-db.js'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
+import { usageApp } from '../test/usage-db.js'
 import {
   deleteUsageBySource,
   grandTotal,
@@ -9,11 +10,9 @@ import {
   type TimeseriesBody,
 } from '../test/usage-seed.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
 
 // Everything this file writes carries this source and the two accounts below, so cleanup and
 // assertions stay scoped to it.
@@ -33,7 +32,7 @@ function payload(sourceId: string, account: string | null, costUsd = 1): SeedRec
   }
 }
 
-const ingest = (records: SeedRecord[]) => seedUsageRecords(records)
+const ingest = (records: SeedRecord[]) => seedUsageRecords(db, records)
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await app.handle(new Request(`http://localhost${path}`))
@@ -43,7 +42,7 @@ async function getJson<T>(path: string): Promise<T> {
 
 describe('usage account attribution', () => {
   afterEach(async () => {
-    await deleteUsageBySource(SOURCE)
+    await deleteUsageBySource(db, SOURCE)
   })
 
   it('a malformed account filter is rejected', async () => {

@@ -19,10 +19,11 @@ bun run --cwd apps/dashboard test             # bun test src
 # Fast tier: every API *.test.ts but *.server.test.ts, no DB (placeholder DATABASE_URL / API_SECRET included)
 bun run --cwd apps/api test:unit
 
-# Server tier (*.server.test.ts), in `make check` and CI too: scripts/test.sh starts a private PostgreSQL 18, loads schema
-# `usage` from the committed fixture (apps/api/src/test/fixtures/usage-schema.sql), runs the files and deletes the cluster:
+# Server tier (*.server.test.ts), in `make check` and CI too: each file starts its own database on a private
+# PostgreSQL 18 cluster (startTestDatabase of basalt-server/test, src/test/server-database.ts) with schema `usage` from the committed
+# fixture (apps/api/src/test/fixtures/usage-schema.sql); the cluster is deleted when the run ends:
 bun test:api
-bun test:api src/routes/workouts.summary.server.test.ts  # pass-through filter
+bun test --cwd apps/api src/routes/workouts.summary.server.test.ts  # one file
 ```
 
 ## Design System (basalt-ui)

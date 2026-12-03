@@ -1,16 +1,14 @@
-import { afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { until } from 'basalt-server/test'
 import { eq } from 'drizzle-orm'
-import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics, garminActivities, syncControl } from '../db/schema.js'
 import { parseEnv } from '../env.js'
 import { fakeGarmin } from '../ports/fake-garmin.js'
 import { FAKE_API_SECRET } from '../ports/fakes.js'
 import { serverApp } from '../test/server-app.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 // The migration chain may already hold the row: start every case from an idle one.
 async function resetControlRow() {
@@ -47,7 +45,7 @@ describe('POST /daily-metrics/refresh', () => {
         },
       ],
     })
-    const app = serverApp({ config, clock: now, garmin })
+    const app = serverApp(db, { config, clock: now, garmin })
     const post = async () =>
       (await (
         await app.handle(new Request('http://localhost/daily-metrics/refresh', { method: 'POST' }))
@@ -74,7 +72,7 @@ describe('POST /daily-metrics/refresh', () => {
 
   it('syncs nothing without an API key and answers the stored status', async () => {
     const garmin = fakeGarmin({ metrics: [{ date: '2026-03-09', steps: 1 }] })
-    const app = serverApp({
+    const app = serverApp(db, {
       config: parseEnv({
         DATABASE_URL: 'postgres://fake.invalid/argo',
         API_SECRET: FAKE_API_SECRET,

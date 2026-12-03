@@ -1,12 +1,10 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { runMigrations, usageApp } from '../test/usage-db.js'
+import { describe, it, expect, beforeEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
+import { usageApp } from '../test/usage-db.js'
 import { deleteAllUsageRecords, seedUsageRecords, type SeedRecord } from '../test/usage-seed.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
-
-const app = usageApp()
+const db = useServerDatabase()
+const app = usageApp(db)
 const get = async <T>(path: string) =>
   (await (await app.handle(new Request(`http://localhost/usage${path}`))).json()) as T
 
@@ -30,10 +28,7 @@ function row(over: Partial<SeedRecord>) {
 }
 
 beforeEach(async () => {
-  await deleteAllUsageRecords()
-})
-afterAll(async () => {
-  await deleteAllUsageRecords()
+  await deleteAllUsageRecords(db)
 })
 
 interface Flow {
@@ -54,7 +49,7 @@ interface Flow {
 
 describe('GET /usage/flow', () => {
   const seed = () =>
-    seedUsageRecords([
+    seedUsageRecords(db, [
       row({
         sub_tool: 'review:ocr',
         model_norm: 'deepseek-v4.1-flash',
@@ -128,7 +123,7 @@ describe('GET /usage/flow', () => {
 
 describe('GET /usage/timeseries token metrics and top fold', () => {
   const seed = () =>
-    seedUsageRecords([
+    seedUsageRecords(db, [
       row({
         model_norm: 'a',
         cost_usd: 9,

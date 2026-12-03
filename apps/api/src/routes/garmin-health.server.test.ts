@@ -1,5 +1,5 @@
-import { afterEach, beforeAll, describe, expect, it } from 'bun:test'
-import { db, runMigrations } from '../db/index.js'
+import { afterEach, describe, expect, it } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import {
   dailyMetrics,
   garminActivities,
@@ -9,9 +9,7 @@ import {
 } from '../db/schema.js'
 import { serverApp } from '../test/server-app.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 afterEach(async () => {
   await db.delete(dailyMetrics)
@@ -21,7 +19,7 @@ afterEach(async () => {
   await db.delete(userProfile)
 })
 
-const app = serverApp()
+const app = serverApp(db)
 const get = (path: string) => app.handle(new Request(`http://localhost${path}`))
 const send = (method: string, path: string, body?: unknown) =>
   app.handle(

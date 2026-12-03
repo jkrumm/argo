@@ -5,15 +5,15 @@ Moved from `apps/api/AGENTS.md` §Tests. Read before running the API tests or ad
 ## Tests
 
 ```bash
-# Server tier: every *.server.test.ts. scripts/test.sh starts a private PostgreSQL 18 in a temp directory (a unix
-# socket, no TCP port, fsync off, UTC), creates database `argo` with schemas `argo` and `usage` (the latter from
-# src/test/fixtures/usage-schema.sql), points DATABASE_URL at it, runs `bun test --cwd apps/api` and deletes the
-# cluster in a trap. The argo tables come from the tests' own runMigrations(). It needs the server binaries:
-# Homebrew `postgresql@18`, /usr/lib/postgresql/18/bin, or PG_BIN_DIR.
+# Server tier: every *.server.test.ts, `--parallel=4`. A file calls `const db = useServerDatabase()` (src/test/server-database.ts):
+# its hooks take a database from startTestDatabase of basalt-server/test (one private PostgreSQL cluster per run, a free
+# loopback port, fsync off), load schema `usage` from src/test/fixtures/usage-schema.sql, run the file's migrations through
+# runMigrations() and drop the database after the file. It needs the server binaries: Homebrew `postgresql@18`,
+# /usr/lib/postgresql/18/bin, or PG_BIN_DIR.
 bun test:api
 
-# Filters and flags go to `bun test`; a path filter replaces the default (the server tier), e.g. one file:
-bun test:api src/routes/workouts.summary.server.test.ts
+# One file or a path filter (the script's own filter would add to it, so call bun test directly):
+bun test --cwd apps/api src/routes/workouts.summary.server.test.ts
 
 # Fast tier: every other *.test.ts, no DB (placeholder DATABASE_URL / API_SECRET come from the script):
 bun run --cwd apps/api test:unit
@@ -22,11 +22,12 @@ bun run --cwd apps/api test:unit
 make test test-server
 ```
 
-> The app role `argo` can only SELECT on schema `usage` (owned by usage-tracker), which is why the server tier
-> runs as the cluster's superuser. The `usage` fixture is a schema dump of usage-tracker's migrations, seed rows
-> included; rebuild it with `scripts/gen-usage-fixture.sh [<migrations/pg dir>]` after a migration there that the
-> usage tests need, and commit the result. A bare `bun test` fails the `*.server.test.ts` files with
-> `DATABASE_URL ... undefined`; use `bun test:api`.
+> Schema `usage` is owned by usage-tracker in production and read by the role `argo` with SELECT only; a test's role owns its
+> database, so the usage tests seed it with plain INSERTs and `usage.readonly.server.test.ts` proves the reads under a
+> SELECT-only role. The `usage` fixture is a schema dump of usage-tracker's migrations, seed rows included; rebuild it with
+> `scripts/gen-usage-fixture.sh [<migrations/pg dir>]` after a migration there that the usage tests need, and commit the result.
+> A bare `bun test` in `apps/api` also runs the `*.server.test.ts` files, each with its own database, but without the
+> script's `--parallel` and timeout.
 
 The suffix decides the tier. A file that imports `db`, calls `runMigrations()` or seeds `usage` is `<name>.server.test.ts`; a
 test that builds `createApp(fakeDeps())` is not.
@@ -52,13 +53,16 @@ The fast tier (every `*.test.ts` that is not `*.server.test.ts`: `src/lib`, `src
 
 ## A new route test
 
-A route whose group has moved takes its ports from `deps`: `createApp(fakeDeps({ …fakes }))` in a `<name>.test.ts` (no database). A route that still reads the `db` singleton is a `<name>.server.test.ts` on the real Postgres of the server tier, and builds the app through `src/test/app.ts`. `src/routes/my-resource.server.test.ts` — seed fixtures in `beforeEach`/`afterEach`:
+A route whose group has moved takes its ports from `deps`: `createApp(fakeDeps({ …fakes }))` in a `<name>.test.ts` (no database). A route that needs the real Postgres is a `<name>.server.test.ts` that takes `db` from `useServerDatabase()` and builds the app with `serverApp(db)` (`src/test/server-app.ts`). `src/routes/my-resource.server.test.ts` — seed fixtures in `beforeEach`/`afterEach`:
 
 ```ts
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
-import { app } from '../test/app.js'
-import { db } from '../db/index.js'
+import { useServerDatabase } from '../test/server-database.js'
+import { serverApp } from '../test/server-app.js'
 import { myTable } from '../db/schema.js'
+
+const db = useServerDatabase()
+const app = serverApp(db)
 
 beforeEach(async () => {
   await db.insert(myTable).values({ name: 'test' })
@@ -69,11 +73,7 @@ afterEach(async () => {
 
 describe('GET /my-resource', () => {
   it('returns paginated results', async () => {
-    const res = await app.handle(
-      new Request('http://localhost/my-resource?page=1&limit=10', {
-        headers: { Authorization: `Bearer ${process.env['API_SECRET'] ?? ''}` },
-      }),
-    )
+    const res = await app.handle(new Request('http://localhost/my-resource?page=1&limit=10'))
     const body = await res.json()
     expect(body.data).toBeArray()
     expect(typeof body.total).toBe('number')

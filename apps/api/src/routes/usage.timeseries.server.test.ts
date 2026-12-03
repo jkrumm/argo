@@ -1,18 +1,17 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
-import { runMigrations, usageApp } from '../test/usage-db.js'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
+import { usageApp } from '../test/usage-db.js'
 import { deleteAllUsageRecords, seedUsageRecords } from '../test/usage-seed.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 describe('GET /usage/timeseries', () => {
   afterEach(async () => {
-    await deleteAllUsageRecords()
+    await deleteAllUsageRecords(db)
   })
 
   it('returns zero-filled buckets for empty window metric=cost groupBy=none', async () => {
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request('http://localhost/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=none'),
     )
@@ -29,7 +28,7 @@ describe('GET /usage/timeseries', () => {
   it('aggregates cost per day across 3 rows on 2 days', async () => {
     const t1 = new Date().toISOString()
     const t2 = new Date(Date.now() - 86_400_000).toISOString()
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'test',
       source_id: 'id-1',
       grain: 'event',
@@ -38,7 +37,7 @@ describe('GET /usage/timeseries', () => {
       cost_usd: 1,
       ingested_at: t1,
     })
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'test',
       source_id: 'id-2',
       grain: 'event',
@@ -47,7 +46,7 @@ describe('GET /usage/timeseries', () => {
       cost_usd: 2,
       ingested_at: t1,
     })
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'test',
       source_id: 'id-3',
       grain: 'event',
@@ -57,7 +56,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: t2,
     })
 
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request('http://localhost/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=none'),
     )
@@ -75,7 +74,7 @@ describe('GET /usage/timeseries', () => {
 
   it('groupBy=source returns both sources sorted by descending total', async () => {
     const ts = new Date().toISOString()
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'alpha',
       source_id: 'id-1',
       grain: 'event',
@@ -84,7 +83,7 @@ describe('GET /usage/timeseries', () => {
       cost_usd: 5,
       ingested_at: ts,
     })
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'beta',
       source_id: 'id-2',
       grain: 'event',
@@ -94,7 +93,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=source',
@@ -110,7 +109,7 @@ describe('GET /usage/timeseries', () => {
 
   it('filters by sources array', async () => {
     const ts = new Date().toISOString()
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'foo',
       source_id: 'id-1',
       grain: 'event',
@@ -119,7 +118,7 @@ describe('GET /usage/timeseries', () => {
       cost_usd: 1,
       ingested_at: ts,
     })
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'bar',
       source_id: 'id-2',
       grain: 'event',
@@ -129,7 +128,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=cost&groupBy=source&sources=foo',
@@ -145,7 +144,7 @@ describe('GET /usage/timeseries', () => {
 
   it('metric=tokens sums the counted token columns, excluding cache_read', async () => {
     const ts = new Date().toISOString()
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'test',
       source_id: 'id-1',
       grain: 'event',
@@ -159,7 +158,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=tokens&groupBy=none',
@@ -177,7 +176,7 @@ describe('GET /usage/timeseries', () => {
 
   it('metric=cache_ratio returns weighted ratio per bucket', async () => {
     const ts = new Date().toISOString()
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'test',
       source_id: 'id-1',
       grain: 'event',
@@ -188,7 +187,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=cache_ratio&groupBy=none',
@@ -207,7 +206,7 @@ describe('GET /usage/timeseries', () => {
 
   it('reports error_rate as errors over calls per day, null on a day with no calls', async () => {
     const ts = new Date().toISOString()
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       { source: 'test', source_id: 'ok-1', grain: 'event', ts, billing: 'max', ingested_at: ts },
       { source: 'test', source_id: 'ok-2', grain: 'event', ts, billing: 'max', ingested_at: ts },
       { source: 'test', source_id: 'ok-3', grain: 'event', ts, billing: 'max', ingested_at: ts },
@@ -222,7 +221,7 @@ describe('GET /usage/timeseries', () => {
       },
     ])
 
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=error_rate&groupBy=none',
@@ -238,7 +237,7 @@ describe('GET /usage/timeseries', () => {
   })
   it('buckets NULL project as (unset)', async () => {
     const ts = new Date().toISOString()
-    await seedUsageRecords({
+    await seedUsageRecords(db, {
       source: 'test',
       source_id: 'id-1',
       grain: 'event',
@@ -249,7 +248,7 @@ describe('GET /usage/timeseries', () => {
       ingested_at: ts,
     })
 
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request('http://localhost/usage/timeseries?range=7d&metric=cost&groupBy=project'),
     )
@@ -260,7 +259,7 @@ describe('GET /usage/timeseries', () => {
 
   it('metric=errors counts only error rows', async () => {
     const ts = new Date().toISOString()
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       {
         source: 'test',
         source_id: 'id-1',
@@ -293,7 +292,7 @@ describe('GET /usage/timeseries', () => {
       },
     ])
 
-    const app = usageApp()
+    const app = usageApp(db)
     const res = await app.handle(
       new Request(
         'http://localhost/usage/timeseries?range=7d&grain=day&metric=errors&groupBy=none',

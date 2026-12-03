@@ -1,11 +1,9 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { serverApp } from '../test/server-app.js'
-import { db, runMigrations } from '../db/index.js'
 import { weightLog } from '../db/schema.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 type WeightSeries = {
   points: Array<{ date: string; weightKg: number }>
@@ -23,7 +21,7 @@ describe('GET /weight-log/series', () => {
       { date: '2025-03-15', weight_kg: 81 },
     ])
 
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/weight-log/series?from=2025-03-01&to=2025-03-31'),
     )

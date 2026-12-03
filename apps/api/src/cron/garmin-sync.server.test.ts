@@ -1,15 +1,13 @@
-import { afterEach, beforeAll, describe, expect, it } from 'bun:test'
+import { afterEach, describe, expect, it } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { eq } from 'drizzle-orm'
-import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics, garminActivities, syncControl } from '../db/schema.js'
 import { parseEnv } from '../env.js'
 import { fakeGarmin } from '../ports/fake-garmin.js'
 import { FAKE_API_SECRET, silent } from '../ports/fakes.js'
 import { createGarminSync } from './garmin-sync.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 // The migration chain may already hold the row: start every case from an idle one.
 async function resetControlRow() {

@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
+import { describe, it, expect, beforeEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { sql } from 'drizzle-orm'
 import { iuCause } from '../app/usage-router.js'
-import { db, runMigrations, usageApp } from '../test/usage-db.js'
+import { usageApp } from '../test/usage-db.js'
 import {
   deleteGatewayPicksByMachine,
   deleteUsageBySource,
@@ -13,11 +14,9 @@ import {
 // Integration tests for GET /usage/router. They need the scratch Postgres of `bun test:api`, whose
 // usage schema comes from usage-tracker's migrations (0014 api_credit adds gateway_picks).
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
 const get = async <T>(path: string) => {
   const res = await app.handle(new Request(`http://localhost/usage${path}`))
   expect(res.status).toBe(200)
@@ -72,9 +71,9 @@ function gw(
 /** Seeds rows and the picks that routed them (`pick` = the reason; the target follows the pool). */
 async function seed(rows: Array<ReturnType<typeof gw>>) {
   for (const { pick, ...record } of rows) {
-    await seedUsageRecords(record)
+    await seedUsageRecords(db, record)
     if (pick !== null) {
-      await seedGatewayPicks([
+      await seedGatewayPicks(db, [
         {
           ts: record.ts,
           picked: record.billing === 'iu' ? 'iu-api' : (record.account ?? 'iu'),
@@ -88,12 +87,11 @@ async function seed(rows: Array<ReturnType<typeof gw>>) {
 }
 
 async function clean() {
-  await deleteUsageBySource('gateway')
-  await deleteUsageBySource('agent-workflows')
-  await deleteGatewayPicksByMachine(MACHINE)
+  await deleteUsageBySource(db, 'gateway')
+  await deleteUsageBySource(db, 'agent-workflows')
+  await deleteGatewayPicksByMachine(db, MACHINE)
 }
 beforeEach(clean)
-afterAll(clean)
 
 describe('iuCause', () => {
   const base = { claude: true, evalPurpose: false, routeFallback: false, reason: null }
@@ -179,7 +177,7 @@ describe('GET /usage/router iu', () => {
   it('prefers the IU pick of a request that a pool refused first', async () => {
     const row = gw({ cost_usd: 3 })
     await seed([row])
-    await seedGatewayPicks([
+    await seedGatewayPicks(db, [
       {
         ts: ago(1),
         picked: 'iu',
@@ -213,6 +211,7 @@ describe('GET /usage/router picks', () => {
   it('counts picks per day, target and reason, refusals included', async () => {
     const ts = ago(1)
     await seedGatewayPicks(
+      db,
       [
         ['iu', 'bound'],
         ['iu', 'bound'],
@@ -228,7 +227,7 @@ describe('GET /usage/router picks', () => {
         request_id: `pk-${i}`,
       })),
     )
-    await seedGatewayPicks([
+    await seedGatewayPicks(db, [
       { ts: ago(3), picked: 'me', reason: 'bound', machine: MACHINE, request_id: 'pk-old' },
     ])
     const body = await get<Router>('/router?range=7d')
@@ -313,7 +312,7 @@ describe('GET /usage/router lastRequestAt', () => {
   })
 
   it('ignores rows of other sources', async () => {
-    await seedUsageRecords({ ...gw({ ts: ago(0.01) }), source: 'agent-workflows' })
+    await seedUsageRecords(db, { ...gw({ ts: ago(0.01) }), source: 'agent-workflows' })
     expect((await get<Router>('/router?range=7d')).lastRequestAt).toBeNull()
   })
 })

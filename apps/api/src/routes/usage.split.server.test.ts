@@ -1,12 +1,11 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { runMigrations, usageApp } from '../test/usage-db.js'
+import { describe, it, expect, beforeEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
+import { usageApp } from '../test/usage-db.js'
 import { deleteAllUsageRecords, seedUsageRecords, type SeedRecord } from '../test/usage-seed.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
 const get = async <T>(path: string) =>
   (await (await app.handle(new Request(`http://localhost/usage${path}`))).json()) as T
 
@@ -31,10 +30,7 @@ function row(over: Partial<SeedRecord>) {
 }
 
 beforeEach(async () => {
-  await deleteAllUsageRecords()
-})
-afterAll(async () => {
-  await deleteAllUsageRecords()
+  await deleteAllUsageRecords(db)
 })
 
 interface Split {
@@ -52,7 +48,7 @@ interface Split {
 
 describe('GET /usage/split', () => {
   const seed = () =>
-    seedUsageRecords([
+    seedUsageRecords(db, [
       row({
         project: 'argo',
         cost_usd: 10,
@@ -99,7 +95,7 @@ describe('GET /usage/split', () => {
 describe('GET /usage/rhythm', () => {
   it('returns 168 dense cells bucketed in the requested zone', async () => {
     // Monday 2026-10-19 23:30 UTC is Tuesday 01:30 in Berlin (CEST, +2).
-    await seedUsageRecords([row({ ts: '2026-10-19T23:30:00Z', cost_usd: 3 })])
+    await seedUsageRecords(db, [row({ ts: '2026-10-19T23:30:00Z', cost_usd: 3 })])
     const body = await get<{
       tz: string
       cells: Array<{ dow: number; hour: number; value: number }>
@@ -117,7 +113,7 @@ describe('GET /usage/rhythm', () => {
 
 describe('GET /usage/timeseries grain=hour', () => {
   it('buckets by UTC hour as instants', async () => {
-    await seedUsageRecords([row({ ts: ago(0.5), cost_usd: 2 })])
+    await seedUsageRecords(db, [row({ ts: ago(0.5), cost_usd: 2 })])
     const body = await get<{ buckets: Array<{ bucket: string; groups: Record<string, number> }> }>(
       '/timeseries?range=7d&grain=hour&metric=cost&groupBy=payer',
     )
@@ -130,7 +126,7 @@ describe('GET /usage/timeseries grain=hour', () => {
 
 describe('me2 payer and the project filter', () => {
   it('derives me2-sub and filters a timeseries to one project', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       row({ project: 'argo', account: 'me2', cost_usd: 3 }),
       row({ project: 'brain', account: 'me2', cost_usd: 1 }),
       row({ project: 'argo', account: 'iu', cost_usd: 2 }),
@@ -147,7 +143,7 @@ describe('me2 payer and the project filter', () => {
 
 describe('project filter', () => {
   it('matches nothing when every value normalizes away', async () => {
-    await seedUsageRecords([row({ project: 'argo', cost_usd: 3 })])
+    await seedUsageRecords(db, [row({ project: 'argo', cost_usd: 3 })])
     const body = await get<Split>('/split?by=project&range=7d&project=%20')
     expect(body.rows).toEqual([])
   })
@@ -155,7 +151,7 @@ describe('project filter', () => {
 
 describe('GET /usage/split by lane', () => {
   it('splits list value and fresh tokens of each lane per payer', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       row({
         lane: 'subagent',
         sub_tool: 'Explore',
@@ -199,7 +195,7 @@ describe('GET /usage/split model drill-down', () => {
   const sub = (type: string, over: Partial<SeedRecord>) =>
     row({ lane: 'subagent', lane_detail: { subagent_type: type }, ...over })
   const seed = () =>
-    seedUsageRecords([
+    seedUsageRecords(db, [
       sub('Explore', { model_norm: 'haiku', project: 'argo', cost_usd: 4 }),
       sub('Explore', { model_norm: 'sonnet', project: 'argo', cost_usd: 1 }),
       sub('Explore', { model_norm: null, project: 'argo', cost_usd: 2 }),

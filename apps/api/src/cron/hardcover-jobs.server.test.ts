@@ -1,27 +1,16 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { beforeEach, describe, expect, test } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { eq } from 'drizzle-orm'
-import { runMigrations } from '../db/index.js'
 import { book, bookSyncMap, readingStat, userBook } from '../db/schema.js'
 import { fakeDeps, fakeHardcover, fakeReadingLink } from '../ports/fakes.js'
 import type { MatchJudge } from '../ports/reading.js'
-import {
-  bookDetail,
-  clearReading,
-  openTestDatabase,
-  searchHit,
-  shelfBook,
-} from '../test/reading-seed.js'
+import { bookDetail, clearReading, searchHit, shelfBook } from '../test/reading-seed.js'
 
 // The reconcile job and the match scan on a real database, against a fake Hardcover.
 
-const database = openTestDatabase()
-const { db } = database
+const db = useServerDatabase()
 
-beforeAll(async () => {
-  await runMigrations()
-})
 beforeEach(() => clearReading(db))
-afterAll(() => database.client.end({ timeout: 3 }))
 
 const deps = (overrides: Parameters<typeof fakeDeps>[0] = {}) => fakeDeps({ db, ...overrides })
 

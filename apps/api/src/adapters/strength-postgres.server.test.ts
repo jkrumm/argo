@@ -1,6 +1,6 @@
-import { beforeAll, describe, expect, it } from 'bun:test'
+import { describe, expect, it } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { sql } from 'drizzle-orm'
-import { db, runMigrations } from '../db/index.js'
 import {
   dailyMetrics,
   gymState,
@@ -14,9 +14,7 @@ import type { StrengthSeed } from '../ports/fake-strength.js'
 import { strengthStoreContract } from '../test/strength-store-contract.js'
 import { createStrengthStores } from './strength-postgres.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 async function empty() {
   await db.delete(workoutSets)

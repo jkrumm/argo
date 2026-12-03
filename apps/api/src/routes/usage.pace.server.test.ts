@@ -1,7 +1,9 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
+import { describe, it, expect, beforeEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { sql } from 'drizzle-orm'
 import { loadPace as loadPaceAt } from '../app/usage-pace.js'
-import { db, runMigrations, usageApp, usageSource } from '../test/usage-db.js'
+import { createUsageSource } from '../adapters/usage-source.js'
+import { usageApp } from '../test/usage-db.js'
 import {
   deleteAllUsageRecords,
   deleteCreditFixtures,
@@ -17,23 +19,21 @@ import {
 // usage-tracker's migrations). The pure arithmetic is pinned in lib/usage-pace.test.ts; this file pins
 // what the reads feed it, and that every guarded table degrades to a 200.
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
+const usageSource = createUsageSource(db)
 const silent = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} }
 const loadPace = (now: Date) => loadPaceAt({ source: usageSource, clock: () => now, log: silent })
 // The spec's headline instant: 2 Nov 2026, 16:00 UTC, the gateway's first day.
 const NOW = new Date('2026-11-02T16:00:00Z')
 
 const clear = async () => {
-  await deleteAllUsageRecords()
-  await deleteCreditFixtures()
-  await deleteIuPortal()
+  await deleteAllUsageRecords(db)
+  await deleteCreditFixtures(db)
+  await deleteIuPortal(db)
 }
 beforeEach(clear)
-afterAll(clear)
 
 interface Pace {
   asOf: string
@@ -85,7 +85,7 @@ async function getPace(): Promise<Pace> {
 
 /** Today's cycles, ledger and report, close to the spec's headline table. */
 async function seedHeadline(): Promise<void> {
-  await seedCreditCycles([
+  await seedCreditCycles(db, [
     {
       account: 'iu',
       cycle_start: '2026-10-21T00:00:00Z',
@@ -108,12 +108,12 @@ async function seedHeadline(): Promise<void> {
       grant_usd: 100,
     },
   ])
-  await seedPlatformCost([
+  await seedPlatformCost(db, [
     { account: 'iu', day: '2026-10-31', cost_usd: 56.1054, refreshed_at: '2026-11-02T15:40:27Z' },
     { account: 'iu', day: '2026-11-01', cost_usd: 0.0043, refreshed_at: '2026-11-02T15:40:27Z' },
     { account: 'iu', day: '2026-11-02', cost_usd: 43.5, refreshed_at: '2026-11-02T15:40:27Z' },
   ])
-  await seedGatewayRows([
+  await seedGatewayRows(db, [
     // iu pool: production $50 + verify $5.46 = $55.46; one row has no cost_usd, only an estimate
     { id: 'g1', ts: '2026-11-02T00:26:44Z', account: 'iu', cost_usd: 30, purpose: 'prod' },
     { id: 'g2', ts: '2026-11-02T09:00:00Z', account: 'iu', cost_usd: 15, purpose: 'prod' },
@@ -142,7 +142,7 @@ async function seedHeadline(): Promise<void> {
       routeFallback: 'g-refused',
     },
   ])
-  await seedGatewayPicks([
+  await seedGatewayPicks(db, [
     { ts: '2026-11-02T13:00:00Z', picked: 'iu-api', reason: 'claude-code', request_id: 'i1' },
     { ts: '2026-11-02T13:10:00Z', picked: 'iu-api', reason: 'no-pool', request_id: 'i2' },
     // a drained retry writes the pool pick first, then the passthrough
@@ -227,10 +227,12 @@ describe('GET /usage/pace', () => {
   })
 
   it('reads a pool with a null cycle end as cycle unknown, with a balance and no projection', async () => {
-    await seedCreditCycles([
+    await seedCreditCycles(db, [
       { account: 'me2', cycle_start: '2026-10-25T00:00:00Z', cycle_end: null, grant_usd: 100 },
     ])
-    await seedGatewayRows([{ id: 'u1', ts: '2026-10-26T10:00:00Z', account: 'me2', cost_usd: 12 }])
+    await seedGatewayRows(db, [
+      { id: 'u1', ts: '2026-10-26T10:00:00Z', account: 'me2', cost_usd: 12 },
+    ])
     const me2 = (await loadPace(NOW)).pools.find((p) => p.account === 'me2')!
     expect(me2).toMatchObject({
       enabled: true,
@@ -275,7 +277,7 @@ describe('GET /usage/pace', () => {
       cost_usd: i < 15 ? 38.5 : 1.4,
       fetched_at: fetched,
     }))
-    await seedIuPortal({ costs, totals: [] })
+    await seedIuPortal(db, { costs, totals: [] })
     const key = (await getPace()).personalKey
     expect(key).toMatchObject({
       rolling30Usd: 598.5,
@@ -342,7 +344,7 @@ describe('GET /usage/pace', () => {
   it('keeps the Athena team key out of the rate and the Claude work on IU', async () => {
     await seedHeadline()
     const before = await loadPace(NOW)
-    await seedGatewayRows([
+    await seedGatewayRows(db, [
       // a route fallback and a no-pool pick, both on Athena's key
       {
         id: 'a1',
@@ -360,7 +362,7 @@ describe('GET /usage/pace', () => {
         purpose: 'prod',
       },
     ])
-    await seedGatewayPicks([
+    await seedGatewayPicks(db, [
       { ts: '2026-11-02T14:10:00Z', picked: 'iu-api', reason: 'no-pool', request_id: 'a2' },
     ])
     const after = await loadPace(NOW)

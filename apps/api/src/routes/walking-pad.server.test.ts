@@ -1,21 +1,15 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { createApp } from '../app.js'
-import { createDb, runMigrations } from '../db/index.js'
 import { walkingPadAchievements, walkingPadSessions } from '../db/schema.js'
 import { createWalkingPadStore } from '../lib/walking-pad-store.js'
 import { FAKE_API_SECRET, fakeDeps } from '../ports/fakes.js'
 
-// The run's own Postgres (scripts/test.sh); the real session store, the clock of the machine.
-const url = Bun.env['DATABASE_URL'] ?? ''
-const { client, db } = createDb(url)
+// The file's own Postgres; the real session store, the clock of the machine.
+const db = useServerDatabase()
 const app = createApp(
   fakeDeps({ db, walkingPad: createWalkingPadStore(db), clock: () => new Date() }),
 )
-
-beforeAll(async () => {
-  await runMigrations(url)
-})
-afterAll(() => client.end({ timeout: 3 }))
 
 const clean = async () => {
   await db.delete(walkingPadAchievements)

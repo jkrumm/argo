@@ -1,11 +1,9 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { serverApp } from '../test/server-app.js'
-import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics } from '../db/schema.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 type MetricStats = {
   current: number | null
@@ -26,7 +24,7 @@ describe('GET /daily-metrics/summary', () => {
   })
 
   it('returns flat nulls when no data in window', async () => {
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/daily-metrics/summary?from=2025-02-01&to=2025-02-28'),
     )
@@ -57,7 +55,7 @@ describe('GET /daily-metrics/summary', () => {
       },
     ])
 
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/daily-metrics/summary?from=2025-02-01&to=2025-02-28'),
     )
@@ -84,7 +82,7 @@ describe('GET /daily-metrics/summary', () => {
       { date: '2025-02-10', hrv_last_night_avg: 60 }, // inside window
     ])
 
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/daily-metrics/summary?from=2025-02-01&to=2025-02-28'),
     )

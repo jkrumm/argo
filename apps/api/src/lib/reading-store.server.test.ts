@@ -1,21 +1,16 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
-import { runMigrations } from '../db/index.js'
+import { beforeEach, describe, expect, test } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { readingStat } from '../db/schema.js'
 import { createBookStore } from './book-store.js'
 import { createReadingLink } from './reading-store.js'
-import { clearReading, openTestDatabase, shelfBook } from '../test/reading-seed.js'
+import { clearReading, shelfBook } from '../test/reading-seed.js'
 
 // The homelab link on a real database: the commands are faked, the rows are real.
 
-const database = openTestDatabase()
-const { db } = database
+const db = useServerDatabase()
 const books = createBookStore(db)
 
-beforeAll(async () => {
-  await runMigrations()
-})
 beforeEach(() => clearReading(db))
-afterAll(() => database.client.end({ timeout: 3 }))
 
 type Run = (argv: string[], opts: { stdin?: string; timeoutMs: number }) => Promise<string>
 

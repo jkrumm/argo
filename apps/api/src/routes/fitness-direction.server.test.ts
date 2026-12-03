@@ -1,11 +1,9 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { serverApp } from '../test/server-app.js'
-import { db, runMigrations } from '../db/index.js'
 import { dailyMetrics } from '../db/schema.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 type Body = {
   signal: 'improving' | 'stable' | 'declining'
@@ -29,7 +27,7 @@ describe('GET /fitness-direction', () => {
   })
 
   it('returns stable signal with no data', async () => {
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/fitness-direction?from=2025-06-01&to=2025-06-30', {
         headers: { Authorization: `Bearer ${process.env['API_SECRET'] ?? ''}` },
@@ -55,7 +53,7 @@ describe('GET /fitness-direction', () => {
     }
     await db.insert(dailyMetrics).values(rows)
 
-    const app = serverApp()
+    const app = serverApp(db)
     const res = await app.handle(
       new Request('http://localhost/fitness-direction?from=2025-06-01&to=2025-06-30', {
         headers: { Authorization: `Bearer ${process.env['API_SECRET'] ?? ''}` },

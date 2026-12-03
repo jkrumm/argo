@@ -1,14 +1,13 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'bun:test'
-import { runMigrations, usageApp } from '../test/usage-db.js'
+import { describe, it, expect, beforeEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
+import { usageApp } from '../test/usage-db.js'
 import { deleteUsageBySource, seedUsageRecords, type SeedRecord } from '../test/usage-seed.js'
 
 // Integration tests for GET /usage/demand. They need the scratch Postgres of `bun test:api`.
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
 const get = async <T>(path: string) => {
   const res = await app.handle(new Request(`http://localhost/usage${path}`))
   expect(res.status).toBe(200)
@@ -95,14 +94,13 @@ function agw(over: Partial<SeedRecord> & { detail?: Record<string, unknown> } = 
 
 async function clean() {
   for (const source of ['gateway', 'agent-workflows', 'claude-code'])
-    await deleteUsageBySource(source)
+    await deleteUsageBySource(db, source)
 }
 beforeEach(clean)
-afterAll(clean)
 
 describe('GET /usage/demand grouping', () => {
   beforeEach(async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       gw({
         cost_usd: 3,
         project: 'argo',
@@ -176,7 +174,7 @@ describe('GET /usage/demand grouping', () => {
   })
 
   it('reads an agent-workflows row’s caller as its origin', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       agw({ model: 'tts-1', model_norm: 'tts-1', detail: { caller: 'iris' }, cost_usd: 9 }),
     ])
     const origin = await get<Demand>('/demand?range=7d&by=origin')
@@ -196,7 +194,7 @@ describe('GET /usage/demand grouping', () => {
 
 describe('GET /usage/demand purpose and payer', () => {
   beforeEach(async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       gw({ cost_usd: 1 }),
       gw({ cost_usd: 2, detail: { purpose: 'eval' } }),
       gw({ cost_usd: 4, detail: { purpose: 'verify' } }),
@@ -234,7 +232,7 @@ describe('GET /usage/demand purpose and payer', () => {
   })
 
   it('keeps rows out of the window', async () => {
-    await seedUsageRecords([gw({ cost_usd: 1000, ts: ago(20) })])
+    await seedUsageRecords(db, [gw({ cost_usd: 1000, ts: ago(20) })])
     expect((await get<Demand>('/demand?range=7d')).totals.usd).toBe(127)
     expect((await get<Demand>('/demand?range=30d')).totals.usd).toBe(1127)
   })
@@ -242,7 +240,7 @@ describe('GET /usage/demand purpose and payer', () => {
 
 describe('GET /usage/demand sources', () => {
   it('counts an agent-workflows row the gateway recorded once (Gap 6)', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       // The gateway's record of the call, then agent-workflows' own record of the same call.
       gw({
         pool: 'iu-api',
@@ -300,7 +298,7 @@ describe('GET /usage/demand sources', () => {
   })
 
   it('does not drop an agent-workflows row for a gateway row of another run or model', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       gw({
         pool: 'iu-api',
         model: 'gpt-6.1-terra',
@@ -314,7 +312,7 @@ describe('GET /usage/demand sources', () => {
   })
 
   it('drops only the step the gateway recorded when a run has two on the same model', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       gw({
         pool: 'iu-api',
         model: 'gpt-6.1-terra',
@@ -334,7 +332,7 @@ describe('GET /usage/demand sources', () => {
   })
 
   it('reads twins only within the range widened by a day', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       // The gateway row is 20 days old: out of reach of a 7 d call, so the agw row of the same run stays.
       gw({
         pool: 'iu-api',
@@ -351,7 +349,7 @@ describe('GET /usage/demand sources', () => {
 
 describe('GET /usage/demand top', () => {
   it('folds the tail into (other), keeps (unset) and leaves totals whole', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       gw({ cost_usd: 8, detail: { workflow: 'w1', run_id: 'r1' } }),
       gw({ cost_usd: 4, detail: { workflow: 'w2', run_id: 'r2' } }),
       gw({ cost_usd: 2, detail: { workflow: 'w3', run_id: 'r3' } }),

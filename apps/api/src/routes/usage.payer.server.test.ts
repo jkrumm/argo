@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { sql } from 'drizzle-orm'
 import { utcBucket } from '../lib/usage-query.js'
-import { db, runMigrations, usageApp } from '../test/usage-db.js'
+import { usageApp } from '../test/usage-db.js'
 import {
   deleteUsageBySource,
   grandTotal,
@@ -11,11 +12,9 @@ import {
   type TimeseriesBody,
 } from '../test/usage-seed.js'
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
-const app = usageApp()
+const app = usageApp(db)
 const SOURCE = 'payer-test'
 
 // An iu row without an explicit key is the personal key; pass null for a row of unknown key.
@@ -38,7 +37,7 @@ function payload(
   }
 }
 
-const ingest = (records: SeedRecord[]) => seedUsageRecords(records)
+const ingest = (records: SeedRecord[]) => seedUsageRecords(db, records)
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await app.handle(new Request(`http://localhost${path}`))
@@ -48,7 +47,7 @@ async function getJson<T>(path: string): Promise<T> {
 
 describe('usage payer', () => {
   afterEach(async () => {
-    await deleteUsageBySource(SOURCE)
+    await deleteUsageBySource(db, SOURCE)
   })
 
   it('derives the payer from billing and account, on timeseries', async () => {

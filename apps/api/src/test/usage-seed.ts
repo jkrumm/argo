@@ -1,10 +1,10 @@
 import { sql, type SQL } from 'drizzle-orm'
-import { db } from './usage-db.js'
+import type { Db } from '../db/index.js'
 
 /**
  * Seeding for the usage route tests. The usage pages read schema `usage` (owned by usage-tracker, DDL
- * applied to the scratch database by scripts/test.sh); Argo's app role cannot write it, but the test
- * process is admin in its scratch database, so the fixtures are plain INSERTs.
+ * applied to the file's database by `useServerDatabase`); Argo's app role cannot write it, but the test
+ * role owns its database, so the fixtures are plain INSERTs.
  *
  * Records keep the shape the read model projects to (`USAGE_ROWS` in lib/usage-source.ts: source,
  * model, model_norm, project, sub_tool, billing 'max'|'iu'|'openrouter'|'unknown', iu_key,
@@ -94,6 +94,7 @@ function ingestedAt(v: SeedRecord['ingested_at']): SQL {
 
 /** Finds or creates the `usage.sessions` row `records.session_id` references; returns its id. */
 async function ensureSession(
+  db: Db,
   source: string,
   sourceSessionId: string,
   lane: string,
@@ -108,12 +109,15 @@ async function ensureSession(
 }
 
 /** Inserts usage.records rows. Returns the generated ids in input order. */
-export async function seedUsageRecords(records: SeedRecord | SeedRecord[]): Promise<number[]> {
+export async function seedUsageRecords(
+  db: Db,
+  records: SeedRecord | SeedRecord[],
+): Promise<number[]> {
   const ids: number[] = []
   for (const r of Array.isArray(records) ? records : [records]) {
     const { lane, detail } = laneOf(r)
     const billing = r.billing ?? 'unknown'
-    const sessionId = r.session ? await ensureSession(r.source, r.session, lane) : null
+    const sessionId = r.session ? await ensureSession(db, r.source, r.session, lane) : null
     const apiKey = billing === 'iu' ? (r.iu_key ?? null) : null
     const rows = (await db.execute(sql`
       INSERT INTO usage.records (
@@ -142,19 +146,23 @@ export async function seedUsageRecords(records: SeedRecord | SeedRecord[]): Prom
 }
 
 /** Marks `recordId` as the later copy of `duplicateOf` (what `usage.flag_gateway_duplicates()` does). */
-export async function markUsageDuplicate(recordId: number, duplicateOf: number): Promise<void> {
+export async function markUsageDuplicate(
+  db: Db,
+  recordId: number,
+  duplicateOf: number,
+): Promise<void> {
   await db.execute(
     sql`INSERT INTO usage.record_duplicates (record_id, duplicate_of, rule) VALUES (${recordId}, ${duplicateOf}, 'test')`,
   )
 }
 
-export async function deleteUsageBySource(source: string): Promise<void> {
+export async function deleteUsageBySource(db: Db, source: string): Promise<void> {
   await db.execute(sql`DELETE FROM usage.records WHERE source = ${source}`)
   await db.execute(sql`DELETE FROM usage.sessions WHERE source = ${source}`)
 }
 
 /** Empties usage.records (and, by cascade, record_duplicates). Scratch databases only. */
-export async function deleteAllUsageRecords(): Promise<void> {
+export async function deleteAllUsageRecords(db: Db): Promise<void> {
   await db.execute(sql`DELETE FROM usage.records`)
   await db.execute(sql`DELETE FROM usage.sessions`)
 }
@@ -175,7 +183,7 @@ export interface SeedQuotaSample {
 const isoOrNull = (v: string | Date | null | undefined): string | null =>
   v === null || v === undefined ? null : iso(v)
 
-export async function seedQuotaSamples(samples: SeedQuotaSample[]): Promise<void> {
+export async function seedQuotaSamples(db: Db, samples: SeedQuotaSample[]): Promise<void> {
   for (const s of samples) {
     await db.execute(sql`
       INSERT INTO usage.quota_samples (
@@ -191,7 +199,7 @@ export async function seedQuotaSamples(samples: SeedQuotaSample[]): Promise<void
   }
 }
 
-export async function deleteQuotaSamples(accounts: string[]): Promise<void> {
+export async function deleteQuotaSamples(db: Db, accounts: string[]): Promise<void> {
   if (accounts.length === 0) return
   await db.execute(
     sql`DELETE FROM usage.quota_samples WHERE account IN (${sql.join(
@@ -211,7 +219,7 @@ export interface SeedAccountPick {
   machine: string
 }
 
-export async function seedAccountPicks(picks: SeedAccountPick[]): Promise<void> {
+export async function seedAccountPicks(db: Db, picks: SeedAccountPick[]): Promise<void> {
   for (const p of picks) {
     await db.execute(sql`
       INSERT INTO usage.account_picks (ts, lane, picked, reason, stale, snapshot, machine)
@@ -224,7 +232,7 @@ export async function seedAccountPicks(picks: SeedAccountPick[]): Promise<void> 
 }
 
 /** Deletes the picks whose lane starts with `lanePrefix`. */
-export async function deleteAccountPicksByLane(lanePrefix: string): Promise<void> {
+export async function deleteAccountPicksByLane(db: Db, lanePrefix: string): Promise<void> {
   await db.execute(sql`DELETE FROM usage.account_picks WHERE starts_with(lane, ${lanePrefix})`)
 }
 
@@ -245,10 +253,13 @@ export interface SeedIuPortalTotal {
   fetched_at: string | Date
 }
 
-export async function seedIuPortal(report: {
-  costs?: SeedIuPortalCost[]
-  totals?: SeedIuPortalTotal[]
-}): Promise<void> {
+export async function seedIuPortal(
+  db: Db,
+  report: {
+    costs?: SeedIuPortalCost[]
+    totals?: SeedIuPortalTotal[]
+  },
+): Promise<void> {
   for (const c of report.costs ?? []) {
     await db.execute(sql`
       INSERT INTO usage.iu_portal_cost (iu_key, day, label, "row", model, cost_usd, fetched_at)
@@ -264,7 +275,7 @@ export async function seedIuPortal(report: {
   }
 }
 
-export async function deleteIuPortal(): Promise<void> {
+export async function deleteIuPortal(db: Db): Promise<void> {
   await db.execute(sql`DELETE FROM usage.iu_portal_cost`)
   await db.execute(sql`DELETE FROM usage.iu_portal_total`)
 }
@@ -286,7 +297,7 @@ export interface SeedGatewayRow {
   routeFallback?: string
 }
 
-export async function seedGatewayRows(rows: SeedGatewayRow[]): Promise<void> {
+export async function seedGatewayRows(db: Db, rows: SeedGatewayRow[]): Promise<void> {
   for (const r of rows) {
     const detail = {
       caller: 'agw',
@@ -320,7 +331,7 @@ export interface SeedCreditCycle {
   closed_at?: string | Date | null
 }
 
-export async function seedCreditCycles(cycles: SeedCreditCycle[]): Promise<void> {
+export async function seedCreditCycles(db: Db, cycles: SeedCreditCycle[]): Promise<void> {
   for (const c of cycles) {
     await db.execute(sql`
       INSERT INTO usage.credit_cycles (account, cycle_start, cycle_end, grant_usd, metered_usd, reconciled_usd, unspent_usd, closed_at)
@@ -339,7 +350,7 @@ export interface SeedPlatformCost {
   refreshed_at: string | Date
 }
 
-export async function seedPlatformCost(rows: SeedPlatformCost[]): Promise<void> {
+export async function seedPlatformCost(db: Db, rows: SeedPlatformCost[]): Promise<void> {
   for (const r of rows) {
     await db.execute(sql`
       INSERT INTO usage.platform_cost (account, day, model, api_key_id, cost_usd, refreshed_at)
@@ -361,7 +372,7 @@ export interface SeedGatewayPick {
   request_id: string
 }
 
-export async function seedGatewayPicks(picks: SeedGatewayPick[]): Promise<void> {
+export async function seedGatewayPicks(db: Db, picks: SeedGatewayPick[]): Promise<void> {
   for (const p of picks) {
     await db.execute(sql`
       INSERT INTO usage.gateway_picks (ts, caller, session, picked, reason, machine, request_id)
@@ -372,13 +383,13 @@ export async function seedGatewayPicks(picks: SeedGatewayPick[]): Promise<void> 
 }
 
 /** Empties the credit tables the pace tests seed. Scratch databases only. */
-export async function deleteCreditFixtures(): Promise<void> {
+export async function deleteCreditFixtures(db: Db): Promise<void> {
   await db.execute(sql`DELETE FROM usage.credit_cycles`)
   await db.execute(sql`DELETE FROM usage.platform_cost`)
   await db.execute(sql`DELETE FROM usage.gateway_picks`)
 }
 
-export async function deleteGatewayPicksByMachine(machine: string): Promise<void> {
+export async function deleteGatewayPicksByMachine(db: Db, machine: string): Promise<void> {
   await db.execute(sql`DELETE FROM usage.gateway_picks WHERE machine = ${machine}`)
 }
 

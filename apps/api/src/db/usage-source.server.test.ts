@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeAll, afterEach } from 'bun:test'
+import { describe, it, expect, afterEach } from 'bun:test'
+import { useServerDatabase } from '../test/server-database.js'
 import { sql } from 'drizzle-orm'
-import { db, runMigrations } from '../test/usage-db.js'
 import { USAGE_ROWS } from '../lib/usage-source.js'
 import {
   deleteUsageBySource,
@@ -13,13 +13,11 @@ import {
 // usage queries speak (see the header of lib/usage-source.ts). Needs the usage schema, so it runs
 // in the scratch database of `bun test:api`, not in CI.
 
-beforeAll(async () => {
-  await runMigrations()
-})
+const db = useServerDatabase()
 
 const SOURCE = 'projection-test'
 afterEach(async () => {
-  await deleteUsageBySource(SOURCE)
+  await deleteUsageBySource(db, SOURCE)
 })
 
 const base = (id: string, over: Partial<SeedRecord> = {}): SeedRecord => ({
@@ -53,7 +51,7 @@ async function project(): Promise<Record<string, Projected>> {
 
 describe('USAGE_ROWS projection', () => {
   it('maps billing: api_key with a key is iu, without one openrouter, max and unknown as stored', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       base('max', { account: 'me' }),
       base('iu', { billing: 'iu', iu_key: 'athena-team' }),
       base('or', { billing: 'openrouter' }),
@@ -67,7 +65,7 @@ describe('USAGE_ROWS projection', () => {
   })
 
   it('projects usage.records_unique.tool as sub_tool: the canonical vocabulary, no step or angle suffix', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       base('step', { sub_tool: 'review:adversary' }),
       base('angle', { sub_tool: 'review:angle:senior-dev' }),
       base('ocr', { lane: 'agw_workflow', lane_detail: { workflow: 'review_ocr' } }),
@@ -99,7 +97,7 @@ describe('USAGE_ROWS projection', () => {
   })
 
   it('names a worker row by its factory role when that is reviewer or deep, else worker', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       base('reviewer', { lane: 'worker', lane_detail: { role: 'reviewer' } }),
       base('deep', { lane: 'fan_worker', lane_detail: { role: 'deep' } }),
       base('mech', { lane: 'worker', lane_detail: { role: 'mechanical' } }),
@@ -121,7 +119,7 @@ describe('USAGE_ROWS projection', () => {
   })
 
   it('takes the project from repo (iu/ prefix dropped), else NULL, never project_raw', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       base('repo', { repo: 'argo', project_raw: '/Users/x/SourceRoot/argo/apps/api' }),
       base('iu-repo', { repo: 'iu/portal', project_raw: '/Users/x/IuRoot/portal' }),
       base('bare', { repo: null, project_raw: 'hermes-agent' }),
@@ -145,7 +143,7 @@ describe('USAGE_ROWS projection', () => {
   })
 
   it('renames the model columns, sums both cache writes and returns the cost as a number', async () => {
-    await seedUsageRecords([
+    await seedUsageRecords(db, [
       base('tok', {
         model: 'Claude-Sonnet-5[1m]',
         model_norm: 'claude-sonnet-5',
@@ -162,12 +160,12 @@ describe('USAGE_ROWS projection', () => {
   })
 
   it('leaves out the rows marked as duplicates', async () => {
-    const [kept, copy, other] = await seedUsageRecords([
+    const [kept, copy, other] = await seedUsageRecords(db, [
       base('kept', { source_id: 'kept', cost_usd: 2 }),
       base('copy', { cost_usd: 2 }),
       base('other', { cost_usd: 3 }),
     ])
-    await markUsageDuplicate(copy as number, kept as number)
+    await markUsageDuplicate(db, copy as number, kept as number)
     expect(other).toBeDefined()
     expect(Object.keys(await project()).toSorted()).toEqual(['kept', 'other'])
   })
