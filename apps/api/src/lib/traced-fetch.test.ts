@@ -1,32 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { type Span, SpanStatusCode } from '@opentelemetry/api'
-import {
-  BasicTracerProvider,
-  InMemorySpanExporter,
-  type ReadableSpan,
-  SimpleSpanProcessor,
-} from '@opentelemetry/sdk-trace-base'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
+import { type Span, SpanStatusCode } from 'basalt-server/telemetry'
 import { tracer } from '../telemetry.js'
+import { recordSpans, type RecordedSpan } from '../test/recording-spans.js'
 import { tracedFetch } from './traced-fetch.js'
 
-// Every span `tracedFetch` opens goes to a tracer of this file's own provider, wired to an in-memory exporter. A global
-// provider would be first-come across the test files of one bun process: a file that imports the app registers one
-// first, in whatever order the platform lists the files, and `../telemetry.js`'s `tracer` keeps the delegate it
-// resolved. So the one method `tracedFetch` calls on it is replaced for the time of this file.
-const exporter = new InMemorySpanExporter()
-const own = new BasicTracerProvider({
-  spanProcessors: [new SimpleSpanProcessor(exporter)],
-}).getTracer('traced-fetch.test')
-let spanSpy: ReturnType<typeof spyOn>
+// Every span `tracedFetch` opens is recorded by a double that replaces `startActiveSpan` on the tracer it holds.
+const recorder = recordSpans(tracer)
 
 beforeEach(() => {
-  exporter.reset()
-  spanSpy = spyOn(tracer, 'startActiveSpan').mockImplementation(
-    own.startActiveSpan.bind(own) as never,
-  )
+  recorder.reset()
+  recorder.install()
 })
 
-afterEach(() => spanSpy.mockRestore())
+afterEach(() => recorder.restore())
 
 const originalFetch = globalThis.fetch
 
@@ -72,9 +58,8 @@ function spyEnd(span: Span): { calls: () => number } {
   return { calls: () => count }
 }
 
-function findExported(span: Span): ReadableSpan | undefined {
-  const ctx = span.spanContext()
-  return exporter.getFinishedSpans().find((s) => s.spanContext().spanId === ctx.spanId)
+function findExported(span: Span): RecordedSpan | undefined {
+  return recorder.of(span)
 }
 
 async function drain(stream: ReadableStream<Uint8Array>): Promise<void> {
@@ -421,7 +406,7 @@ describe('tracedFetch', () => {
     // Recover the span via a second onSpan-free call is not possible here, so
     // assert via the exporter directly: exactly one finished span, carrying
     // both the caller-supplied and the mid-stream attribute.
-    const [exported] = exporter.getFinishedSpans()
+    const [exported] = recorder.finished()
     expect(exported?.attributes['argo.hermes.thread_id']).toBe('thr_1')
     expect(exported?.attributes['argo.hermes.stream_id']).toBe('strm_1')
     expect(exported?.attributes['argo.hermes.run_id']).toBe('run_42')

@@ -1,7 +1,6 @@
-import { trace, SpanStatusCode } from '@opentelemetry/api'
-import { Elysia } from 'elysia'
+import { trace } from 'basalt-server/telemetry'
+import { Elysia, ElysiaCustomStatusResponse, StatusMap } from 'elysia'
 import { z } from 'zod'
-import { opentelemetry } from '@elysiajs/opentelemetry'
 import { openapi } from '@elysiajs/openapi'
 import { cors } from '@elysiajs/cors'
 import type { AppDeps } from './ports/deps.js'
@@ -22,8 +21,18 @@ import { relaysRoutes } from './routes/relays.js'
 import { createMailRoutes } from './routes/mail.js'
 import { goneRoutes } from './routes/gone.js'
 import { createAuthGuard } from './lib/auth-guard.js'
+import { requestSpan } from './lib/request-span.js'
 import { shouldTraceRequest } from './lib/trace-filter.js'
-import { captureResponseStatus, noteErrorStatus } from './lib/server-span-status.js'
+
+/** The status an error is answered with: a `status()` thrown, the one `set.status` holds, else 500. */
+function answeredStatus(
+  error: unknown,
+  setStatus: number | keyof typeof StatusMap | undefined,
+): number {
+  if (error instanceof ElysiaCustomStatusResponse) return Number(error.code)
+  if (typeof setStatus === 'string') return StatusMap[setStatus]
+  return setStatus ?? 500
+}
 
 /**
  * The composition of the Elysia app: plugins, the discovery root and every route, in the order production
@@ -31,23 +40,15 @@ import { captureResponseStatus, noteErrorStatus } from './lib/server-span-status
  * ports/fakes.ts); it reads no environment variable, listens on nothing and starts nothing.
  */
 export function createApp(deps: AppDeps) {
-  // The plugin adds no route types, so both branches are a plain Elysia: a union here would multiply
-  // through every `.use()` below.
-  const tracing: Elysia = deps.telemetry
-    ? opentelemetry({ ...deps.telemetry, checkIfShouldTrace: shouldTraceRequest })
-    : new Elysia()
-
   return (
     new Elysia()
-      // Before the opentelemetry plugin, so it runs inside it (see captureResponseStatus).
-      .wrap(captureResponseStatus)
-      .use(tracing)
-      .onError(({ error, request, set }) => {
-        noteErrorStatus(request, error, set.status)
-        const span = trace.getActiveSpan()
-        if (span) {
-          span.recordException(error as Error)
-          span.setStatus({ code: SpanStatusCode.ERROR, message: String(error as unknown) })
+      // First: one server span per request, named by method and route template, with the status. It records
+      // nothing a client sent, and does nothing until index.ts has started the telemetry.
+      .use(requestSpan({ shouldTrace: shouldTraceRequest }))
+      .onError(({ error, set }) => {
+        // The span ends Error from a 500 answer on; this adds what threw.
+        if (answeredStatus(error, set.status) >= 500) {
+          trace.getActiveSpan()?.recordException(error as Error)
         }
       })
       .use(

@@ -24,6 +24,9 @@
     <string>__HOME__</string>
     <key>NODE_ENV</key>
     <string>production</string>
+    <!-- The telemetry's deployment.environment.name; prod needs GIT_SHA to be a commit. -->
+    <key>APP_ENV</key>
+    <string>prod</string>
     <key>PORT</key>
     <string>7737</string>
     <key>HOST</key>
@@ -41,8 +44,6 @@
     <string>true</string>
     <key>OTEL_SERVICE_NAME</key>
     <string>argo-api</string>
-    <key>OTEL_SERVICE_VERSION</key>
-    <string>__SHA__</string>
     <key>OTEL_HOST_NAME</key>
     <string>mini</string>
     <!-- ClickStack's ClickHouse HTTP interface over the tailnet (MagicDNS name of the VPS), read-only user argo_ro: the Line page. -->

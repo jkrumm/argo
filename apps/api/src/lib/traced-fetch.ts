@@ -1,4 +1,4 @@
-import { context, propagation, SpanKind, SpanStatusCode, type Span } from '@opentelemetry/api'
+import { context, propagation, SpanKind, SpanStatusCode, type Span } from 'basalt-server/telemetry'
 import { tracer } from '../telemetry.js'
 
 /**
@@ -159,7 +159,8 @@ export async function tracedFetch(
       kind: SpanKind.CLIENT,
       attributes: {
         'http.request.method': method,
-        'url.full': url.href,
+        // No query or fragment: it can carry a credential.
+        'url.full': `${url.origin}${url.pathname}`,
         'server.address': url.hostname,
         'url.scheme': url.protocol.replace(':', ''),
         ...traceOptions?.attributes,

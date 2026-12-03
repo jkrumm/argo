@@ -33,7 +33,7 @@
  * refresh hourly upstream anyway, so anything tighter buys nothing.
  */
 
-import { SpanKind, SpanStatusCode, type AttributeValue } from '@opentelemetry/api'
+import { SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
 import { tracedFetch, type TraceOptions } from '../lib/traced-fetch.js'
 import { log, tracer } from '../telemetry.js'
 
@@ -246,7 +246,7 @@ function mergeCloud(icon: CloudSeries | null, global: CloudSeries | null): Cloud
 
 // ── Fetch ────────────────────────────────────────────────────────────────
 
-function toAttributeValue(error: unknown): AttributeValue {
+function toAttributeValue(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 

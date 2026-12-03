@@ -1,24 +1,34 @@
+import { createLifecycle } from 'basalt-server/lifecycle'
+import { startTelemetry } from 'basalt-server/telemetry'
 import { createApp } from './app.js'
 import type { App } from './app.types.js'
 import { composeApi } from './compose.js'
 import { runMigrations } from './db/index.js'
-import { parseEnv } from './env.js'
-import { bootOrExit, createShutdown } from './lib/lifecycle.js'
+import { parseEnv, type Config } from './env.js'
+import { parseOtlpHeaders } from './otlp-headers.js'
 import { createDashboardHandler } from './serve-dashboard.js'
-import { log, startTelemetry } from './telemetry.js'
 
 export type { App }
 export type { HorizonResponse, VisibilityResponse } from './routes/astro.js'
 
-// The one read of the process environment. The order below is fixed: environment, telemetry, migration,
-// composition, listen, jobs.
-const config = parseEnv(process.env)
-const telemetry = startTelemetry(config)
+// The first line: basalt-server owns the signals, a failed boot step (exit 1) and `/health`. The boot order below is
+// fixed: environment, telemetry, migration, composition, listen, jobs.
+const lifecycle = createLifecycle({ version: process.env['GIT_SHA'] })
 
-// At run time a rejected promise nobody awaits must not take the process down (launchd would crash-loop it).
-// A failed boot is not covered by this: `bootOrExit` ends the process.
-process.on('unhandledRejection', (reason) => log.error('unhandled rejection', reason))
-process.on('uncaughtException', (err) => log.error('uncaught exception', err))
+// The one read of the process environment.
+const config = await lifecycle.boot('environment', () => parseEnv(process.env))
+
+await lifecycle.boot('telemetry', () =>
+  startTelemetry({
+    serviceName: config.OTEL_SERVICE_NAME,
+    namespace: 'argo',
+    appEnv: config.APP_ENV,
+    gitSha: config.GIT_SHA,
+    hostName: config.OTEL_HOST_NAME,
+    endpoint: config.OTEL_EXPORTER_OTLP_ENDPOINT,
+    headers: Object.fromEntries(parseOtlpHeaders(config.OTEL_EXPORTER_OTLP_HEADERS)),
+  }),
+)
 
 const listenOptions = {
   port: config.PORT,
@@ -32,16 +42,16 @@ const listenOptions = {
   maxRequestBodySize: 8 * 1024 * 1024,
 }
 
-function listen(app: App) {
-  if (config.DASHBOARD_DIR) {
+function listen(app: App, serverConfig: Config) {
+  if (serverConfig.DASHBOARD_DIR) {
     // Native runtime: one process serves the SPA, `/api/*` and the OTLP relay (see serve-dashboard.ts).
     app.compile()
     return Bun.serve({
       ...listenOptions,
       fetch: createDashboardHandler(app, {
-        dir: config.DASHBOARD_DIR,
-        otlpEndpoint: config.OTEL_EXPORTER_OTLP_ENDPOINT,
-        otlpHeaders: config.OTEL_EXPORTER_OTLP_HEADERS,
+        dir: serverConfig.DASHBOARD_DIR,
+        otlpEndpoint: serverConfig.OTEL_EXPORTER_OTLP_ENDPOINT,
+        otlpHeaders: serverConfig.OTEL_EXPORTER_OTLP_HEADERS,
       }),
     })
   }
@@ -50,30 +60,10 @@ function listen(app: App) {
   return app.server
 }
 
-const booted = await bootOrExit(
-  async () => {
-    await runMigrations(config.DATABASE_URL)
-    const api = composeApi(config, { telemetry: telemetry.traces })
-    const server = listen(createApp(api.deps))
-    api.jobs.start()
-    return { server, api }
-  },
-  { flushTelemetry: telemetry.flush, exit: (code) => process.exit(code), log },
-)
+await lifecycle.boot('migrations', () => runMigrations(config.DATABASE_URL))
+const api = await lifecycle.boot('composition', () => composeApi(config))
+await lifecycle.boot('listener', () => listen(createApp(api.deps), config))
+await lifecycle.boot('schedules', () => api.jobs.start())
 
-if (booted) {
-  // eslint-disable-next-line no-console
-  console.log(`api running on port ${config.PORT}`)
-
-  const shutdown = createShutdown({
-    server: booted.server,
-    stopCrons: booted.api.jobs.stopCrons,
-    stopUptimeKuma: booted.api.jobs.stopUptimeKuma,
-    flushTelemetry: telemetry.flush,
-    closeDatabase: booted.api.release.closeDatabase,
-    exit: (code) => process.exit(code),
-    log,
-  })
-  process.on('SIGINT', () => void shutdown('SIGINT'))
-  process.on('SIGTERM', () => void shutdown('SIGTERM'))
-}
+// eslint-disable-next-line no-console
+console.log(`api running on port ${config.PORT}`)

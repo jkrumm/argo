@@ -9,7 +9,7 @@ describe('Env', () => {
     })
     expect(parsed.DATABASE_URL).toBe('postgres://argo:pw@localhost:5432/argo')
     expect(parsed.API_SECRET).toBe('test-secret')
-    expect(parsed.NODE_ENV).toBe('development')
+    expect(parsed.APP_ENV).toBe('dev')
     expect(parsed.OTEL_SERVICE_NAME).toBe('argo-api')
     expect(parsed.GARMIN_BACKFILL_DAYS).toBe(7)
   })
@@ -19,6 +19,12 @@ describe('Env', () => {
     expect(parsed.API_SECRET).toBe('given')
     expect(parsed.GIT_SHA).toBe('unknown')
     expect(parseEnv({ DATABASE_URL: 'x', API_SECRET: 'x', GIT_SHA: 'abc' }).GIT_SHA).toBe('abc')
+  })
+
+  it('takes APP_ENV prod or dev and nothing else', () => {
+    const required = { DATABASE_URL: 'x', API_SECRET: 'x' }
+    expect(parseEnv({ ...required, APP_ENV: 'prod' }).APP_ENV).toBe('prod')
+    expect(() => parseEnv({ ...required, APP_ENV: 'production' })).toThrow()
   })
 
   it('throws when required fields are missing', () => {

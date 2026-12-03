@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
 const EnvShape = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // 'prod' or 'dev', the `deployment.environment.name` of every signal (the plist sets prod); prod needs GIT_SHA to be a commit.
+  APP_ENV: z.enum(['prod', 'dev']).default('dev'),
   // HTTP listen port. Defaults to 4000 (prod). Local dev overrides to 4040 via
   // apps/api/.env.local.tpl so a local run never collides with another :4000.
   PORT: z.coerce.number().int().default(4000),
@@ -14,7 +15,8 @@ const EnvShape = z.object({
   // Empty (the default) = API only, routes at the root.
   DASHBOARD_DIR: z.string().default(''),
   // 'true' / 'false' only: z.coerce.boolean() would turn 'false' into true.
-  // The commit the release was built from (the LaunchAgent plist sets it); `GET /health` answers it.
+  // The commit the release was built from (the LaunchAgent plist sets it): `GET /health` answers it as `version`, and the
+  // telemetry's `service.version` is its first seven characters.
   GIT_SHA: z.string().default('unknown'),
   CRONS_ENABLED: z
     .enum(['true', 'false'])
@@ -23,10 +25,9 @@ const EnvShape = z.object({
   DATABASE_URL: z.string().min(1),
   API_SECRET: z.string().min(1),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().default('http://127.0.0.1:4318'),
-  // The exporters read this themselves (`authorization=<ingestion key>`); the dashboard's OTLP relay reuses it.
+  // `authorization=<ingestion key>`: sent with every export (index.ts parses it) and by the dashboard's OTLP relay.
   OTEL_EXPORTER_OTLP_HEADERS: z.string().default(''),
   OTEL_SERVICE_NAME: z.string().default('argo-api'),
-  OTEL_SERVICE_VERSION: z.string().default('0.0.0'),
   // The machine this process runs on (`host.name`, contract: vps docs/observability.md). Unset = no host.name.
   OTEL_HOST_NAME: z.string().default(''),
   UPTIME_KUMA_URL: z.string().default(''),

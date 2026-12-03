@@ -1,5 +1,6 @@
 import { realpath, stat } from 'node:fs/promises'
 import { basename, extname, resolve, sep } from 'node:path'
+import { parseOtlpHeaders } from './otlp-headers.js'
 
 const API_PREFIX = '/api'
 const RELAY_PATHS: ReadonlySet<string> = new Set(['/v1/traces', '/v1/logs'])
@@ -105,25 +106,6 @@ async function serveStatic(root: string, request: Request, urlPath: string): Pro
   const index = await realFileInside(root, resolve(root, 'index.html'))
   if (!index) return notFound()
   return fileResponse(request.method, index, CACHE_REVALIDATE)
-}
-
-/** Parses the OTLP exporter header list (`k=v,k2=v2`, values percent-encoded); malformed pairs are skipped. */
-function parseOtlpHeaders(raw: string): Array<[string, string]> {
-  const pairs: Array<[string, string]> = []
-  for (const part of raw.split(',')) {
-    const separator = part.indexOf('=')
-    if (separator < 1) continue
-    const name = part.slice(0, separator).trim()
-    const rawValue = part.slice(separator + 1).trim()
-    let value = rawValue
-    try {
-      value = decodeURIComponent(rawValue)
-    } catch {
-      // not percent-encoded after all: use it as written
-    }
-    if (name !== '') pairs.push([name, value])
-  }
-  return pairs
 }
 
 /**

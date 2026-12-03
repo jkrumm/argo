@@ -1,20 +1,20 @@
 import type { CatchCallbackFn } from 'croner'
-import { context, ROOT_CONTEXT, SpanKind, SpanStatusCode } from '@opentelemetry/api'
+import { context, SpanKind, SpanStatusCode, trace } from 'basalt-server/telemetry'
 import { log, tracer } from '../telemetry.js'
 
 /** Every cron schedule is read in this zone (croner would otherwise use the process-local one). */
 export const CRON_TIMEZONE = 'Europe/Berlin'
 
 /**
- * Wrap a cron tick in a fresh root span. Detaches from any ambient context
- * via ROOT_CONTEXT so each tick stands alone in the trace tree.
+ * Wrap a cron tick in a fresh root span. Detaches from the ambient span so
+ * each tick stands alone in the trace tree.
  */
 export async function tracedTick(
   name: string,
   attributes: Record<string, string>,
   fn: () => Promise<unknown>,
 ): Promise<void> {
-  await context.with(ROOT_CONTEXT, () =>
+  await context.with(trace.deleteSpan(context.active()), () =>
     tracer.startActiveSpan(name, { kind: SpanKind.INTERNAL, attributes }, async (span) => {
       try {
         await fn()

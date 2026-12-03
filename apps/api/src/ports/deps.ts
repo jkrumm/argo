@@ -3,7 +3,7 @@ import type { Config } from '../env.js'
 import type { AstroPorts } from './astro.js'
 import type { MailPorts } from './mail.js'
 import type { ProductivityPorts } from './productivity.js'
-import type { log, TelemetryConfig } from '../telemetry.js'
+import type { log } from '../telemetry.js'
 import type { GarminHealthPorts } from './garmin.js'
 import type { OpsPorts } from './ops.js'
 import type { ReadingPorts } from './reading.js'
@@ -22,8 +22,6 @@ export type CoreDeps = {
   db: Db
   clock: Clock
   log: Logger
-  /** Unset: no request spans (tests, the spec build). */
-  telemetry?: TelemetryConfig | undefined
 }
 
 /** Everything `createApp` takes. A group adds its ports: `CoreDeps & StrengthPorts & …` (apps/api/AGENTS.md). */

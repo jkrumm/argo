@@ -134,21 +134,6 @@ describe('/api prefix', () => {
     expect(res.status).toBe(404)
     expect(await res.text()).not.toContain('<title>argo</title>')
   })
-
-  it('traces the real app under the stripped path', async () => {
-    const probe = Bun.spawn(['bun', 'run', 'src/test/serve-dashboard-trace-probe.ts'], {
-      cwd: join(import.meta.dir, '..'),
-      stdout: 'pipe',
-      stderr: 'ignore',
-    })
-    const out = await new Response(probe.stdout).text()
-    await probe.exited
-    const line = out.trim().split('\n').at(-1) ?? ''
-    const { status, paths } = JSON.parse(line) as { status: number; paths: string[] }
-    expect(status).toBe(401)
-    expect(paths).toContain('/workouts')
-    expect(paths.some((path) => path.startsWith('/api'))).toBe(false)
-  })
 })
 
 describe('static files', () => {

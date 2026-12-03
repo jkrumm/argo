@@ -17,13 +17,13 @@ import type { Config } from './env.js'
 import { createPaperFromConfig } from './lib/paper.js'
 import { composeReading } from './lib/reading-jobs.js'
 import type { AppDeps } from './ports/deps.js'
-import { log, type TelemetryConfig } from './telemetry.js'
+import { log } from './telemetry.js'
 
 /**
  * Builds the real adapters: the deps of `createApp`, the background jobs (started by index.ts once the
  * listener is up) and what to release at shutdown. A group adds one line to `deps` for its ports.
  */
-export function composeApi(config: Config, { telemetry }: { telemetry: TelemetryConfig }) {
+export function composeApi(config: Config) {
   const database = createDb(config.DATABASE_URL)
   adoptDatabase(database)
 
@@ -49,7 +49,6 @@ export function composeApi(config: Config, { telemetry }: { telemetry: Telemetry
     log,
     astro: createAstroSources(config),
     usage: createUsageSource(database.db),
-    telemetry,
     clickhouse: createClickHouse({
       url: config.CLICKHOUSE_URL,
       user: config.CLICKHOUSE_USER,

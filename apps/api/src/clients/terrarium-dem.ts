@@ -39,7 +39,7 @@
  *     Lorenz atlas's 24 h, which tracks an annually revised dataset.
  */
 
-import { SpanKind, SpanStatusCode, type AttributeValue } from '@opentelemetry/api'
+import { SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
 import { decodePng } from '../lib/png-decode.js'
 import { latToTileY, lonToTileX } from '../lib/lp-tile.js'
 import {
@@ -104,7 +104,7 @@ export function clearTerrariumCache(): void {
   cache.clear()
 }
 
-function toAttributeValue(error: unknown): AttributeValue {
+function toAttributeValue(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
