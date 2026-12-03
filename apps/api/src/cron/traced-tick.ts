@@ -1,5 +1,5 @@
 import type { CatchCallbackFn } from 'croner'
-import { context, SpanKind, SpanStatusCode, trace } from 'basalt-server/telemetry'
+import { context, ROOT_CONTEXT, SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
 import { log, tracer } from '../telemetry.js'
 
 /** Every cron schedule is read in this zone (croner would otherwise use the process-local one). */
@@ -14,7 +14,7 @@ export async function tracedTick(
   attributes: Record<string, string>,
   fn: () => Promise<unknown>,
 ): Promise<void> {
-  await context.with(trace.deleteSpan(context.active()), () =>
+  await context.with(ROOT_CONTEXT, () =>
     tracer.startActiveSpan(name, { kind: SpanKind.INTERNAL, attributes }, async (span) => {
       try {
         await fn()

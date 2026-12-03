@@ -1,17 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { SpanStatusCode } from 'basalt-server/telemetry'
+import { recordingTelemetry } from 'basalt-server/test'
 import { Elysia, status } from 'elysia'
-import { tracer } from '../telemetry.js'
-import { recordSpans } from '../test/recording-spans.js'
 import { requestSpan } from './request-span.js'
 import { shouldTraceRequest } from './trace-filter.js'
 
-const recorder = recordSpans(tracer)
+let telemetry: ReturnType<typeof recordingTelemetry>
 beforeEach(() => {
-  recorder.reset()
-  recorder.install()
+  telemetry = recordingTelemetry()
 })
-afterEach(() => recorder.restore())
+afterEach(() => telemetry.stop())
 
 const app = new Elysia()
   .use(requestSpan({ shouldTrace: shouldTraceRequest }))
@@ -34,28 +32,28 @@ async function call(path: string, headers: Record<string, string> = {}) {
 describe('requestSpan', () => {
   it('names the span by method and route template and records the status', async () => {
     expect(await call('/items/secret-id?token=abc')).toBe(200)
-    const [span] = recorder.finished()
+    const [span] = telemetry.spans
     expect(span?.name).toBe('GET /items/:id')
     expect(span?.attributes).toEqual({
       'http.request.method': 'GET',
       'http.route': '/items/:id',
       'http.response.status_code': 200,
     })
-    expect(span?.ended).toBe(1)
   })
 
   it('records nothing a client sent', async () => {
     await call('/ok?token=abc', { authorization: 'Bearer secret', cookie: 'a=b' })
-    expect(JSON.stringify(recorder.finished())).not.toMatch(/secret|token|abc|cookie/)
+    expect(JSON.stringify(telemetry.spans)).not.toMatch(/secret|token|abc|cookie/)
   })
 
   it('ends Error from a 500 answer on and never below', async () => {
     expect(await call('/boom')).toBe(500)
     expect(await call('/unavailable')).toBe(503)
     expect(await call('/missing')).toBe(404)
-    const codes = recorder
-      .finished()
-      .map((span) => [span.attributes['http.response.status_code'], span.status.code])
+    const codes = telemetry.spans.map((span) => [
+      span.attributes['http.response.status_code'],
+      span.status.code,
+    ])
     expect(codes).toEqual([
       [500, SpanStatusCode.ERROR],
       [503, SpanStatusCode.ERROR],
@@ -65,12 +63,12 @@ describe('requestSpan', () => {
 
   it('names an unmatched request by its method alone', async () => {
     expect(await call('/nope/123')).toBe(404)
-    expect(recorder.finished()[0]?.name).toBe('GET')
+    expect(telemetry.spans[0]?.name).toBe('GET')
   })
 
   it('opens no span for the probe and the finance relay', async () => {
     await call('/health')
     await call('/finance/status')
-    expect(recorder.finished()).toEqual([])
+    expect(telemetry.spans).toEqual([])
   })
 })

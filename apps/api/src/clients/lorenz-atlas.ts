@@ -32,7 +32,7 @@
  * §1.3).
  */
 
-import { SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
+import { type AttributeValue, SpanKind, SpanStatusCode } from 'basalt-server/telemetry'
 import { createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import { tracedFetch } from '../lib/traced-fetch.js'
@@ -194,7 +194,7 @@ export function clearLorenzAtlasCache(): void {
 
 // ── Tiles ────────────────────────────────────────────────────────────────
 
-function toAttributeValue(error: unknown): string {
+function toAttributeValue(error: unknown): AttributeValue {
   return error instanceof Error ? error.message : String(error)
 }
 

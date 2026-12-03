@@ -42,7 +42,7 @@ Tests live alongside source files as `*.test.ts`:
 - `src/routes/finance.test.ts` — `/finance/*` relay (`createApp` over `clients/finance-service.ts`) against a fake `fin serve` (no DB; in `make check`): status passthrough, 423/401/429/409, 503 on a dead service, and that the vault key never reaches logs or span attributes
 - `src/routes/paper.test.ts` — `/paper/*` against a fake `hc` around a fake `paper` executable (no DB; in `make check`): refusal, timeout, unparseable output, core down, path escape, no scan or print without its POST (`docs/api/paper.md`)
 - `src/routes/models.test.ts` — `GET /models/efficiency` relay against a fake modelpick server (no DB; in `make check`): bearer guard, no bearer forwarded, status passthrough, 503 on a dead service
-- `src/serve-dashboard.test.ts`, `src/otlp-headers.test.ts` — native runtime serving + OTLP auth (no DB)
+- `src/serve-dashboard.test.ts` — native runtime serving + OTLP auth (no DB)
 - `src/routes/walking-pad.test.ts` — `/walking-pad/*` on `createApp(fakeDeps)` with a stub session store and the in-memory live store (no DB; in `make check`); `walking-pad.server.test.ts` is the same routes on the real store, the daemon's contract: idempotent POST on `uuid`, delete, paged reconcile read, windowed reads, live
 - `src/routes/openapi-auth.test.ts` — walks `/openapi/json` and asserts every non-public path answers 401 without a bearer (no DB; add a new public route to its `PUBLIC` set only on purpose)
 - `src/routes/workouts.summary.server.test.ts` — integration: strength summary endpoint

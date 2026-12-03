@@ -1,11 +1,10 @@
 import { createLifecycle, drainListener } from 'basalt-server/lifecycle'
-import { startTelemetry } from 'basalt-server/telemetry'
+import { parseOtlpHeaders, startTelemetry } from 'basalt-server/telemetry'
 import { createApp } from './app.js'
 import type { App } from './app.types.js'
 import { composeApi } from './compose.js'
 import { runMigrations } from './db/index.js'
 import { parseEnv, type Config } from './env.js'
-import { parseOtlpHeaders } from './otlp-headers.js'
 import { createDashboardHandler } from './serve-dashboard.js'
 
 export type { App }
@@ -26,7 +25,7 @@ const telemetry = await lifecycle.boot('telemetry', () =>
     gitSha: config.GIT_SHA,
     hostName: config.OTEL_HOST_NAME,
     endpoint: config.OTEL_EXPORTER_OTLP_ENDPOINT,
-    headers: Object.fromEntries(parseOtlpHeaders(config.OTEL_EXPORTER_OTLP_HEADERS)),
+    headers: parseOtlpHeaders(config.OTEL_EXPORTER_OTLP_HEADERS),
   }),
 )
 

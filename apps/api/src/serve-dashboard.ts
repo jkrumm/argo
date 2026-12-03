@@ -1,6 +1,6 @@
 import { realpath, stat } from 'node:fs/promises'
 import { basename, extname, resolve, sep } from 'node:path'
-import { parseOtlpHeaders } from './otlp-headers.js'
+import { parseOtlpHeaders } from 'basalt-server/telemetry'
 
 const API_PREFIX = '/api'
 const RELAY_PATHS: ReadonlySet<string> = new Set(['/v1/traces', '/v1/logs'])
@@ -162,7 +162,7 @@ async function relayOtlp(
   request: Request,
   urlPath: string,
   reportFailure: ReportFailure,
-  upstreamHeaders: ReadonlyArray<[string, string]>,
+  upstreamHeaders: Readonly<Record<string, string>>,
   timeoutMs: number,
 ): Promise<Response> {
   // One deadline for the whole request, started before the body read.
@@ -174,7 +174,7 @@ async function relayOtlp(
     const value = request.headers.get(name)
     if (value !== null) headers.set(name, value)
   }
-  for (const [name, value] of upstreamHeaders) headers.set(name, value)
+  for (const [name, value] of Object.entries(upstreamHeaders)) headers.set(name, value)
 
   let body: ArrayBuffer | null
   try {

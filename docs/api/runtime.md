@@ -26,7 +26,7 @@ All env vars are validated at startup via Zod in `src/env.ts`. Missing required 
 
 ## Native runtime (mini)
 
-One Bun process on `127.0.0.1:7737` behind a path-agnostic reverse proxy (tailscale serve / Caddy). Env: `HOST` (listen address; unset it is `127.0.0.1` when `DASHBOARD_DIR` is set and `0.0.0.0` otherwise, an explicit value wins), `DASHBOARD_DIR` (built SPA directory; empty = feature off, API at the root as on Docker), `CRONS_ENABLED` (`true`/`false` strings only, default `true`; `false` skips `startCronJobs()`, `uptimeKumaClient.start()` stays on). Crons are off on the mini until the cutover wave. Outgoing OTLP auth: `src/index.ts` hands `OTEL_EXPORTER_OTLP_HEADERS` (`authorization=<ingestion key>`) to `startTelemetry` through `src/otlp-headers.ts` (pinned by `src/otlp-headers.test.ts`); the relay below sends the same.
+One Bun process on `127.0.0.1:7737` behind a path-agnostic reverse proxy (tailscale serve / Caddy). Env: `HOST` (listen address; unset it is `127.0.0.1` when `DASHBOARD_DIR` is set and `0.0.0.0` otherwise, an explicit value wins), `DASHBOARD_DIR` (built SPA directory; empty = feature off, API at the root as on Docker), `CRONS_ENABLED` (`true`/`false` strings only, default `true`; `false` skips `startCronJobs()`, `uptimeKumaClient.start()` stays on). Crons are off on the mini until the cutover wave. Outgoing OTLP auth: `src/index.ts` hands `OTEL_EXPORTER_OTLP_HEADERS` (`authorization=<ingestion key>`) to `startTelemetry` through `parseOtlpHeaders` of `basalt-server/telemetry`, which throws on a malformed entry (the boot fails, naming the entry); the relay below sends the same.
 
 With `DASHBOARD_DIR` set, `index.ts` serves through `Bun.serve` with `createDashboardHandler` (`src/serve-dashboard.ts`) instead of `app.listen`; same `idleTimeout` 255 and 8 MB body cap. `index.ts` builds the app with `createApp(deps)` after the migration; the `App` type comes from `src/app.types.ts`. The handler does what nginx + Traefik did:
 
@@ -35,7 +35,7 @@ With `DASHBOARD_DIR` set, `index.ts` serves through `Bun.serve` with `createDash
 - GET/HEAD for a file under `DASHBOARD_DIR`: `/assets/*` is `public, max-age=31536000, immutable`; `index.html`, `sw.js`, `registerSW.js`, `site.webmanifest`, `workbox-*.js` are `no-cache`; the rest `public, max-age=3600`. Any other extension-less GET/HEAD falls back to `index.html` (`no-cache`); a missing file with an extension, and any non-GET/HEAD, is 404.
 - Traversal (`..`, encoded `%2e%2e`/`%2f`, absolute paths, NUL, bad escapes) is resolved against the directory and answered 404 when it leaves it. Files are served only when their `realpath` stays inside the real directory, so a symlink pointing out of it is 404.
 
-Tests: `src/serve-dashboard.test.ts` (runs the real `app`, no database), `src/otlp-headers.test.ts`, `src/env.test.ts`.
+Tests: `src/serve-dashboard.test.ts` (runs the real `app`, no database), `src/env.test.ts`.
 
 ## Boot and shutdown
 

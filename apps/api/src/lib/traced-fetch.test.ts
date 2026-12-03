@@ -1,19 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { type Span, SpanStatusCode } from 'basalt-server/telemetry'
-import { until } from 'basalt-server/test'
-import { tracer } from '../telemetry.js'
-import { recordSpans, type RecordedSpan } from '../test/recording-spans.js'
+import { recordingTelemetry, until } from 'basalt-server/test'
 import { tracedFetch } from './traced-fetch.js'
 
-// Every span `tracedFetch` opens is recorded by a double that replaces `startActiveSpan` on the tracer it holds.
-const recorder = recordSpans(tracer)
+// Every span `tracedFetch` opens lands in the recording: the test reads what the code emits, through the global providers.
+let telemetry: ReturnType<typeof recordingTelemetry>
 
 beforeEach(() => {
-  recorder.reset()
-  recorder.install()
+  telemetry = recordingTelemetry()
 })
 
-afterEach(() => recorder.restore())
+afterEach(() => telemetry.stop())
 
 const originalFetch = globalThis.fetch
 
@@ -59,8 +56,9 @@ function spyEnd(span: Span): { calls: () => number } {
   return { calls: () => count }
 }
 
-function findExported(span: Span): RecordedSpan | undefined {
-  return recorder.of(span)
+function findExported(span: Span) {
+  const { spanId } = span.spanContext()
+  return telemetry.spans.find((recorded) => recorded.spanId === spanId)
 }
 
 async function drain(stream: ReadableStream<Uint8Array>): Promise<void> {
@@ -399,7 +397,7 @@ describe('tracedFetch', () => {
     // Recover the span via a second onSpan-free call is not possible here, so
     // assert via the exporter directly: exactly one finished span, carrying
     // both the caller-supplied and the mid-stream attribute.
-    const [exported] = recorder.finished()
+    const [exported] = telemetry.spans
     expect(exported?.attributes['argo.hermes.thread_id']).toBe('thr_1')
     expect(exported?.attributes['argo.hermes.stream_id']).toBe('strm_1')
     expect(exported?.attributes['argo.hermes.run_id']).toBe('run_42')

@@ -328,7 +328,7 @@ describe('OTLP relay', () => {
     const handler = createDashboardHandler(app, {
       dir: sandbox,
       otlpEndpoint: `http://127.0.0.1:${upstream.port}`,
-      otlpHeaders: 'authorization=a%20b=c,malformed, =x',
+      otlpHeaders: 'authorization=a%20b=c,x-team=argo',
     })
     await handler(new Request('http://argo.test/v1/traces', { method: 'POST', body: '{}' }))
     expect(relayed.map((r) => r.headers['authorization'])).toEqual(['a b=c'])
