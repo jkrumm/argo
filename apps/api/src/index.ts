@@ -77,5 +77,4 @@ lifecycle.onDrain('listener', () => drainListener(server))
 lifecycle.onDrain('database', () => api.release.closeDatabase())
 lifecycle.onDrain('telemetry', () => telemetry.shutdown())
 
-// eslint-disable-next-line no-console
 console.log(`api running on port ${config.PORT}`)

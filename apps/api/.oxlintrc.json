@@ -1,0 +1,115 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["./node_modules/basalt-server/oxlint.json"],
+  "ignorePatterns": ["node_modules", "dist", "coverage", "src/generated/**"],
+  "rules": {
+    // The rules below were turned on by the shared base (type-aware, suspicious findings) and each fires
+    // too often or needs a fix that changes behaviour. Counts are from 2026-12-01; each is a signal on basalt-server.
+    "typescript/no-unsafe-type-assertion": "off", // 545
+    "unicorn/consistent-function-scoping": "off", // 157
+    "typescript/no-unnecessary-type-assertion": "off", // 128
+    "typescript/consistent-return": "off", // 30
+    "typescript/unbound-method": "off", // 30
+    "typescript/no-unnecessary-type-conversion": "off", // 22; the Number()/String() calls coerce Postgres numerics the types call numbers
+    "no-shadow": "off", // 11; a loop or callback variable named like a module-level one, mostly in tests
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "bun:sqlite",
+            "message": "Argo uses Postgres — import from drizzle-orm/postgres-js."
+          },
+          {
+            "name": "drizzle-orm/bun-sqlite",
+            "message": "Argo uses Postgres — import from drizzle-orm/postgres-js."
+          }
+        ],
+        "patterns": [
+          {
+            "regex": "^(elysia(/|$)|@elysia(js)?/)",
+            "message": "Elysia belongs to the edge: app.ts, routes/, test/ and the plugins of lib/ named in .oxlintrc.json."
+          },
+          {
+            "regex": "^@opentelemetry/",
+            "message": "Telemetry comes from basalt-server: import trace, metrics and logs from basalt-server/telemetry, not an @opentelemetry/* package."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/app.ts",
+        "src/routes/**",
+        "src/lib/auth-guard.ts",
+        "src/lib/request-span.ts",
+        "src/test/**"
+      ],
+      "rules": {
+        // An override replaces the rule's whole list: the telemetry ban and the SQLite ban stay.
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "bun:sqlite",
+                "message": "Argo uses Postgres — import from drizzle-orm/postgres-js."
+              },
+              {
+                "name": "drizzle-orm/bun-sqlite",
+                "message": "Argo uses Postgres — import from drizzle-orm/postgres-js."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^@opentelemetry/",
+                "message": "Telemetry comes from basalt-server: import trace, metrics and logs from basalt-server/telemetry, not an @opentelemetry/* package."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts"],
+      "rules": {
+        // An override replaces the rule's whole list: the telemetry ban and the SQLite ban stay.
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "bun:sqlite",
+                "message": "Argo uses Postgres — import from drizzle-orm/postgres-js."
+              },
+              {
+                "name": "drizzle-orm/bun-sqlite",
+                "message": "Argo uses Postgres — import from drizzle-orm/postgres-js."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^@opentelemetry/",
+                "message": "Telemetry comes from basalt-server: import trace, metrics and logs from basalt-server/telemetry, not an @opentelemetry/* package."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*.test.ts"],
+      "rules": {
+        // bun-types types `expect(...).rejects.x()` as void, so every awaited rejects assertion is flagged.
+        "typescript/await-thenable": "off"
+      }
+    },
+    {
+      // The logger path: it writes to the console and to the telemetry.
+      "files": ["src/telemetry.ts"],
+      "rules": { "no-console": "off" }
+    }
+  ]
+}

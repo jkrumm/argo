@@ -77,26 +77,6 @@
           }
         ]
       }
-    },
-    {
-      "files": ["apps/api/src/**"],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "paths": [
-              {
-                "name": "bun:sqlite",
-                "message": "Argo uses Postgres — import from drizzle-orm/postgres-js."
-              },
-              {
-                "name": "drizzle-orm/bun-sqlite",
-                "message": "Argo uses Postgres — import from drizzle-orm/postgres-js."
-              }
-            ]
-          }
-        ]
-      }
     }
   ]
 }
