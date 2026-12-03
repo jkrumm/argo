@@ -2,6 +2,9 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "basalt-ui/configs/tsconfig.react-app.json",
   "compilerOptions": {
+    // The dashboard reads the API's types through `@argo/api`, which reaches basalt-server's sources: its imports end in .ts.
+    // Safe: this config only typechecks (`tsc --noEmit`); vite builds the bundle.
+    "allowImportingTsExtensions": true,
     "paths": {
       "@argo/api": ["../api/src/index.ts"]
     }
