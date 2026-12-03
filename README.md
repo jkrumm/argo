@@ -27,7 +27,7 @@ The backend serves a curated OpenAPI (`/openapi`). Its other callers are a few n
 | Routing       | TanStack Router (file-based)                                          |
 | Data fetching | TanStack Query + Eden Treaty                                          |
 | Charts        | visx, via `basalt-ui/charts`                                          |
-| Telemetry     | `@elysiajs/opentelemetry` (backend) + HyperDX (frontend) → ClickStack |
+| Telemetry     | `basalt-server/telemetry` (backend) + HyperDX (frontend) → ClickStack |
 
 ## Running Locally
 

@@ -5,7 +5,7 @@ paths:
 
 # Observability (apps/api)
 
-OpenTelemetry traces + logs ship to **ClickStack** (HyperDX). The Elysia OpenTelemetry plugin (`@elysiajs/opentelemetry`) wires NodeSDK internally — we layer manual instrumentation on top of it.
+OpenTelemetry traces, logs and metrics ship to **ClickStack** (HyperDX). `startTelemetry` of `basalt-server/telemetry` (called once in `src/index.ts`) builds the SDK, the exporters and the resource and registers the global providers; the server imports no `@opentelemetry/*` package (lint bans it), only `trace`, `context`, `logs` and `SpanStatusCode` from `basalt-server/telemetry`. Request spans come from `src/lib/request-span.ts`.
 
 Local dev mirrors prod: both use ClickStack's unauthed `:4319` receiver (added via the same custom config merge — `vps/clickstack/otel-custom.yaml` — in both `vps/compose.dev.yml` and the prod monitoring stack). No ingestion key in the API path on either side. See `~/SourceRoot/vps/docs/observability.md` for the architecture.
 
@@ -16,60 +16,53 @@ Local dev mirrors prod: both use ClickStack's unauthed `:4319` receiver (added v
 
 ## Files
 
-| File                      | Role                                                                                                                                 |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/telemetry.ts`        | `startTelemetry(config)` (resource + processors, called once from `index.ts`), `tracer`, and `log` helper. **The OTel entry point.** |
-| `src/lib/traced-fetch.ts` | Drop-in `fetch` replacement that emits a CLIENT span + injects W3C `traceparent`.                                                    |
-| `src/db/index.ts`         | Drizzle client wrapped with `instrumentDrizzleClient` (`@kubiks/otel-drizzle`) → CLIENT spans per query.                             |
-| `src/cron/*.ts`           | Cron ticks wrapped in `tracedTick()` (`context.with(ROOT_CONTEXT, …)`) so each tick is a fresh trace.                                |
-| `src/app.ts`              | `createApp(deps)` mounts `opentelemetry(...)` first (from `deps.telemetry`), then `cors(...)` with traceparent allowed, then routes. |
+| File                      | Role                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `src/index.ts`            | Calls `startTelemetry` right after the environment is parsed (boot step `telemetry`) and ends it last in the drain.         |
+| `src/telemetry.ts`        | `tracer` and the `log` helper: what the server records with.                                                                |
+| `src/lib/traced-fetch.ts` | Drop-in `fetch` replacement that emits a CLIENT span + injects W3C `traceparent`.                                           |
+| `src/db/index.ts`         | Drizzle client wrapped with `instrumentDrizzleClient` (`@kubiks/otel-drizzle`) → CLIENT spans per query.                    |
+| `src/cron/*.ts`           | Cron ticks wrapped in `tracedTick()` (a root span: `trace.deleteSpan(context.active())`) so each tick is a fresh trace.     |
+| `src/lib/request-span.ts` | One SERVER span per request: `{METHOD} {route template}`, `http.request.method`, `http.route`, `http.response.status_code`. |
+| `src/app.ts`              | `createApp(deps)` mounts `requestSpan(...)` first, then `cors(...)` with traceparent allowed, then routes.                  |
 
 ## Env vars
 
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4319  # local; prod sets http://clickstack:4319
 OTEL_SERVICE_NAME=argo-api                         # service.name resource attribute
-OTEL_SERVICE_VERSION=                              # optional; falls back to package.json version
+APP_ENV=dev                                        # prod or dev: deployment.environment.name (the plist sets prod)
+GIT_SHA=unknown                                    # service.version is its first 7 characters; prod needs a commit sha
+OTEL_HOST_NAME=                                    # optional; host.name
 ```
 
 No `OTEL_EXPORTER_OTLP_HEADERS` — the `:4319` receiver doesn't enforce auth. The endpoint must be the **base origin only**. Do not include `/v1/traces` — the exporter appends it. If you ever see `/v1/traces/v1/traces` in network logs, that's the bug.
 
 The bundled `:4317` (gRPC) and `:4318` (HTTP) receivers still enforce `bearertokenauth` in both envs, but nothing in argo's API path uses them. See `~/SourceRoot/vps/docs/observability.md` for the two-tier rationale.
 
-## Plugin order in `src/app.ts`
+## Order in `src/app.ts`
 
 ```ts
 export function createApp(deps: AppDeps) {
   return new Elysia()
-  .wrap(captureResponseStatus) // before the plugin, so it runs inside it
-  .use(opentelemetry({
-    ...deps.telemetry,
-    checkIfShouldTrace: (req) => {
-      const u = new URL(req.url)
-      return u.pathname !== '/'
-          && u.pathname !== '/health'
-          && !u.pathname.startsWith('/openapi')
-    },
-  }))
-  .onError(({ error, request, set }) => {
-    noteErrorStatus(request, error, set.status)
-    const span = trace.getActiveSpan()
-    if (span) {
-      span.recordException(error as Error)
-      span.setStatus({ code: SpanStatusCode.ERROR, message: String(error) })
-    }
-  })
-  .use(cors({
-    origin: [...],
-    allowedHeaders: ['Authorization', 'Content-Type', 'traceparent', 'tracestate', 'baggage'],
-  }))
+    .use(requestSpan({ shouldTrace: shouldTraceRequest }))
+    .onError(({ error, set }) => {
+      // the span ends Error from a 500 answer on; this adds what threw
+      if (answeredStatus(error, set.status) >= 500) trace.getActiveSpan()?.recordException(error as Error)
+    })
+    .use(cors({
+      origin: [...],
+      allowedHeaders: ['Authorization', 'Content-Type', 'traceparent', 'tracestate', 'baggage'],
+    }))
 ```
 
-**The server span's status comes from the status that is sent: Error from 500 up, thrown or returned, never below.** The plugin sets Ok when the handler stops and the SDK treats Ok as final, so `setStatus(ERROR)` on that span does nothing, and its `http.response.status_code` is wrong for a returned `Response` and a thrown `status()`. `lib/server-span-status.ts` notes the real status and rewrites span and attribute in `ScrubbingSpanProcessor.onEnd`; `server-span-status.test.ts` holds it against the real app.
+**The server span's status comes from the status that is sent: Error from 500 up, thrown or returned, never below.** `request-span.ts` sets the status code and the Error status when the response leaves; `onError` never sets a status, or a 404 or 422 would end Error. `request-span.test.ts` holds it. The file is temporary: `requestSpan` of `basalt-server/elysia` replaces it at the Elysia 2 move (row be-argo-e2), because that entry cannot be imported on Elysia 1.
+
+**A span records no header, body, cookie, query or path value** — nothing a client sent. That is the privacy rule that replaced the span scrub of the old plugin: add no attribute that carries one (`tracedFetch` puts `url.full` without its query).
 
 **CORS must allow `traceparent`, `tracestate`, `baggage`.** Without them the browser preflight strips W3C trace context and frontend/backend traces will have different `trace_id`s — distributed tracing breaks silently.
 
-**`checkIfShouldTrace` must skip the discovery surfaces** (`/`, `/health`, `/openapi`, `/openapi/json`). They are polled frequently and generate noise. Extend this list whenever you add a public probe route. The one other reason to skip a route is privacy: the Elysia plugin records `url.full` on every span (`ScrubbingSpanProcessor` drops the request and response bodies before export), so `/finance` and `/paper` (vault bookings, filed documents) are not traced at all; `lib/trace-filter.ts` is the list.
+**`shouldTraceRequest` must skip the discovery surfaces** (`/`, `/health`, `/openapi`, `/openapi/json`). They are polled frequently and generate noise. Extend this list whenever you add a public probe route. The one other reason to skip a route is privacy: `/finance`, `/paper` and `/mail` (vault bookings, filed documents, mail) get no inbound span at all, not even their traffic; `lib/trace-filter.ts` is the list.
 
 ## Outgoing HTTP — always `tracedFetch`
 
@@ -188,14 +181,14 @@ trace.getActiveSpan()?.setAttribute('argo.user_id', userId)
 const result = await db.select().from(workouts).where(eq(workouts.user_id, userId))
 ```
 
-## Cron jobs — ROOT_CONTEXT + named span
+## Cron jobs — root span + named span
 
-Cron ticks have no parent request context, but croner uses `setTimeout` which can carry async context across ticks. **Always wrap with `context.with(ROOT_CONTEXT, …)`** so each tick is its own trace, otherwise long-running ticks can become parents of subsequent ticks.
+Cron ticks have no parent request context, but croner uses `setTimeout` which can carry async context across ticks. **Always wrap with `context.with(trace.deleteSpan(context.active()), …)`** so each tick is its own trace, otherwise long-running ticks can become parents of subsequent ticks.
 
 Pattern (see `registerCron` in `src/cron/garmin-sync.ts` for the working example):
 
 ```ts
-import { context, ROOT_CONTEXT, SpanKind, SpanStatusCode } from '@opentelemetry/api'
+import { context, SpanKind, SpanStatusCode, trace } from 'basalt-server/telemetry'
 import { tracer } from '../telemetry.js'
 
 async function tracedTick(
@@ -203,7 +196,7 @@ async function tracedTick(
   attributes: Record<string, string>,
   fn: () => Promise<unknown>,
 ) {
-  await context.with(ROOT_CONTEXT, () =>
+  await context.with(trace.deleteSpan(context.active()), () =>
     tracer.startActiveSpan(name, { kind: SpanKind.INTERNAL, attributes }, async (span) => {
       try {
         await fn()
@@ -249,7 +242,7 @@ Severities map to OTel `SeverityNumber` so HyperDX shows them with proper icons.
 For meaningful units of work that aren't covered by the route span / DB span / fetch span, use `tracer.startActiveSpan`. Only add these when the trace tree would be missing a leg:
 
 ```ts
-import { trace, SpanStatusCode } from '@opentelemetry/api'
+import { SpanStatusCode } from 'basalt-server/telemetry'
 import { tracer } from '../telemetry.js'
 
 return tracer.startActiveSpan('strength.compute-e1rm', async (span) => {
@@ -275,10 +268,11 @@ Don't wrap simple synchronous helpers — spans cost more than they're worth for
 - ❌ Manual spans around Drizzle queries (already instrumented via `@kubiks/otel-drizzle`).
 - ❌ `OTEL_EXPORTER_OTLP_ENDPOINT=http://host/v1/traces` — the SDK appends the path; you'll double up.
 - ❌ Removing `traceparent` / `tracestate` / `baggage` from `cors.allowedHeaders` — breaks browser→API trace linkage.
-- ❌ Adding new routes to the trace-filter (`checkIfShouldTrace`) unless they're public-poll/probe endpoints, or their paths or bodies are private data (above). Skipping any other business endpoint hides bugs.
-- ❌ Calling `tracer.startActiveSpan` from a cron without `context.with(ROOT_CONTEXT, …)` — ticks will chain.
+- ❌ Adding new routes to the trace-filter (`shouldTraceRequest`) unless they're public-poll/probe endpoints, or their paths or bodies are private data (above). Skipping any other business endpoint hides bugs.
+- ❌ Calling `tracer.startActiveSpan` from a cron without a root context (`tracedTick`) — ticks will chain.
+- ❌ An `@opentelemetry/*` import in the server: `basalt-server/telemetry` re-exports what a server records with, and the lint bans the rest.
 - ❌ Catching errors silently inside a traced span without `span.recordException` + `setStatus(ERROR)`. The span will report green even though work failed.
-- ❌ `@opentelemetry/instrumentation-fs` under Bun — hangs the runtime. We don't use auto-instrumentations, so this is not a current risk; flag it if anyone proposes moving to `@opentelemetry/sdk-node`.
+- ❌ `@opentelemetry/instrumentation-fs` under Bun — hangs the runtime. We don't use auto-instrumentations, so this is not a current risk; flag it if anyone proposes adding an auto-instrumentation.
 
 ## Verifying locally
 
