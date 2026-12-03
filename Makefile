@@ -14,8 +14,9 @@ help: ## List available targets
 SLOT_PROJECT = argo
 slot = $(if $(FACTORY_STEP_CORES),,$(if $(shell command -v factory 2>/dev/null),factory slot run --name "$(SLOT_PROJECT) $(1)" --,))
 
-check: ## Run exactly the local validation CI runs (tool pins, drift, lint, format, typechecks, dashboard build, the fast test tier and the server tier)
+check: ## Run exactly the local validation CI runs (tool pins, basalt-server doctor, drift, lint, format, typechecks, dashboard build, the fast test tier and the server tier)
 	bun node_modules/basalt-config/src/pins.ts
+	apps/api/node_modules/.bin/basalt-server doctor apps/api
 	./node_modules/.bin/basalt-ui sync --check
 	bun run lint
 	bun run format:check

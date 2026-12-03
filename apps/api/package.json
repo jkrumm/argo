@@ -38,5 +38,13 @@
     "bun-types": "1.4.4",
     "drizzle-kit": "0.31.11",
     "typescript": "7.0.2"
+  },
+  "basaltServer": {
+    "doctor": {
+      "allow": {
+        "pin": "Elysia 2 move pending",
+        "local-signals": "scripts/ holds one-shot CLIs and src/test/ child-process fixtures, each ending with its own process.exit; the server's process (src/index.ts) has none"
+      }
+    }
   }
 }
