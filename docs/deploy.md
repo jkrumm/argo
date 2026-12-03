@@ -66,6 +66,10 @@ and the browser OTLP relay itself. Note that in dashboard mode only `/api/*` rea
 `/health` returns `{status, version, reasons}`, `version` being the `GIT_SHA` in the plist (the probes also read `commit`, the key of a release from before basalt-server, so a rollback to one still passes); it is unauthenticated and does not touch the
 database (see `docs/DEPLOY-VERIFICATION.md`).
 
+<!-- moved out of AGENTS.md, marker verify-2395-kuma-e5f2 -->
+- Uptime Kuma: the homelab cannot use that URL (the Caddy source guard answers it 403), so the monitor `Argo - Door` (group `Local` /
+  `Mac mini door`) probes `GET /h/argo` on the Kuma door (dotfiles `kuma-door/registry.json`).
+
 ## Evidence and design shots
 
 `make evidence LABEL=<l>` is the real-data before/after baseline for UI work: it builds the dashboard,

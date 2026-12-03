@@ -72,8 +72,7 @@ make logs                # last 200 lines of argo.out.log / argo.err.log
 `make verify` (`scripts/verify.sh`, against the mini copy at `http://127.0.0.1:7737`) exits 0 only when the LaunchAgent is loaded, `/api/health` version equals `deployed-sha` and origin/master, the SPA, assets, auth and bearer endpoints answer, and the stderr log is clean since the last process start. `make verify-pages` loads every route in a real Chrome. Each check, the mini door and `/health`: `docs/deploy.md` §make verify.
 
 - Public health URL (tailnet clients only): `https://argo.jkrumm.com/api/health`.
-- Uptime Kuma: the homelab cannot use that URL (the Caddy source guard answers it 403), so the monitor `Argo - Door` (group `Local` /
-  `Mac mini door`) probes `GET /h/argo` on the Kuma door (dotfiles `kuma-door/registry.json`).
+- Uptime Kuma monitor: before changing it, Read `docs/deploy.md` §make verify (why the homelab probes the door, not the public URL).
 - OTel `service.name`: `argo-api` (via `OTEL_SERVICE_NAME`; the dashboard is `argo-dashboard`).
 - Logs: `make logs`.
 
