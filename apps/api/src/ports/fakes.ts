@@ -1,3 +1,4 @@
+import { createHealth } from 'basalt-server/lifecycle'
 import type { Db } from '../db/index.js'
 import { parseEnv } from '../env.js'
 import { createBookStore } from '../lib/book-store.js'
@@ -215,6 +216,7 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     db: noDatabase,
     clock: () => new Date('2026-01-01T00:00:00.000Z'),
     log: silent,
+    health: createHealth('fake-sha'),
     astro: fakeAstroSources(),
     clickhouse: fakeClickHouse(),
     uptime: fakeUptimeSnapshot(),

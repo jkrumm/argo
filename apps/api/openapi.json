@@ -4456,7 +4456,7 @@
     },
     "/health": {
       "get": {
-        "description": "Returns `{ status: \"ok\", commit }` if the API process is up, where `commit` is the git SHA of the running release (`GIT_SHA` in the LaunchAgent plist; \"unknown\" when unset). No auth required. Used by `make verify`, external uptime monitors, and as a deploy-landed probe — comparing `commit` against a merge SHA proves THIS change is serving, not merely that the process is running. Does not touch the database.",
+        "description": "Returns `{ status, version, reasons }`. `status` is `ok` or `degraded` (200), or `draining` (503) once the process was told to stop; `version` is the git SHA of the running release (`GIT_SHA` in the LaunchAgent plist; \"unknown\" when unset). No auth required. Used by `make verify`, external uptime monitors, and as a deploy-landed probe: comparing `version` against a merge SHA proves THIS change is serving, not merely that the process is running. Does not touch the database.",
         "operationId": "getHealth",
         "responses": {
           "200": {
@@ -4466,23 +4466,69 @@
                   "$schema": "https://json-schema.org/draft/2020-12/schema",
                   "additionalProperties": false,
                   "properties": {
-                    "commit": {
-                      "type": "string"
+                    "reasons": {
+                      "description": "Fixed codes naming why the server is degraded; empty when ok",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "status": {
-                      "const": "ok",
+                      "enum": [
+                        "ok",
+                        "degraded"
+                      ],
+                      "type": "string"
+                    },
+                    "version": {
                       "type": "string"
                     }
                   },
                   "required": [
                     "status",
-                    "commit"
+                    "version",
+                    "reasons"
                   ],
                   "type": "object"
                 }
               }
             },
             "description": "Response for status 200"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "additionalProperties": false,
+                  "properties": {
+                    "reasons": {
+                      "description": "Fixed codes naming why the server is degraded; empty when ok",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "status": {
+                      "enum": [
+                        "draining"
+                      ],
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "version",
+                    "reasons"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 503"
           }
         },
         "summary": "Liveness probe",

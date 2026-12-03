@@ -54,7 +54,7 @@ the release's own template, so an older one would restart with `CRONS_ENABLED=fa
 ## make verify
 
 `make verify` is `scripts/verify.sh` against the **mini** copy (`http://127.0.0.1:7737`), exit 0 only if all hold: the LaunchAgent is
-loaded; `GET /api/health` is ok and its `commit` equals `deployed-sha` equals `git ls-remote origin refs/heads/master` of the clone (it
+loaded; `GET /api/health` is ok and its `version` equals `deployed-sha` equals `git ls-remote origin refs/heads/master` of the clone (it
 fails, naming both, when origin/master moved ahead); `GET /` is the SPA and an `/assets/*` file it names is 200 with an immutable
 `Cache-Control`; unauthenticated `GET /api/usage/summary` is 401; with the bearer,
 `/api/usage/summary` (reads the `usage` schema), `/api/exercises` (reads the `argo` schema) and `/api/openapi/json` answer 200 JSON;
@@ -63,7 +63,7 @@ the stderr log has no `Unhandled`, `ECONNREFUSED … 5432` or `password authenti
 reads only) and fails on an uncaught page error, a 5xx other than 503 or an empty page; 503s (M365 without tokens) and Google's 401 `reauth_required` are listed as notes.
 The mini door is `https://<mini-door-host>` (dotfiles Caddy registry, tailnet clients only); the process serves the SPA, `/api/*`
 and the browser OTLP relay itself. Note that in dashboard mode only `/api/*` reaches the API, so probe `/api/health`, not `/health`.
-`/health` returns `{status, commit}`, `commit` being the `GIT_SHA` in the plist; it is unauthenticated and does not touch the
+`/health` returns `{status, version, reasons}`, `version` being the `GIT_SHA` in the plist (the probes also read `commit`, the key of a release from before basalt-server, so a rollback to one still passes); it is unauthenticated and does not touch the
 database (see `docs/DEPLOY-VERIFICATION.md`).
 
 ## Evidence and design shots

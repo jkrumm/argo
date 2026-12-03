@@ -29,8 +29,8 @@ describe('createApp on fake deps, with no environment variable set', () => {
     expect(probe.variables).toEqual([])
   })
 
-  it('answers /health with the commit of its config', () => {
-    expect(probe.health).toEqual({ status: 'ok', commit: 'probe-sha' })
+  it('answers /health with the lifecycle report of its deps', () => {
+    expect(probe.health).toEqual({ status: 'ok', version: 'probe-sha', reasons: [] })
   })
 
   it('answers a domain route 401 without a token and 200 with the one of its config', () => {

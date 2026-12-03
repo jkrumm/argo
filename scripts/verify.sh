@@ -45,8 +45,9 @@ ok "$LABEL is loaded"
 # 2. health, and the sha chain: serving == deployed == origin/master
 health=$(curl -fsS --max-time 5 "$BASE/api/health") || fail "no answer from $BASE/api/health"
 [[ "$(print -r -- "$health" | jq -r '.status')" == "ok" ]] || fail "/api/health is not ok: $health"
-commit=$(print -r -- "$health" | jq -r '.commit')
-ok "/api/health ok (commit ${commit[1,12]})"
+# `version` is the build (basalt-server's health body); a release from before that answered it as `commit`.
+commit=$(print -r -- "$health" | jq -r '.version // .commit')
+ok "/api/health ok (version ${commit[1,12]})"
 
 deployed=$(tr -d '[:space:]' < "$SHA_FILE" 2>/dev/null) || fail "$SHA_FILE missing: nothing was deployed"
 [[ -n "$deployed" ]] || fail "$SHA_FILE is empty"

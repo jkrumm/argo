@@ -1,10 +1,11 @@
 // fallow-ignore-file unused-file
 // Spawned by app.test.ts with no variable but PATH: proves the root imports and builds without an environment.
 import { buildSpec, SPEC_PATH, specDifference } from '../../scripts/spec.js'
+import { createHealth } from 'basalt-server/lifecycle'
 import { createApp } from '../app.js'
 import { FAKE_API_SECRET, fakeConfig, fakeDeps } from '../ports/fakes.js'
 
-const app = createApp(fakeDeps({ config: { ...fakeConfig(), GIT_SHA: 'probe-sha' } }))
+const app = createApp(fakeDeps({ config: fakeConfig(), health: createHealth('probe-sha') }))
 const get = (path: string, token?: string) =>
   app.handle(
     new Request(`http://localhost${path}`, {

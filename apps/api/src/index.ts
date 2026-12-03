@@ -1,4 +1,4 @@
-import { createLifecycle } from 'basalt-server/lifecycle'
+import { createLifecycle, drainListener } from 'basalt-server/lifecycle'
 import { startTelemetry } from 'basalt-server/telemetry'
 import { createApp } from './app.js'
 import type { App } from './app.types.js'
@@ -18,7 +18,7 @@ const lifecycle = createLifecycle({ version: process.env['GIT_SHA'] })
 // The one read of the process environment.
 const config = await lifecycle.boot('environment', () => parseEnv(process.env))
 
-await lifecycle.boot('telemetry', () =>
+const telemetry = await lifecycle.boot('telemetry', () =>
   startTelemetry({
     serviceName: config.OTEL_SERVICE_NAME,
     namespace: 'argo',
@@ -61,9 +61,21 @@ function listen(app: App, serverConfig: Config) {
 }
 
 await lifecycle.boot('migrations', () => runMigrations(config.DATABASE_URL))
-const api = await lifecycle.boot('composition', () => composeApi(config))
-await lifecycle.boot('listener', () => listen(createApp(api.deps), config))
+const api = await lifecycle.boot('composition', () =>
+  composeApi(config, { health: lifecycle.health }),
+)
+const server = await lifecycle.boot('listener', () => listen(createApp(api.deps), config))
 await lifecycle.boot('schedules', () => api.jobs.start())
+
+// The drain, in this order: no new tick, the requests in flight, what composition opened, the telemetry last so that
+// the spans and logs of all of it are sent. The lifecycle gives it 20 s; the plist's ExitTimeOut is 30 s.
+lifecycle.onDrain('schedules', async () => {
+  api.jobs.stopCrons()
+  await api.jobs.stopUptimeKuma()
+})
+lifecycle.onDrain('listener', () => drainListener(server))
+lifecycle.onDrain('database', () => api.release.closeDatabase())
+lifecycle.onDrain('telemetry', () => telemetry.shutdown())
 
 // eslint-disable-next-line no-console
 console.log(`api running on port ${config.PORT}`)

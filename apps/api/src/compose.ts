@@ -23,7 +23,7 @@ import { log } from './telemetry.js'
  * Builds the real adapters: the deps of `createApp`, the background jobs (started by index.ts once the
  * listener is up) and what to release at shutdown. A group adds one line to `deps` for its ports.
  */
-export function composeApi(config: Config) {
+export function composeApi(config: Config, { health }: Pick<AppDeps, 'health'>) {
   const database = createDb(config.DATABASE_URL)
   adoptDatabase(database)
 
@@ -47,6 +47,7 @@ export function composeApi(config: Config) {
     db: database.db,
     clock: () => new Date(),
     log,
+    health,
     astro: createAstroSources(config),
     usage: createUsageSource(database.db),
     clickhouse: createClickHouse({

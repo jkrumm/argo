@@ -3,6 +3,7 @@ import type { Config } from '../env.js'
 import type { AstroPorts } from './astro.js'
 import type { MailPorts } from './mail.js'
 import type { ProductivityPorts } from './productivity.js'
+import type { Health } from 'basalt-server/lifecycle'
 import type { log } from '../telemetry.js'
 import type { GarminHealthPorts } from './garmin.js'
 import type { OpsPorts } from './ops.js'
@@ -22,6 +23,8 @@ export type CoreDeps = {
   db: Db
   clock: Clock
   log: Logger
+  /** What `/health` answers: the lifecycle's, in memory. */
+  health: Pick<Health, 'response'>
 }
 
 /** Everything `createApp` takes. A group adds its ports: `CoreDeps & StrengthPorts & …` (apps/api/AGENTS.md). */

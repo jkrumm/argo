@@ -4,7 +4,7 @@ Moved from `apps/api/AGENTS.md`. Read before changing OTel setup, env vars, the 
 
 ## Observability
 
-OpenTelemetry traces + logs ship to ClickStack via `@elysiajs/opentelemetry`. `src/telemetry.ts` is the single entry point — exports `startTelemetry(config)` (the trace and log pipelines, called once from `index.ts`), `tracer`, and a structured `log` helper. `ScrubbingSpanProcessor` runs first on every span: credential headers are redacted, and `http.request.body` / `http.response.body` are dropped (the `*.body.size` attributes stay). Outgoing fetch must go through `src/lib/traced-fetch.ts`; Drizzle is auto-instrumented in `src/db/index.ts` via `@kubiks/otel-drizzle`. Cron ticks wrap each tick in `context.with(ROOT_CONTEXT, …)` so they don't chain into one giant trace.
+OpenTelemetry traces, logs and metrics ship to ClickStack through `basalt-server/telemetry`: `startTelemetry` in `src/index.ts` builds the SDK, the exporters and the resource and registers the global providers (the boot order and the drain: `MIGRATING.md` of basalt-server). `src/telemetry.ts` holds what the server records with: `tracer` and a structured `log` helper. Inbound requests get one server span from `src/lib/request-span.ts` (`{METHOD} {route template}`, with `http.request.method`, `http.route` and `http.response.status_code`; no header, body, cookie, query or path value; none for the prefixes of `lib/trace-filter.ts`); it stands in for `requestSpan` of `basalt-server/elysia` until the Elysia 2 move (row be-argo-e2). Outgoing fetch must go through `src/lib/traced-fetch.ts` (`url.full` carries no query); Drizzle is instrumented in `src/db/index.ts` via `@kubiks/otel-drizzle`. Cron ticks start a root span (`trace.deleteSpan(context.active())`) so they don't chain into one giant trace.
 
 See `.claude/rules/observability.md` for the full pattern — when to add manual spans, the CORS allowlist for W3C propagation, cron naming convention, and the verification checklist.
 
@@ -13,11 +13,12 @@ See `.claude/rules/observability.md` for the full pattern — when to add manual
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318  # base URL — SDK appends /v1/traces and /v1/logs
 OTEL_SERVICE_NAME=argo-api                         # service.name resource attribute
-OTEL_SERVICE_VERSION=                              # optional; falls back to package.json version (resource: first 7 chars)
+APP_ENV=dev                                        # prod or dev: deployment.environment.name (the mini's plist sets prod; prod needs GIT_SHA to be a commit)
+GIT_SHA=unknown                                    # the build: service.version is its first 7 characters, /health answers it as version
 OTEL_HOST_NAME=                                    # optional; host.name (the mini's plist sets `mini`, dev leaves it unset)
 ```
 
-Resource attributes (`telemetry.ts` `resourceAttributes`, contract vps `docs/observability.md`): `service.namespace=argo`, `deployment.environment.name` = `prod` when `NODE_ENV=production` else `dev`. The old `deployment.environment` key is no longer sent.
+Resource attributes (`startTelemetry`, contract vps `docs/observability.md`): `service.name`, `service.namespace=argo`, `service.version`, `deployment.environment.name` (`APP_ENV`) and `host.name`. The process also exports one metric, `process.uptime`, every 60 s.
 
 Logs: the registry expects argo-api logs, so the cron jobs' run lines (start, done, failures) go through `log.*` from `telemetry.ts`, inside the tick's span (a TraceId on each run line; vps `make telemetry-lint` holds `untraced-logs` to 5 % for argo-api). Boot-time lines (cron registered, `api running`) stay on `console` because no span is active at boot.
 
@@ -25,7 +26,7 @@ All env vars are validated at startup via Zod in `src/env.ts`. Missing required 
 
 ## Native runtime (mini)
 
-One Bun process on `127.0.0.1:7737` behind a path-agnostic reverse proxy (tailscale serve / Caddy). Env: `HOST` (listen address; unset it is `127.0.0.1` when `DASHBOARD_DIR` is set and `0.0.0.0` otherwise, an explicit value wins), `DASHBOARD_DIR` (built SPA directory; empty = feature off, API at the root as on Docker), `CRONS_ENABLED` (`true`/`false` strings only, default `true`; `false` skips `startCronJobs()`, `uptimeKumaClient.start()` stays on). Crons are off on the mini until the cutover wave. Outgoing OTLP auth needs no code: the exporters read `OTEL_EXPORTER_OTLP_HEADERS` themselves (`authorization=<ingestion key>`; pinned by `src/otlp-headers.test.ts`); unset on Docker.
+One Bun process on `127.0.0.1:7737` behind a path-agnostic reverse proxy (tailscale serve / Caddy). Env: `HOST` (listen address; unset it is `127.0.0.1` when `DASHBOARD_DIR` is set and `0.0.0.0` otherwise, an explicit value wins), `DASHBOARD_DIR` (built SPA directory; empty = feature off, API at the root as on Docker), `CRONS_ENABLED` (`true`/`false` strings only, default `true`; `false` skips `startCronJobs()`, `uptimeKumaClient.start()` stays on). Crons are off on the mini until the cutover wave. Outgoing OTLP auth: `src/index.ts` hands `OTEL_EXPORTER_OTLP_HEADERS` (`authorization=<ingestion key>`) to `startTelemetry` through `src/otlp-headers.ts` (pinned by `src/otlp-headers.test.ts`); the relay below sends the same.
 
 With `DASHBOARD_DIR` set, `index.ts` serves through `Bun.serve` with `createDashboardHandler` (`src/serve-dashboard.ts`) instead of `app.listen`; same `idleTimeout` 255 and 8 MB body cap. `index.ts` builds the app with `createApp(deps)` after the migration; the `App` type comes from `src/app.types.ts`. The handler does what nginx + Traefik did:
 
@@ -38,7 +39,7 @@ Tests: `src/serve-dashboard.test.ts` (runs the real `app`, no database), `src/ot
 
 ## Boot and shutdown
 
-`lib/lifecycle.ts`. A throw in `runMigrations()` or in starting the listener logs `boot failed`, flushes telemetry and exits 1; the `unhandledRejection` / `uncaughtException` handlers only log, for a running process. On SIGTERM or SIGINT the process stops accepting, stops the cron jobs and the Uptime Kuma client, then waits up to 10 more seconds for open requests (and cuts what is left), flushes spans and logs, closes the Postgres pool and exits 0; at 25 s it exits 1, under the plist's ExitTimeOut of 30 s. A cron tick that is already running is not waited for.
+`src/index.ts` boots through `createLifecycle` of `basalt-server/lifecycle`: environment, telemetry, migrations, composition, listener, schedules, each a boot step. A step that throws prints `boot failed at "<name>"` and exits 1 (launchd and `make deploy` see it); an unhandled rejection or uncaught exception drains and exits 1, for launchd to restart. On SIGTERM or SIGINT `/health` answers 503 `draining` and the drain runs in order: the cron jobs and the Uptime Kuma client stop, the listener waits for the requests in flight (`drainListener`), the Postgres pool closes, the telemetry is sent last, exit 0; a step still running at 20 s ends the process with 1, under the plist's ExitTimeOut of 30 s. A cron tick that is already running is not waited for.
 
 ## Production (the Mac mini)
 

@@ -128,11 +128,12 @@ start_process() {  # $1 release dir, $2 sha
   launchctl bootstrap "gui/$(id -u)" "$PLIST"
 }
 
-# One probe: the process answers /api/health ok (in dashboard mode only /api/* reaches the API) at the sha.
+# One probe: the process answers /api/health ok (in dashboard mode only /api/* reaches the API) at the sha. The build is
+# `version` (basalt-server's health body); a release from before that answered it as `commit`, and a rollback boots one.
 is_healthy() {  # $1 sha
   local body
   body=$(curl -fsS --max-time 2 "$(health_url)" 2>/dev/null) \
-    && [[ "$(print -r -- "$body" | jq -r '.status + " " + .commit' 2>/dev/null)" == "ok $1" ]]
+    && [[ "$(print -r -- "$body" | jq -r '.status + " " + (.version // .commit)' 2>/dev/null)" == "ok $1" ]]
 }
 
 wait_healthy() {  # $1 sha

@@ -45,7 +45,7 @@ describe('the API entry', () => {
       const response = await fetch(`${base}/health`)
       return response.ok ? response.json() : undefined
     }, 30_000)
-    expect(health).toEqual({ status: 'ok', commit: 'boot-test' })
+    expect(health).toEqual({ status: 'ok', version: 'boot-test', reasons: [] })
     expect((await fetch(`${base}/uptime-kuma/monitors`)).status).toBe(401)
 
     child.kill('SIGTERM')

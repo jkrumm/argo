@@ -221,7 +221,7 @@ export function createApp(deps: AppDeps) {
           },
         },
       )
-      .use(createHealthRoute(deps.config.GIT_SHA))
+      .use(createHealthRoute(deps))
       // Everything below this line is auth-gated. This ordering is load-bearing — a route
       // mounted above this .use() is public — and app.test.ts and routes/openapi-auth.test.ts
       // assert that a domain route answers 401 without a token. Do not reorder.

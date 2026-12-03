@@ -1,5 +1,7 @@
 # apps/api — Elysia + Bun + Postgres
 
+This server is on `basalt-server` (lifecycle, telemetry, health; `node_modules/basalt-server/AGENTS.md`); Elysia 1 stays until row be-argo-e2.
+
 ## Database
 
 - **Postgres 18** — production and local dev are the same cluster: the mini's database `shared` on `:5432` (`~/SourceRoot/vps/compose.dev.yml`), where `argo` sits next to the `usage` schema it reads (`usage-tracker` owns it; role `argo` has SELECT only) and `agent_workflows` stays a separate database (read-only role `argo_agw_ro`).
