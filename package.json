@@ -14,7 +14,7 @@
     "test:api": "bun run --cwd apps/api test:server",
     "m365:auth": "bun run --cwd apps/api m365:auth",
     "m365:auth:prod": "op run --account tkrumm --env-file=apps/api/.env.local.tpl -- bun run --cwd apps/api m365:auth:prod",
-    "lint": "oxlint --type-aware --deny-warnings . && ./node_modules/.bin/basalt-ui check-theme",
+    "lint": "oxlint --type-aware --deny-warnings --threads=1 . && ./node_modules/.bin/basalt-ui check-theme",
     "lint:fix": "oxlint --type-aware --fix .",
     "typecheck:scripts": "tsc -p scripts/tsconfig.json",
     "verify:pages": "bun scripts/verify-pages.ts",

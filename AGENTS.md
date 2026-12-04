@@ -33,7 +33,7 @@ Dev needs the shared Postgres and ClickStack cluster from `~/SourceRoot/vps` (fi
 ## Validate
 
 `make check` runs exactly the gates CI runs on every PR and on push to `master`
-(`.github/workflows/check.yml`): the `basalt-config` tool-pin compare, `basalt-server doctor` on `apps/api`, basalt managed-file drift, then type-aware `oxlint --deny-warnings` + `check-theme` (config: `.oxlintrc.json`), then
+(`.github/workflows/check.yml`): the `basalt-config` tool-pin compare, `basalt-server doctor` on `apps/api`, basalt managed-file drift, then type-aware `oxlint --deny-warnings --threads=1` + `check-theme` (config: `.oxlintrc.json`), then
 `oxfmt --check` (`oxfmt.config.mts`), then the typechecks (API, dashboard incl. its test files via `tsconfig.test.json`, and `scripts/`),
 a dashboard `vite build`, the dashboard tests and both API test tiers (`*.test.ts` DB-free, `*.server.test.ts` on a private Postgres 18; `apps/api/AGENTS.md` §Test tiers). Non-zero on the first
 failure; writes only the gitignored `apps/dashboard/dist`.

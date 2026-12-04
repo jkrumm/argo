@@ -5,6 +5,8 @@
     // The dashboard reads the API's types through `@argo/api`, which reaches basalt-server's sources: its imports end in .ts.
     // Safe: this config only typechecks (`tsc --noEmit`); vite builds the bundle.
     "allowImportingTsExtensions": true,
+    // One checker, see ../../tsconfig.base.json (it halves the dashboard program's memory in tsc and oxlint).
+    "checkers": 1,
     "paths": {
       "@argo/api": ["../api/src/index.ts"]
     }

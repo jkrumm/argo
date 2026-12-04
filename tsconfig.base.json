@@ -9,6 +9,8 @@
     "esModuleInterop": true,
     "noPropertyAccessFromIndexSignature": true,
     "exactOptionalPropertyTypes": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    // One checker: tsc and tsgolint (oxlint --type-aware) build one type cache per checker, so the default 4 multiplies the memory of a large program (the static step's peak fell from 3.2 to 1.8 GiB with this and `--threads=1` on the lint script).
+    "checkers": 1
   }
 }
