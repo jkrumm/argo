@@ -31,6 +31,7 @@ const REMINT_WITHIN_MS = 60 * 60 * 1000 // re-mint when the JWT has < 1 h left
 const FALLBACK_LIFETIME_MS = 23 * 60 * 60 * 1000 // undecodable JWT: assume 23 h of the 24 h
 // The live service answers HTTP 500 once a search window exceeds ~50 results — keep pages small.
 const ACTIVITY_PAGE_SIZE = 20
+const CALLS_PER_DAY = 4 // usersummary, dailyHeartRate, hrv, dailySleep
 
 /** The key was rejected or no token could be minted — the whole sync must record an error. */
 export class GarminAuthError extends Error {
@@ -39,6 +40,16 @@ export class GarminAuthError extends Error {
     this.name = 'GarminAuthError'
   }
 }
+
+/**
+ * The fetch of the four per-day calls. Garmin answers 5xx now and then, mostly for days it holds no data for;
+ * the day stays open and the next sync asks again. `dailyMetrics` reports a window in which every call failed.
+ */
+// Type-cast: same reason as in `createGarminClient`.
+const dailyFetch = ((input: string | URL | Request, init?: RequestInit) =>
+  tracedFetch(input, init, {
+    toleratedStatus: (status) => status >= 500,
+  })) as unknown as typeof fetch
 
 /** Narrows a response to a non-empty body (the client yields `{}` for 204). */
 function hasBody<T extends object>(data: T | void | undefined): data is T {
@@ -166,6 +177,7 @@ export function createGarminClient({
       call('usersummary/daily', (headers) =>
         getUsersummaryServiceUsersummaryDaily({
           client,
+          fetch: dailyFetch,
           headers,
           query: { calendarDate: date },
         }),
@@ -175,6 +187,7 @@ export function createGarminClient({
       call('wellness/dailyHeartRate', (headers) =>
         getWellnessServiceWellnessDailyHeartRate({
           client,
+          fetch: dailyFetch,
           headers,
           query: { date },
         }),
@@ -184,6 +197,7 @@ export function createGarminClient({
       call('hrv', (headers) =>
         getHrvServiceHrvByCalendarDate({
           client,
+          fetch: dailyFetch,
           headers,
           path: { calendarDate: date },
         }),
@@ -191,7 +205,12 @@ export function createGarminClient({
     )
     const sleep = await tolerate(day, 'dailySleep', () =>
       call('sleep/dailySleep', (headers) =>
-        getSleepServiceSleepDailySleep({ client, headers, query: { date } }),
+        getSleepServiceSleepDailySleep({
+          client,
+          fetch: dailyFetch,
+          headers,
+          query: { date },
+        }),
       ),
     )
 
@@ -213,12 +232,21 @@ export function createGarminClient({
       to: string
       /** Called when one of a day's endpoint calls failed, so its row is missing those fields. */
       onCallFailed?: CallFailedHandler
+      /** Called when not one call of the window succeeded. */
+      onOutage?: (failedCalls: number) => void
     }): Promise<DailyMetric[]> {
       const metrics: DailyMetric[] = []
-      for (const date of eachDay(opts.from, opts.to)) {
-        const metric = await dailyMetricsForDay(date, opts.onCallFailed)
+      const days = eachDay(opts.from, opts.to)
+      let failed = 0
+      const onCallFailed = (date: string) => {
+        failed += 1
+        opts.onCallFailed?.(date)
+      }
+      for (const date of days) {
+        const metric = await dailyMetricsForDay(date, onCallFailed)
         if (metric) metrics.push(metric)
       }
+      if (failed > 0 && failed === days.length * CALLS_PER_DAY) opts.onOutage?.(failed)
       return metrics
     },
 

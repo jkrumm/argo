@@ -74,6 +74,8 @@ export type GarminSource = {
     to: string
     /** Called when one of a day's endpoint calls failed, so its row is missing those fields. */
     onCallFailed?: (date: string) => void
+    /** Called when not one call of the window succeeded: Garmin is down for these endpoints. */
+    onOutage?: (failedCalls: number) => void
   }): Promise<DailyMetric[]>
   /** Activities, paged until a short page. */
   activities(opts: { from: string; to: string }): Promise<ActivityRecord[]>

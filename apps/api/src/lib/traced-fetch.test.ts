@@ -71,6 +71,22 @@ async function drain(stream: ReadableStream<Uint8Array>): Promise<void> {
 }
 
 describe('tracedFetch', () => {
+  it('a tolerated status leaves the span status unset and marks the span', async () => {
+    stubFetch(() => new Response(null, { status: 500 }))
+    let captured: Span | undefined
+    await tracedFetch('https://example.test/flaky', undefined, {
+      toleratedStatus: (status) => status >= 500,
+      onSpan: (span) => {
+        captured = span
+      },
+    })
+
+    const exported = findExported(captured!)
+    expect(exported?.status.code).toBe(SpanStatusCode.UNSET)
+    expect(exported?.attributes['http.response.status_code']).toBe(500)
+    expect(exported?.attributes['argo.upstream.tolerated']).toBe(true)
+  })
+
   it('non-streaming response (no body): span ends immediately, argo.stream.* not set', async () => {
     stubFetch(() => new Response(null, { status: 200 }))
     let captured: Span | undefined

@@ -9,22 +9,26 @@ export function fakeGarmin({
   activities = [],
   gate,
   failedDays = [],
+  outage = false,
 }: {
   metrics?: DailyMetric[]
   activities?: ActivityRecord[]
   gate?: Promise<void>
   /** Days whose endpoint call "failed": reported through `onCallFailed` when they fall in the window. */
   failedDays?: string[]
+  /** Every daily call "failed": reported through `onOutage`. */
+  outage?: boolean
 } = {}) {
   const calls = {
     dailyMetrics: [] as Array<{ from: string; to: string }>,
     activities: [] as Array<{ from: string; to: string }>,
   }
   const source: GarminSource = {
-    async dailyMetrics({ from, to, onCallFailed }) {
+    async dailyMetrics({ from, to, onCallFailed, onOutage }) {
       calls.dailyMetrics.push({ from, to })
       await gate
       for (const day of failedDays) if (day >= from && day <= to) onCallFailed?.(day)
+      if (outage) onOutage?.(4)
       return metrics.filter((m) => m.date >= from && m.date <= to)
     },
     async activities({ from, to }) {

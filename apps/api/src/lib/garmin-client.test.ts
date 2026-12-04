@@ -115,6 +115,28 @@ describe('garmin client', () => {
     expect(metrics[0]?.steps).toBeUndefined()
   })
 
+  it('reports an outage only when no daily call of the window succeeded', async () => {
+    let hrvAnswers = false
+    install((url) => {
+      if (isToken(url)) return new Response(farFuture())
+      if (hrvAnswers && url.pathname.includes('/hrv-service/hrv/'))
+        return new Response(null, { status: 204 })
+      return new Response('boom', { status: 500 })
+    })
+    const outages: number[] = []
+    const window = {
+      from: '2026-01-01',
+      to: '2026-01-02',
+      onOutage: (failedCalls: number) => outages.push(failedCalls),
+    }
+
+    await garmin.dailyMetrics(window)
+    hrvAnswers = true
+    await garmin.dailyMetrics(window)
+
+    expect(outages).toEqual([8])
+  })
+
   it('pages activities with limit=20 until a short page and filters walking', async () => {
     const starts: string[] = []
     install((url) => {

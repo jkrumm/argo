@@ -260,6 +260,10 @@ export function createGarminSync({
         }),
         to: today,
         onCallFailed: (date) => failedDays.add(date),
+        onOutage: (failedCalls) => {
+          errors += 1
+          log.error(`[garmin-sync] all ${failedCalls} daily-metrics calls failed`)
+        },
       })
       for (const m of metrics) {
         try {

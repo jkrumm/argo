@@ -59,6 +59,12 @@ export type TraceOptions = {
    */
   streamLifecycle?: boolean
   /**
+   * A status the caller expects from this upstream and handles itself: the span keeps the status code,
+   * is marked `argo.upstream.tolerated` and its status stays unset, so it does not count as an error.
+   * Whoever sets this owns the signal for the case where the failures add up to an outage.
+   */
+  toleratedStatus?: (status: number) => boolean
+  /**
    * Idle-timeout duration (ms): force-ends the span if no chunk has flowed
    * through the tap for this long. Re-armed on every chunk (debounced — see
    * `tracedFetch`), so a long but genuinely healthy stream (a multi-minute
@@ -211,7 +217,9 @@ export async function tracedFetch(
           ...(signal ? { signal } : {}),
         })
         span.setAttribute('http.response.status_code', response.status)
-        if (response.status >= 400) {
+        if (response.status >= 400 && traceOptions?.toleratedStatus?.(response.status)) {
+          span.setAttribute('argo.upstream.tolerated', true)
+        } else if (response.status >= 400) {
           span.setStatus({ code: SpanStatusCode.ERROR, message: `HTTP ${response.status}` })
         }
 

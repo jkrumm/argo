@@ -76,6 +76,15 @@ describe('the Garmin sync over a GarminSource', () => {
     expect(row?.completed).toBe(0)
   })
 
+  it('records an error status when every daily call failed', async () => {
+    await resetControlRow()
+    const result = await syncOver(fakeGarmin({ outage: true })).run('test')
+
+    expect(result.errors).toBe(1)
+    const [control] = await db.select().from(syncControl)
+    expect(control).toMatchObject({ last_status: 'error' })
+  })
+
   it('records an error status when the source fails', async () => {
     await resetControlRow()
     const garmin = fakeGarmin()
