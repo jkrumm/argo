@@ -78,7 +78,7 @@ What you get:
 
 - CLIENT span named `${method} ${host}${path}` with `http.request.method`, `url.full`, `server.address`, `http.response.status_code`.
 - W3C `traceparent` injected into outgoing headers — the receiving service (if it runs OTel) continues the trace.
-- 4xx/5xx auto-marked as error spans.
+- 4xx/5xx auto-marked as error spans, except a status the caller's `toleratedStatus` accepts: that span is marked `argo.upstream.tolerated`, and the caller then signals the outage itself.
 
 For Hey-API-generated clients (bundled client), pass `tracedFetch` to `createConfig`:
 
