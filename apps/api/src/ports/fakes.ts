@@ -23,7 +23,7 @@ import type {
   PaperDirs,
   PaperResult,
 } from './relays.js'
-import type { MailCore } from '../clients/mail-core.js'
+import type { MailCleanup, MailCore } from '../clients/mail-core.js'
 import type { WalkingPadStore } from './walking-pad.js'
 import type {
   GoogleCalendar,
@@ -230,6 +230,7 @@ export function fakeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     walkingPadLive: createLiveSnapshotStore(),
     googleCalendar: fakeGoogleCalendar(),
     mail: fakeMailCore(),
+    mailCleanup: fakeMailCleanup(),
     m365: fakeM365(),
     m365Labels: fakeLabelsStore(),
     ticktick: fakeTickTick(),
@@ -288,6 +289,20 @@ export function fakeMailCore(overrides: Partial<MailCore> = {}) {
         needsMeTopics: 0,
         needsMeCapped: false,
       }
+    },
+    ...overrides,
+  }
+  return Object.assign(port, { calls })
+}
+
+/** Not configured and never reached; pass `configured` and `forward` to answer. */
+export function fakeMailCleanup(overrides: Partial<MailCleanup> = {}) {
+  const calls: Calls = []
+  const port: MailCleanup = {
+    configured: false,
+    forward: async (request) => {
+      calls.push(['forward', request])
+      return { status: 200, body: '{}', contentType: 'application/json' }
     },
     ...overrides,
   }

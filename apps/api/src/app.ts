@@ -19,6 +19,7 @@ import { createGymRoutes } from './routes/gym.js'
 import { createWorkoutDraftRoutes } from './routes/workout-draft.js'
 import { relaysRoutes } from './routes/relays.js'
 import { createMailRoutes } from './routes/mail.js'
+import { createMailCleanupRoutes } from './routes/mail-cleanup.js'
 import { goneRoutes } from './routes/gone.js'
 import { createAuthGuard } from './lib/auth-guard.js'
 import { requestSpan } from './lib/request-span.js'
@@ -241,5 +242,6 @@ export function createApp(deps: AppDeps) {
       .use(readingRoutes(deps))
       .use(relaysRoutes(deps))
       .use(createMailRoutes(deps))
+      .use(createMailCleanupRoutes(deps))
   )
 }

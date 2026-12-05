@@ -30,6 +30,10 @@ DEEPSEEK_API_KEY=op://common/anthropic/API_KEY
 # owner re-consents).
 MAIL_CORE_TOKEN=op://mini/mail-core/ARGO_TOKEN
 MAIL_CORE_REDIRECT_URL=op://mini/google-mail-oauth/REDIRECT_URL
+# The Mail cleanup page (/mail/cleanup/*): the core's owner bearer (caller `session`, the only one that executes a batch),
+# and the owner key that only the owner's browser holds, because API_SECRET is shared with machine callers.
+MAIL_CORE_SESSION_TOKEN=op://mini/mail-core/SESSION_TOKEN
+MAIL_CLEANUP_OWNER_KEY=op://mini/argo/OWNER_KEY
 GARMIN_HEARTBEAT_URL=op://common/garmin-collector/PUSH_URL
 HOMELAB_TAILSCALE_IP=op://common/config/HOMELAB_TAILSCALE_IP
 FIN_SERVICE_TOKEN=op://mini/finances-service/credential

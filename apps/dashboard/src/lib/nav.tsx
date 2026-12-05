@@ -60,6 +60,7 @@ import {
   IconHeartbeat,
   IconInbox,
   IconMail,
+  IconMailOff,
   IconMoonStars,
   IconNetwork,
   IconRulerMeasure,
@@ -117,6 +118,13 @@ export const NAV = defineNav({
         short: 'Mail',
         icon: <IconMail size={ICON} />,
         link: linkOptions({ to: '/mail', search: mailStore.linkSearch }),
+      },
+      {
+        id: 'mail-cleanup',
+        label: 'Mail cleanup',
+        short: 'Cleanup',
+        icon: <IconMailOff size={ICON} />,
+        link: linkOptions({ to: '/mail/cleanup' }),
       },
     ]),
     navGroup({ id: 'health', label: 'Health', icon: <IconHeartbeat size={ICON} /> }, [

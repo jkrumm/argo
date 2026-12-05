@@ -108,6 +108,8 @@ function RootLayout() {
         const to = item.link.to ?? ''
         // This month is the section's index: exact, or it would shadow every sibling page.
         if (item.id === 'finance-month') return path.replace(/\/$/, '') === '/finance'
+        // Mail owns its topics (`/mail/<id>`), not the cleanup page.
+        if (item.id === 'mail') return /^\/mail(?!\/cleanup(?:\/|$))(?:\/|$)/.test(path)
         // The index owns its documents (`/documents/<id>`), not the area's other pages.
         if (item.id === 'documents-index')
           return /^\/documents(?!\/(?:scan|review)(?:\/|$))(?:\/|$)/.test(path)

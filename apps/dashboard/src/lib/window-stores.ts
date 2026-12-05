@@ -21,7 +21,7 @@
  * `resolveWindow` helpers.
  */
 import { format, startOfYear, subMonths, subYears } from 'date-fns'
-import { createSearchStore, field, type RangeWindow } from 'basalt-ui/state'
+import { createLocalStore, createSearchStore, field, type RangeWindow } from 'basalt-ui/state'
 // The one feature import: the usage registry is a dependency-free leaf (as `series.ts` also reads it).
 import { PAYER_LABELS, USAGE_PAYERS, type IuKeyId } from '../features/usage-tracking/accounts'
 import type { LegacyView } from '../features/usage-tracking/flow-node'
@@ -447,6 +447,23 @@ export const mailStore = createSearchStore({
   fields: {
     all: field.boolean(false),
   },
+})
+
+/**
+ * The Mail cleanup page's view and filters. Local only: the account filter is a mail address, and an address in the
+ * URL would reach browser telemetry with every span.
+ */
+export const cleanupStore = createLocalStore({
+  key: 'mail-cleanup',
+  fields: {
+    tab: field.enum(['senders', 'new', 'proposals', 'results', 'rules'] as const, 'senders'),
+    kind: field.enum(['sender', 'list'] as const, 'sender'),
+    order: field.enum(['count', 'size', 'last'] as const, 'count'),
+    account: field.string(),
+  },
+}).labels({
+  kind: { sender: 'Senders', list: 'Mailing lists' },
+  order: { count: 'Most messages', size: 'Largest', last: 'Latest mail' },
 })
 
 const LINE_WINDOW_VALUES = ['24h', '7d', '30d', '90d'] as const

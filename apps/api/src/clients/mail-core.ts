@@ -197,6 +197,72 @@ const toMessage = (item: z.infer<typeof CoreItemSchema>): TopicMessage => ({
 /** Oldest first; a mail without a date goes first. */
 const byDate = (a: TopicMessage, b: TopicMessage) => (a.date ?? '').localeCompare(b.date ?? '')
 
+/** What the cleanup proxy sends on; `path` is below the core's `/cleanup/` and already checked by the route. */
+export type CleanupRequest = { method: string; path: string; search: string; body: string }
+export type CleanupAnswer = { status: number; body: string; contentType: string }
+
+export type MailCleanup = {
+  /** False without the core's URL or the owner's session token. */
+  configured: boolean
+  /** The core's status and body as they are; throws `MailCoreError` when there is no usable answer. */
+  forward: (request: CleanupRequest) => Promise<CleanupAnswer>
+}
+
+export type MailCleanupConfig = Pick<Config, 'MAIL_CORE_URL' | 'MAIL_CORE_SESSION_TOKEN'> & {
+  timeoutMs?: number
+}
+
+const CLEANUP_TIMEOUT_MS = 20_000
+
+/**
+ * The write side the owner approves: the core's `/cleanup/*` under the `session` bearer. A redirect is an error
+ * so the token goes to the core alone, and a body that holds the token never leaves this function.
+ */
+export function createMailCleanup(config: MailCleanupConfig): MailCleanup {
+  const base = config.MAIL_CORE_URL.replace(/\/+$/, '')
+  const token = config.MAIL_CORE_SESSION_TOKEN
+
+  return {
+    configured: base !== '' && token !== '',
+
+    async forward({ method, path, search, body }) {
+      if (!base || !token) throw new MailCoreError('not configured')
+      let status: number
+      let text: string
+      let contentType: string
+      try {
+        const res = await tracedFetch(
+          `${base}/cleanup/${path}${search}`,
+          {
+            method,
+            headers: {
+              Authorization: `Bearer ${token}`,
+              // Only with a body: the core's JSON parser has nothing to read in an execute or dismiss.
+              ...(body === '' ? {} : { 'Content-Type': 'application/json' }),
+            },
+            ...(body === '' ? {} : { body }),
+            redirect: 'error',
+          },
+          {
+            spanName: `mail-core ${method} /cleanup`,
+            attributes: { 'url.full': `${base}/cleanup` },
+            timeoutMs: config.timeoutMs ?? CLEANUP_TIMEOUT_MS,
+            sanitizeError: recordableError,
+          },
+        )
+        status = res.status
+        contentType = res.headers.get('content-type') ?? 'application/json'
+        text = await res.text()
+      } catch {
+        throw new MailCoreError('unreachable')
+      }
+      if (status === 401 || status === 403) throw new MailCoreError('key rejected')
+      if (text.includes(token)) throw new MailCoreError('unexpected answer')
+      return { status, body: text, contentType }
+    },
+  }
+}
+
 /** The page cursor is the offset into the ranked list: the core answers a topic list whole. */
 function offsetOf(cursor: string | undefined): number | 'invalid' {
   if (cursor === undefined || cursor === '') return 0

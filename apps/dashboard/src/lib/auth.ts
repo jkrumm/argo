@@ -6,6 +6,14 @@ type AuthState = {
   token: string | null
   setToken: (token: string) => void
   clearToken: () => void
+  /** The second secret the Mail cleanup page sends (`lib/queries/mail-cleanup.ts`); kept like the bearer. */
+  ownerKey: string | null
+  /** The API refused the stored owner key: the prompt says so. */
+  ownerKeyRefused: boolean
+  setOwnerKey: (ownerKey: string) => void
+  clearOwnerKey: () => void
+  /** Drops `refused` only while it is still the stored key: a late answer must not undo a new one. */
+  refuseOwnerKey: (refused: string) => void
 }
 
 export const useAuthStore = create<AuthState>()(
@@ -14,6 +22,14 @@ export const useAuthStore = create<AuthState>()(
       token: null,
       setToken: (token) => set({ token }),
       clearToken: () => set({ token: null }),
+      ownerKey: null,
+      ownerKeyRefused: false,
+      setOwnerKey: (ownerKey) => set({ ownerKey, ownerKeyRefused: false }),
+      clearOwnerKey: () => set({ ownerKey: null, ownerKeyRefused: false }),
+      refuseOwnerKey: (refused) =>
+        set((state) =>
+          state.ownerKey === refused ? { ownerKey: null, ownerKeyRefused: true } : {},
+        ),
     }),
     { name: 'argo-auth' },
   ),

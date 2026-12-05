@@ -29,6 +29,9 @@ const NOTIFICATIONS = defineNotifications({
   'body-comp:save-success': { intent: 'success', toMessage },
   'body-comp:save-error': { intent: 'error', toMessage },
 
+  // ── Mail cleanup (a refused or failed call) ──────────────────────────────
+  'mail:error': { intent: 'error', toMessage },
+
   // ── Finance (vault sync / lock)
   'finance:info': { intent: 'info', toMessage },
   'finance:error': { intent: 'error', toMessage },

@@ -41,6 +41,11 @@ const EnvShape = z.object({
   MAIL_CORE_URL: z.string().default('http://127.0.0.1:7742'),
   MAIL_CORE_TOKEN: z.string().default(''),
   MAIL_CORE_REDIRECT_URL: z.string().default(''),
+  // /mail/cleanup/* (the owner's cleanup page). The session token is the mail core's caller `session`, the only one
+  // that may execute a batch; the owner key is a second secret only the owner's browser holds, because API_SECRET is
+  // shared with machine callers. Either one empty keeps every cleanup route closed.
+  MAIL_CORE_SESSION_TOKEN: z.string().default(''),
+  MAIL_CLEANUP_OWNER_KEY: z.string().default(''),
   M365_MCP_BASE_URL: z
     .string()
     .default('https://iu-m365-mcp.kindmushroom-c7823c35.westeurope.azurecontainerapps.io'),

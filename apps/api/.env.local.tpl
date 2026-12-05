@@ -27,7 +27,8 @@ PORT=4040
 # Mail (/mail/*) and Google Calendar are read from the mail core (loopback :7742 on the mini, the env.ts default), which
 # holds the mail and the Google grant. It is INTENTIONALLY NOT wired locally: MAIL_CORE_TOKEN stays empty, so the
 # local /mail and /calendar answer 503 under `bun dev`. For mail- and Google-backed features use `bun dev:prod-api`: the local dashboard
-# proxies /api/* to the production API, which holds the core's bearer.
+# proxies /api/* to the production API, which holds the core's bearer. The cleanup page (/mail/cleanup/*) is not wired
+# locally either: its session token and owner key stay empty, so every cleanup route answers 403.
 
 # Atlassian (Jira) — IU work tenant. Read-only basic auth via PAT.
 ATLASSIAN_BASE_URL=op://vps/argo/ATLASSIAN_BASE_URL
