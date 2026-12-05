@@ -1,5 +1,11 @@
 /** Words and numbers of the Mail cleanup page. */
-import type { Batch, BatchAction, UnsubscribeOffer } from '../../lib/queries/mail-cleanup'
+import type {
+  Batch,
+  BatchAction,
+  ReportOrder,
+  ReportRow,
+  UnsubscribeOffer,
+} from '../../lib/queries/mail-cleanup'
 
 export const ACTION_LABEL: Record<BatchAction, string> = {
   trash: 'Trash all',
@@ -37,6 +43,18 @@ export function accountOptions(rows: readonly { account: string }[], chosen: str
 
 export const ofAccount = <T extends { account: string }>(rows: T[] | undefined, account: string) =>
   account ? rows?.filter((row) => row.account === account) : rows
+
+type Ranked = Pick<ReportRow, 'messages' | 'bytes' | 'lastDate'>
+
+/** The core ranks within one account; this ranks the accounts' rows together, the largest or newest first. */
+export function ranked<T extends Ranked>(rows: T[] | undefined, order: ReportOrder) {
+  const compare: Record<ReportOrder, (a: T, b: T) => number> = {
+    count: (a, b) => b.messages - a.messages,
+    size: (a, b) => b.bytes - a.bytes,
+    last: (a, b) => (b.lastDate ?? '').localeCompare(a.lastDate ?? ''),
+  }
+  return rows?.toSorted(compare[order])
+}
 
 /** What a batch did, one line; `null` while it only waits. */
 export function batchOutcome(

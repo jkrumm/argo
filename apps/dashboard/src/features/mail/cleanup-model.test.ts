@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { cleanupFailure } from '../../lib/queries/mail-cleanup-error'
-import { accountOptions, batchOutcome, ofAccount, proposalSentence } from './cleanup-model'
+import { accountOptions, batchOutcome, ofAccount, proposalSentence, ranked } from './cleanup-model'
 
 const done = { status: 'executed', trashed: 0, failed: 0, unsubscribeStatus: null, error: null }
 
@@ -22,6 +22,18 @@ describe('cleanup words', () => {
         error: null,
       }),
     ).toBe('40 moved to Trash, 2 the provider refused, unsubscribe: sent')
+  })
+
+  it('ranks the rows of every account together', () => {
+    const rows = [
+      { messages: 5, bytes: 90, lastDate: '2026-11-01T00:00:00Z' },
+      { messages: 981, bytes: 10, lastDate: null },
+      { messages: 40, bytes: 50, lastDate: '2026-12-01T00:00:00Z' },
+    ]
+    expect(ranked(rows, 'count')?.map((r) => r.messages)).toEqual([981, 40, 5])
+    expect(ranked(rows, 'size')?.map((r) => r.messages)).toEqual([5, 40, 981])
+    expect(ranked(rows, 'last')?.map((r) => r.messages)).toEqual([40, 5, 981])
+    expect(ranked(undefined, 'count')).toBeUndefined()
   })
 
   it('keeps the chosen account selectable and filters by it', () => {

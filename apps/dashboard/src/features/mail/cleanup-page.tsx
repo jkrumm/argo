@@ -19,7 +19,7 @@ import {
 import { useField } from '../../lib/use-field'
 import { cleanupStore } from '../../lib/window-stores'
 import { CleanupBatchModal } from './cleanup-batch-modal'
-import { accountOptions, ofAccount, proposalSentence } from './cleanup-model'
+import { accountOptions, ofAccount, proposalSentence, ranked } from './cleanup-model'
 import { CleanupOwnerForm } from './cleanup-owner-form'
 import { BatchTable, ReportTable, RuleTable, type TableQuery } from './cleanup-tables'
 
@@ -51,6 +51,9 @@ function CleanupBoard() {
   const fresh = useQuery({ ...cleanupQueries.newSenders(), enabled: tab === 'new' })
   const results = useQuery({ ...cleanupQueries.results(), enabled: tab === 'results' })
   const rules = useQuery({ ...cleanupQueries.rules(), enabled: tab === 'rules' })
+
+  const senderQuery = tableQuery(report, account)
+  const freshQuery = tableQuery(fresh, account)
 
   const shownRows = {
     senders: report.data,
@@ -144,7 +147,11 @@ function CleanupBoard() {
           {tab === 'senders' || tab === 'new' ? (
             <ReportTable
               title={tab === 'new' ? 'New list-like senders, last 7 days' : 'By volume'}
-              query={tableQuery(tab === 'new' ? fresh : report, account)}
+              query={
+                tab === 'new'
+                  ? { ...freshQuery, data: ranked(freshQuery.data, 'last') }
+                  : { ...senderQuery, data: ranked(senderQuery.data, order) }
+              }
               empty={
                 tab === 'new'
                   ? 'No new list-like senders in the last 7 days.'
