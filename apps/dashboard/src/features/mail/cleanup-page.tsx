@@ -93,7 +93,8 @@ function CleanupBoard() {
             field={cleanupStore.field.tab}
             label="Cleanup view"
             options={[
-              { value: 'senders', label: 'Senders and lists' },
+              // Short: on a phone these collapse into a select that cuts a longer label off.
+              { value: 'senders', label: 'By volume' },
               { value: 'new', label: 'New this week' },
               { value: 'proposals', label: open ? `Proposals ${open}` : 'Proposals' },
               { value: 'results', label: 'Results' },
