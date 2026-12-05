@@ -5,7 +5,8 @@ import { tracedFetch } from '../lib/traced-fetch.js'
 /**
  * The read side of the mail core (repo ~/SourceRoot/email-gateway, apps/mail-core README §Triage and §API): one
  * Postgres mirror of every mail account on this host's loopback port. It holds the provider sessions, the
- * triage and the topics; Argo holds no mail and no mail credential beyond its own read bearer for this caller.
+ * triage and the topics; Argo holds no mail. Its credentials here are its own read bearer and, for the owner's
+ * cleanup page alone (`createMailCleanup`), the core's `session` token, which executes batches.
  * The same core serves the Google calendar (`clients/google-calendar.ts`).
  */
 

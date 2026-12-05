@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { cleanupFailure } from '../../lib/queries/mail-cleanup'
+import { cleanupFailure } from '../../lib/queries/mail-cleanup-error'
 import { accountOptions, batchOutcome, ofAccount, proposalSentence } from './cleanup-model'
 
 const done = { status: 'executed', trashed: 0, failed: 0, unsubscribeStatus: null, error: null }
