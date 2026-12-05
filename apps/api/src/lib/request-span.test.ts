@@ -42,8 +42,9 @@ describe('requestSpan', () => {
   })
 
   it('records nothing a client sent', async () => {
-    await call('/ok?token=abc', { authorization: 'Bearer secret', cookie: 'a=b' })
-    expect(JSON.stringify(telemetry.spans)).not.toMatch(/secret|token|abc|cookie/)
+    await call('/ok?token=qzx', { authorization: 'Bearer secret', cookie: 'a=b' })
+    // No needle may be spellable in hex: the serialized spans carry random trace and span ids.
+    expect(JSON.stringify(telemetry.spans)).not.toMatch(/secret|token|qzx|cookie/)
   })
 
   it('ends Error from a 500 answer on and never below', async () => {
